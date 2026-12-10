@@ -6939,8 +6939,10 @@ function MonthDetail({ym, calcMonth, mLabel, isClosed, onBack, onClose, onReopen
   );
 }
 
-function DashboardKpiDetails({mode,onClose,targetRows,manualRows,investors,cycleLabel,totals,programRemaining=0}) {
+function DashboardKpiDetails({mode,onClose,targetRows,manualRows,candidates=[],onUpdateContract,investors,cycleLabel,totals,programRemaining=0}) {
   const [tab,setTab] = React.useState("all");
+  const [addOpen,setAddOpen] = React.useState(false);
+  const [addQuery,setAddQuery] = React.useState("");
   const [query,setQuery] = React.useState("");
   const [invFilter,setInvFilter] = React.useState("all");
   React.useEffect(()=>{setTab("all");setQuery("");setInvFilter("all");},[mode]);
@@ -7065,7 +7067,7 @@ function DashboardKpiDetails({mode,onClose,targetRows,manualRows,investors,cycle
       <div className={"qkpi-modal qkpi-mode-"+mode} onClick={e=>e.stopPropagation()}>
         <header className="qkpi-head">
           <button type="button" className="qkpi-close" onClick={onClose} aria-label="إغلاق">×</button>
-          <div className="qkpi-head-copy"><span>{meta.eyebrow}</span><h2>{meta.title}</h2><p>{meta.desc}</p></div>
+          <div className="qkpi-head-copy"><span>{meta.eyebrow}</span><h2>{meta.title}</h2><p>{meta.desc}</p>{mode==="overdue"&&onUpdateContract&&<button type="button" onClick={()=>{setAddOpen(v=>!v);setAddQuery("");}} style={{marginTop:10,padding:"8px 16px",border:"1px solid #d9a63b",borderRadius:10,background:addOpen?"rgba(255,255,255,.12)":"linear-gradient(140deg,#e0b85c,#c8922a)",color:addOpen?"#f0cd72":"#141428",fontSize:15,fontWeight:900,cursor:"pointer"}}>{addOpen?"إغلاق الإضافة":"+ إضافة متعثر"}</button>}</div>
           <div className="qkpi-cycle"><small>الدورة المالية</small><strong>{cycleLabel}</strong></div>
         </header>
 
@@ -7079,6 +7081,21 @@ function DashboardKpiDetails({mode,onClose,targetRows,manualRows,investors,cycle
           </nav>
         )}
 
+        {mode==="overdue"&&addOpen&&onUpdateContract&&(()=>{
+          const aq=addQuery.trim().toLowerCase();
+          const found=aq?candidates.filter(c=>[c.client,c.num,c.idNum,c.cPhone,invText(c)].join(" ").toLowerCase().includes(aq)).slice(0,30):[];
+          return <section style={{padding:"12px 16px",background:"#fffaf0",borderBottom:"1px solid #eadfca"}}>
+            <input autoFocus value={addQuery} onChange={e=>setAddQuery(e.target.value)} placeholder="ابحث باسم الزبون أو رقم العقد لإضافته للمتعثرين..." style={{width:"100%",padding:"10px 12px",border:"1px solid #d9a63b",borderRadius:10,fontSize:15,fontWeight:800,boxSizing:"border-box"}}/>
+            {aq&&<div style={{maxHeight:240,overflow:"auto",marginTop:8}}>
+              {found.length===0?<div style={{padding:12,color:"#8b96a2",fontSize:14,fontWeight:800}}>لا توجد عقود نشطة مطابقة</div>:found.map(c=><div key={c.id} style={{display:"flex",alignItems:"center",gap:10,padding:"9px 6px",borderBottom:"1px solid #eee5d9"}}>
+                <strong style={{flex:1,color:"#092942",fontSize:16}}>{c.client||"—"}</strong>
+                <span style={{minWidth:60,fontSize:15,fontWeight:900}}>#{reportContractNumber(c)}</span>
+                <span style={{minWidth:120,color:"#173b57",fontSize:14,fontWeight:850}}>{invText(c)}</span>
+                <button type="button" onClick={()=>{onUpdateContract({...c,defaulter:true});setAddQuery("");}} style={{padding:"6px 14px",border:0,borderRadius:8,background:"linear-gradient(140deg,#e0b85c,#c8922a)",color:"#141428",fontSize:14,fontWeight:900,cursor:"pointer"}}>إضافة</button>
+              </div>)}
+            </div>}
+          </section>;
+        })()}
         <div className={"qkpi-tools "+(canPrint?"has-print":"")}>
           <label className="qkpi-search"><span>⌕</span><input value={query} onChange={e=>setQuery(e.target.value)} placeholder={mode==="progress"?"ابحث باسم المستثمر...":"ابحث باسم الزبون أو رقم العقد..."}/></label>
           <select value={invFilter} onChange={e=>setInvFilter(e.target.value)}>
@@ -7103,9 +7120,9 @@ function DashboardKpiDetails({mode,onClose,targetRows,manualRows,investors,cycle
             </table>
           ) : mode==="overdue" ? (
             <table className="qkpi-table">
-              <thead><tr><th>#</th><th>اسم الزبون</th><th>رقم العقد</th><th>المستثمر</th><th>المبلغ المتعثر</th><th>التصنيف</th></tr></thead>
-              <tbody>{visibleRows.length===0?<tr><td colSpan={6} className="qkpi-empty">لا يوجد متعثرون محددون يدويًا</td></tr>:visibleRows.map((r,i)=><tr key={r.c.id}>
-                <td>{i+1}</td><td className="qkpi-name qkpi-overdue-client">{r.c.client||"—"}</td><td className="qkpi-contract-number">{reportContractNumber(r.c)}</td><td className="qkpi-investor-name">{invText(r.c)}</td><td className="qkpi-red qkpi-money qkpi-overdue-amount">{nf(r.amount)}</td><td><span className="qkpi-badge is-manual">يدوي</span></td>
+              <thead><tr><th>#</th><th>اسم الزبون</th><th>رقم العقد</th><th>المستثمر</th><th>المبلغ المتعثر</th><th>التصنيف</th>{onUpdateContract&&<th>إجراء</th>}</tr></thead>
+              <tbody>{visibleRows.length===0?<tr><td colSpan={onUpdateContract?7:6} className="qkpi-empty">لا يوجد متعثرون محددون يدويًا</td></tr>:visibleRows.map((r,i)=><tr key={r.c.id}>
+                <td>{i+1}</td><td className="qkpi-name qkpi-overdue-client">{r.c.client||"—"}</td><td className="qkpi-contract-number">{reportContractNumber(r.c)}</td><td className="qkpi-investor-name">{invText(r.c)}</td><td className="qkpi-red qkpi-money qkpi-overdue-amount">{nf(r.amount)}</td><td><span className="qkpi-badge is-manual">يدوي</span></td>{onUpdateContract&&<td><button type="button" onClick={()=>{if(window.confirm("إزالة "+(r.c.client||"")+" من المتعثرين؟"))onUpdateContract({...r.c,defaulter:false});}} style={{padding:"6px 12px",border:"1px solid #f2c4c2",borderRadius:8,background:"#fff",color:"#b6323a",fontSize:13,fontWeight:900,cursor:"pointer"}}>إزالة</button></td>}
               </tr>)}</tbody>
             </table>
           ) : canPrint ? (
@@ -7124,7 +7141,7 @@ function DashboardKpiDetails({mode,onClose,targetRows,manualRows,investors,cycle
   );
 }
 
-function Dashboard({contracts,investors,settings,setInvestors,daily,setDaily,dailyOpen,setDailyOpen,toast,setPage,payments,zakatTx,setZakatTx,loans,setLoans,setPrivateAccMode,doneIds}) {
+function Dashboard({contracts,onUpdateContract,investors,settings,setInvestors,daily,setDaily,dailyOpen,setDailyOpen,toast,setPage,payments,zakatTx,setZakatTx,loans,setLoans,setPrivateAccMode,doneIds}) {
   const [detail,setDetail] = useState(null); // {title, color, rows, mode}
   // الدورة المالية: من يوم cycleDay إلى اليوم اللي قبله من الشهر التالي
   const _cd = settings.cycleDay||21;
@@ -7381,7 +7398,7 @@ function Dashboard({contracts,investors,settings,setInvestors,daily,setDaily,dai
 
       {/* نوافذ التفاصيل للبطاقات الخمس — ترتيب البطاقات في الرئيسية لم يتغير */}
       {detail && <DashboardKpiDetails mode={detail.mode} onClose={()=>setDetail(null)} targetRows={targetRows}
-        manualRows={manualDefaulters} investors={investors} cycleLabel={cycleLabel} programRemaining={totalRemaining}
+        manualRows={manualDefaulters} candidates={currentC.filter(c=>!c.defaulter)} onUpdateContract={onUpdateContract} investors={investors} cycleLabel={cycleLabel} programRemaining={totalRemaining}
         totals={{target:targetAmount,collected:collectedAmount,remaining:remAmount,done:doneAmount,pct:donePct}}/>}
 
       {/* النافذة القديمة محفوظة مرجعيًا ومعطلة */}
@@ -13940,6 +13957,8 @@ function NavIcon({id, on}){
 
 function App() {
   const [page,setPageRaw]=useState("dashboard");
+  const [fontScale,setFontScaleRaw]=useState(()=>{try{const v=+localStorage.getItem("qimaFontScale");return [1,1.25,1.5,1.75].includes(v)?v:1;}catch(e){return 1;}});
+  const setFontScale=v=>{setFontScaleRaw(v);try{localStorage.setItem("qimaFontScale",String(v));}catch(e){}};
   const [privateAccMode,setPrivateAccMode]=useState(false);
   const [contractsEntry,setContractsEntry]=useState("manage");
   const [financeEntry,setFinanceEntry]=useState("followup");
@@ -14587,6 +14606,7 @@ function App() {
           <button type="button" className={page==="settings"?"active":""} onClick={()=>setPage("settings")}><i><NavIcon id="settings" on={page==="settings"}/></i><span>الإعدادات</span></button>
         </nav>
         <div className="q-appbar-actions">
+          <div className="q-fontsize" role="group" aria-label="حجم الخط" title="حجم الخط">{[[1,"A−"],[1.25,"A"],[1.5,"A+"],[1.75,"A++"]].map(([v,l],i)=><button key={v} type="button" className={fontScale===v?"on":""} style={{fontSize:11+i*2}} onClick={()=>setFontScale(v)} aria-pressed={fontScale===v}>{l}</button>)}</div>
           <div className={"q-appbar-sync "+(syncStatus==="error"?"error":syncStatus==="saving"||syncStatus==="loading"?"busy":"online")}><i></i><span>{syncStatus==="saving"?"مزامنة":syncStatus==="loading"?"تحميل":syncStatus==="error"?"محلي":"متصل"}</span></div>
           <button type="button" className="q-appbar-logout" onClick={()=>{if(window.confirm("تسجيل الخروج؟")){window._fbAuth&&window._fbAuth.signOut();location.reload();}}}>خروج</button>
         </div>
@@ -14600,9 +14620,9 @@ function App() {
 
       {/* أبواب النظام الرئيسية */}
 
-      <main className="q-main" style={styles.main}>
+      <main className="q-main" data-fz={fontScale!==1?"1":undefined} style={fontScale!==1?{...styles.main,zoom:fontScale,"--qfz":fontScale}:styles.main}>
         {/* المتعثرون يكتفى ببطاقتهم وتفاصيلهم داخل الرئيسية */}
-        {page==="dashboard" && <Dashboard contracts={publicAllContracts} investors={publicInvestors} settings={settings} setInvestors={setPublicInvestors} daily={daily} setDaily={setDaily} dailyOpen={dailyOpen} setDailyOpen={setDailyOpen} toast={toast} setPage={setPage} payments={publicPayments} zakatTx={publicZakatTx} setZakatTx={setPublicZakatTx} loans={loans} setLoans={setLoans} setPrivateAccMode={setPrivateAccMode} doneIds={doneIds}/>} 
+        {page==="dashboard" && <Dashboard contracts={publicAllContracts} onUpdateContract={updateContract} investors={publicInvestors} settings={settings} setInvestors={setPublicInvestors} daily={daily} setDaily={setDaily} dailyOpen={dailyOpen} setDailyOpen={setDailyOpen} toast={toast} setPage={setPage} payments={publicPayments} zakatTx={publicZakatTx} setZakatTx={setPublicZakatTx} loans={loans} setLoans={setLoans} setPrivateAccMode={setPrivateAccMode} doneIds={doneIds}/>} 
         {page==="search" && <SearchPage contracts={publicContracts} investors={publicInvestors} settings={settings} payments={publicPayments} setPayments={setPublicPayments} toast={toast} setPage={setPage}/>} 
         {page==="qimaai" && <div style={{position:"fixed",top:0,left:0,right:0,bottom:0,zIndex:999,background:"#f4f4f6",overflowY:"auto"}}><QimaAI contracts={allVisibleContracts} investors={publicInvestors} payments={publicPayments} setPayments={setPublicPayments} settings={settings} doneIds={doneIds} markDone={markDone} daily={daily} setDaily={setDaily} loans={loans} zakatTx={publicZakatTx} pending={pending} bankTx={bankTx} invTxList={publicInvTxList} monthClose={monthClose} dailyOpen={dailyOpen} toast={toast} logAct={logAct} sourcePage={aiReturnPage} onOpenPage={target=>setPage(target)} goBack={()=>setPage(aiReturnPage||"dashboard")}/></div>}
         {page==="customers" && <UpgradesPage key={"customers-"+customersEntry} customerOnly initialCustomerTab={customersEntry} contracts={publicContracts} allContracts={allVisibleContracts} investors={publicInvestors} payments={publicPayments} activity={publicActivity} settings={settings} toast={toast} setPage={setPage} doneIds={doneIds} pastClients={pastClients} setPastClients={setPastClients} pastClientsReady={pastClientsReady} collectionFollowups={publicCollectionFollowups} setCollectionFollowups={setPublicCollectionFollowups} logAct={logAct} hiddenClientMatcher={isOwnerOnlyPastClient}/>} 
@@ -17524,7 +17544,7 @@ body{margin:0!important;background:radial-gradient(circle at 10% 0,rgba(220,176,
 .q-appbar-brand{display:flex;align-items:center;gap:12px;min-width:0}.q-appbar-brand>span:last-child{display:block;min-width:0}.q-appbar-brand b,.q-appbar-brand small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.q-appbar-brand b{color:#fff;font-size:16px;font-weight:950}.q-appbar-brand small{margin-top:3px;color:var(--qc-gold2);font-size:9px;font-weight:850}
 .q-appbar-mark{position:relative;display:flex;align-items:end;justify-content:center;gap:3px;width:43px;height:43px;flex:0 0 43px;padding:8px;border:1px solid rgba(239,204,114,.58);border-radius:13px;background:rgba(255,255,255,.045)}.q-appbar-mark i{display:block;width:6px;border:2px solid var(--qc-gold2);border-top:0;transform:skew(-18deg)}.q-appbar-mark i:nth-child(1){height:12px}.q-appbar-mark i:nth-child(2){height:21px}.q-appbar-mark i:nth-child(3){height:16px}
 .q-appbar-nav{display:flex;align-self:stretch;justify-content:center;gap:2px;min-width:0;overflow-x:auto;scrollbar-width:none}.q-appbar-nav::-webkit-scrollbar{display:none}.q-appbar-nav button{position:relative;display:flex;min-width:80px;flex:1;align-items:center;justify-content:center;gap:7px;padding:0 8px;border:0;background:transparent;color:#d8e1e8;font-size:13px;font-weight:900;cursor:pointer;white-space:nowrap}.q-appbar-nav button:after{content:"";position:absolute;right:15%;left:15%;bottom:0;height:3px;border-radius:3px 3px 0 0;background:transparent}.q-appbar-nav button:hover{background:rgba(255,255,255,.045);color:#fff}.q-appbar-nav button.active{color:#fff}.q-appbar-nav button.active:after{background:linear-gradient(90deg,var(--qc-gold),var(--qc-gold2))}.q-appbar-nav button i{display:block;width:20px;height:20px;flex:0 0 20px;font-style:normal}.q-appbar-nav button span{line-height:1}
-.q-appbar-actions{display:flex;align-items:center;justify-content:flex-start;gap:8px;direction:ltr}.q-appbar-sync{display:flex;align-items:center;gap:6px;min-height:34px;padding:0 10px;border:1px solid rgba(255,255,255,.16);border-radius:10px;background:rgba(255,255,255,.05);color:#d9e2e8;font-size:10px;font-weight:900;direction:rtl}.q-appbar-sync i{width:8px;height:8px;border-radius:50%;background:#3fc278;box-shadow:0 0 0 3px rgba(63,194,120,.12)}.q-appbar-sync.busy i{background:#e5b33f;animation:pulse 1s infinite}.q-appbar-sync.error i{background:#df5b55}.q-appbar-logout{min-height:34px;padding:0 12px;border:1px solid rgba(239,204,114,.45);border-radius:10px;background:transparent;color:var(--qc-gold2);font-size:10px;font-weight:900;cursor:pointer}
+.q-appbar-actions{display:flex;align-items:center;justify-content:flex-start;gap:8px;direction:ltr}.q-fontsize{display:flex;align-items:center;gap:2px;padding:2px;border:1px solid rgba(255,255,255,.16);border-radius:10px;background:rgba(255,255,255,.05)}.q-fontsize button{min-width:28px;height:28px;padding:0 4px;border:0;border-radius:8px;background:transparent;color:#d9e2e8;font-weight:900;line-height:1;cursor:pointer}.q-fontsize button:hover{background:rgba(255,255,255,.1);color:#fff}.q-fontsize button.on{background:linear-gradient(140deg,#e0b85c,#c8922a);color:#141428}.q-main[data-fz] .qima-ai-os{height:calc(100dvh / var(--qfz))!important}@media print{.q-main[data-fz]{zoom:1!important}}.q-appbar-sync{display:flex;align-items:center;gap:6px;min-height:34px;padding:0 10px;border:1px solid rgba(255,255,255,.16);border-radius:10px;background:rgba(255,255,255,.05);color:#d9e2e8;font-size:10px;font-weight:900;direction:rtl}.q-appbar-sync i{width:8px;height:8px;border-radius:50%;background:#3fc278;box-shadow:0 0 0 3px rgba(63,194,120,.12)}.q-appbar-sync.busy i{background:#e5b33f;animation:pulse 1s infinite}.q-appbar-sync.error i{background:#df5b55}.q-appbar-logout{min-height:34px;padding:0 12px;border:1px solid rgba(239,204,114,.45);border-radius:10px;background:transparent;color:var(--qc-gold2);font-size:10px;font-weight:900;cursor:pointer}
 
 /* رأس كل باب — جزء من الصفحة وليس طبقة فوق صفحة قديمة */
 .q-module-center{width:100%!important;max-width:none!important;margin:0 auto 28px!important;color:var(--qc-ink)!important}.q-page-heading{display:grid;grid-template-columns:56px minmax(0,1fr) auto;align-items:center;gap:14px;min-height:94px;padding:16px 6px 17px;border-bottom:1px solid var(--qc-line);background:transparent}.q-page-heading-icon{display:grid;place-items:center;width:50px;height:50px;border:1px solid var(--qc-gold);border-radius:14px;background:linear-gradient(145deg,#fffdf8,#f8efd9);box-shadow:0 5px 15px rgba(176,121,27,.09);color:#9d6a14;font-size:13px;font-weight:950}.q-page-heading-copy>span{display:block;color:#af781b;font-size:10px;font-weight:950}.q-page-heading-copy h1{margin:3px 0 2px!important;color:var(--qc-ink)!important;font-size:clamp(25px,2.7vw,34px)!important;font-weight:950!important;line-height:1.22}.q-page-heading-copy p{margin:0;color:var(--qc-muted);font-size:11px;font-weight:750}.q-page-heading-brand{text-align:left}.q-page-heading-brand b,.q-page-heading-brand small{display:block}.q-page-heading-brand b{color:#183954;font-size:12px;font-weight:950}.q-page-heading-brand small{margin-top:3px;color:#a47322;font-size:9px;font-weight:850}
