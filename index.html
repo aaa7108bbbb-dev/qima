@@ -4467,6 +4467,9 @@ function AccountsPage({contracts, allContracts, investors, setInvestors, setting
     const balance=(+iv.capital||0)+movements.reduce((s,m)=>s+(+m.amount||0),0);
     return {inv:iv,last,balance};
   });
+  // المتبقي على العملاء لكل حساب: العقود القائمة فقط (نفس طريقة المتأخرات وكشف العميل)
+  const _accRemain = React.useMemo(()=>{const m={};qltBuildRows(allContracts||contracts,investors,payments,doneIds,qltCut()).forEach(x=>{const k=String(x.c.investorId);m[k]=(m[k]||0)+x.remaining;});return m;},[allContracts,contracts,investors,payments,doneIds]);
+  const [stmtInv,setStmtInv] = useState(null);
 
   const subTabs = privateAccMode ? [
     {key:"list",  label:"المستثمرون"},
@@ -4705,12 +4708,20 @@ function AccountsPage({contracts, allContracts, investors, setInvestors, setting
 
       {/* حسابات المستثمرين: تبويب مباشر لكل مستثمر */}
       <section className="q-account-tabs-shell">
+        <style>{QIS_CSS}</style>
+        {stmtInv && <InvestorStatement inv={stmtInv} contracts={allContracts||contracts} investors={investors} payments={payments} txList={txList} settings={settings} doneIds={doneIds} toast={toast} onClose={()=>setStmtInv(null)}/>}
         <div className="q-account-tabs-heading"><div><span>الحسابات</span><h3>حسابات المستثمرين</h3></div><b>{accountTabData.length} حساب</b></div>
         <div className="q-account-investor-tabs">
-          {accountTabData.map((r,i)=><button type="button" key={r.inv.id} className={String(selInv)===String(r.inv.id)?"active":""} onClick={()=>{setInvSubTab("inv");setSelInv(r.inv.id);}}>
-            <b style={{width:28,height:28,borderRadius:9,display:"inline-flex",alignItems:"center",justifyContent:"center",flexShrink:0,background:"linear-gradient(140deg,#e0b85c,#c8922a)",color:"#141428",fontSize:13,fontWeight:900}}>{i+1}</b>
-            <span><strong>{invLabel(r.inv)}</strong><small>{r.last?("آخر حركة: "+r.last.label+" · "+fmtDate(r.last.date)):"لا توجد حركات"}</small></span>
-            <em><small>الرصيد</small><b className={r.balance<0?"negative":""}>{SAR(r.balance)}</b></em>
+          {accountTabData.map((r,i)=><button type="button" key={r.inv.id} className={"qac-card"+(String(selInv)===String(r.inv.id)?" active":"")} onClick={()=>{setInvSubTab("inv");setSelInv(r.inv.id);}}>
+            <div className="qac-hd">
+              <b style={{width:34,height:34,borderRadius:10,display:"inline-flex",alignItems:"center",justifyContent:"center",flexShrink:0,background:"linear-gradient(140deg,#e0b85c,#c8922a)",color:"#141428",fontSize:16,fontWeight:900}}>{i+1}</b>
+              <div className="qac-name">{invLabel(r.inv)}</div>
+              <span role="button" tabIndex={0} className="qac-st" onClick={e=>{e.stopPropagation();setStmtInv(r.inv);}} onKeyDown={e=>{if(e.key==="Enter"){e.stopPropagation();e.preventDefault();setStmtInv(r.inv);}}}>كشف المستثمر</span>
+            </div>
+            <div className="qac-vv">
+              <div><small>الرصيد</small><b className={Math.round(r.balance)<0?"qac-neg":"qac-pos"}>{SAR(r.balance)}</b></div>
+              <div><small>المتبقي على العملاء</small><b>{SAR(_accRemain[String(r.inv.id)]||0)}</b></div>
+            </div>
           </button>)}
         </div>
       </section>
@@ -14271,6 +14282,160 @@ const QMB_CSS=`
 @media (max-width:999px){.qimat-home-v6 .qhv5-kpis.qhv5-six{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
 .qd-dm{font-style:normal;display:inline-grid;place-items:center;width:22px;height:22px;border:1px solid #ead7ad;border-radius:7px;background:#fff8e8;color:#c8922a;font-size:9px;line-height:1;flex-shrink:0}
 `;
+// ═══ كشف المستثمر: كشف رسمي لكل فرصة (رصيد + متبقي + حركة الدورة + كل الحركات + العقود القائمة) ═══
+// الرصيد بنفس معادلة بطاقة الحساب والجرد: رأس المال + السدادات + الحركات اليدوية − (النقدي + المحاسب + الرئيس التنفيذي + الرسوم)
+const qisMovements=(inv,contracts,payments,txList,settings)=>{
+  const id=String(inv.id);
+  const my=_arr(contracts).filter(c=>c&&!c.deleted&&String(c.investorId)===id);
+  const ids={};my.forEach(c=>{ids[String(c.id)]=c;});
+  const out=[];
+  my.filter(c=>!c.isOldContract&&c.contractType!=="migrated"&&!c.excludeFromStatement).forEach(c=>{
+    const r=calcC(c,settings||{});const cash=+c.amount||0,acc=+r.acc||0,ins=+r.inst||0,adm=+r.admin||0;
+    out.push({k:"c_"+c.id,date:String(c.date||"").slice(0,10),kind:"contract",amount:-(cash+acc+ins+adm),c,cash,acc,ins,adm});
+  });
+  const byDay={};
+  _arr(payments).forEach(p=>{if(!p)return;const c=ids[String(p.contractId)];const own=p.postToInvestor===true&&String(p.investorId)===id;if(!c&&!own)return;
+    const d=String(p.date||"").slice(0,10);const x=byDay[d]=byDay[d]||{k:"p_"+d,date:d,kind:"pay",amount:0,n:0,first:null};x.amount+=+p.amount||0;x.n++;if(!x.first)x.first=c?c.client:(p.client||"");});
+  Object.keys(byDay).forEach(d=>out.push(byDay[d]));
+  _arr(txList&&txList[inv.id]).forEach(t=>{const tm=TX_TYPES.find(x=>x.key===t.type);out.push({k:"t_"+(t.id||""),date:String(t.date||"").slice(0,10),kind:"tx",amount:+t.amount||0,label:(tm?tm.label:"حركة"),note:t.note||""});});
+  out.sort((a,b)=>a.date.localeCompare(b.date)||String(a.k).localeCompare(String(b.k)));
+  let bal=+inv.capital||0;out.forEach(m=>{bal+=m.amount;m.bal=bal;});
+  return {list:out,balance:bal};
+};
+
+function InvestorStatement({inv, contracts, investors, payments, txList, settings, doneIds, toast, onClose}){
+  const [busy,setBusy]=React.useState("");
+  const [blob,setBlob]=React.useState(null);
+  const sheetRef=React.useRef(null);
+  const cut=qltCut(), cycStart=qltAddMonths(cut,-1).slice(0,8)+"21", today=todayLocal();
+  const opp=opportunityNumber(inv);
+  const mine=QLT_MY_OPPS.has(opp);
+  const title=invLabel(inv);
+  const data=React.useMemo(()=>{
+    const mv=qisMovements(inv,contracts,payments,txList,settings);
+    const rows=qltBuildRows(contracts,investors,payments,doneIds,cut).filter(r=>String(r.c.investorId)===String(inv.id))
+      .sort((a,b)=>String(a.c.date||"").localeCompare(String(b.c.date||""))||(+a.num||0)-(+b.num||0));
+    const rem=rows.reduce((s,r)=>s+r.remaining,0), late=rows.reduce((s,r)=>s+r.late,0), lateN=rows.filter(r=>r.late>0).length;
+    const seg=(from,to)=>{const L=mv.list.filter(m=>m.date>=from&&(!to||m.date<=to));const sum=k=>L.filter(m=>m.kind===k).reduce((s,m)=>s+m.amount,0);
+      const open=(+inv.capital||0)+mv.list.filter(m=>m.date<from).reduce((s,m)=>s+m.amount,0);
+      const nC=L.filter(m=>m.kind==="contract").length;const c=sum("contract"),p=sum("pay"),t=sum("tx");return {open,c,nC,p,t,close:open+c+p+t};};
+    return {mv,rows,rem,late,lateN,last:seg(cycStart,cut),cur:seg(qltAddMonths(cut,0).slice(0,8)+"21",null)};
+  },[inv,contracts,investors,payments,txList,settings,doneIds,cut]);
+  // بداية الفترة الحالية = 21 من شهر القطع
+  const curFrom=cut.slice(0,8)+"21";
+  const fileName=("كشف_"+title).replace(/[\\/:*?"<>|]/g,"").replace(/\s+/g,"_")+".pdf";
+  const say=(m,t)=>{if(toast)toast(m,t);};
+  React.useEffect(()=>{const k=e=>{if(e.key==="Escape")onClose&&onClose();};document.addEventListener("keydown",k);const ov=document.body.style.overflow;document.body.style.overflow="hidden";return ()=>{document.removeEventListener("keydown",k);document.body.style.overflow=ov;};},[]);
+  // نجهّز PDF مسبقاً عشان زر الواتساب يفتح المشاركة مباشرة
+  React.useEffect(()=>{let live=true;setBlob(null);const t=setTimeout(async()=>{try{const lib=await qltLoadPdfLib();if(!live||!sheetRef.current)return;const b=await lib().set(qltPdfOpts(fileName)).from(sheetRef.current).outputPdf("blob");if(live)setBlob(b);}catch(e){}},500);return ()=>{live=false;clearTimeout(t);};},[data]);
+  const download=b=>{const u=URL.createObjectURL(b);const a=document.createElement("a");a.href=u;a.download=fileName;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);};
+  const printFallback=()=>{const w=window.open("","_blank");if(!w){say("المتصفح منع فتح النافذة","warn");return;}w.document.write("<!DOCTYPE html><html dir='rtl' lang='ar'><head><meta charset='utf-8'><title>"+fileName.replace(".pdf","")+"</title><style>"+QIS_CSS+"body{margin:0;padding:10px;background:#fff}</style></head><body>"+sheetRef.current.outerHTML+"</body></html>");w.document.close();setTimeout(()=>{try{w.focus();w.print();}catch(e){}},400);};
+  const savePdf=async()=>{if(busy)return;setBusy("pdf");try{let b=blob;if(!b){const lib=await qltLoadPdfLib();b=await lib().set(qltPdfOpts(fileName)).from(sheetRef.current).outputPdf("blob");}download(b);}catch(e){printFallback();}finally{setBusy("");}};
+  const bal=data.mv.balance;
+  const sharePdf=()=>{
+    const msg="السلام عليكم\nمرفق كشف حساب "+title+" لدى مؤسسة قمة الفرصة التجارية.\nالرصيد: "+NUM(Math.round(bal))+" · المتبقي على العملاء: "+NUM(Math.round(data.rem));
+    const ph=String(inv.phone||"").replace(/[^0-9]/g,"");
+    const waUrl="https://wa.me/"+(ph?qltWa(ph):"")+"?text="+encodeURIComponent(msg);
+    if(!blob){say("الكشف لسه يتجهز، انتظر ثانية واضغط مرة ثانية","warn");return;}
+    const file=new File([blob],fileName,{type:"application/pdf"});
+    if(navigator.canShare&&navigator.share&&navigator.canShare({files:[file]})){navigator.share({files:[file],title:"كشف "+title,text:msg}).catch(err=>{if(err&&err.name!=="AbortError"){window.location.href=waUrl;}});return;}
+    const w=window.open(waUrl,"_blank");download(blob);if(!w)window.location.href=waUrl;say("نزل ملف الكشف، أرفقه في المحادثة");
+  };
+  const sg=v=>{const r=Math.round(v);return r<0?NUM(-r)+"−":NUM(r);};
+  const cls=v=>Math.round(v)<0?"qis-neg":Math.round(v)>0?"qis-pos":"";
+  const desc=m=>{
+    if(m.kind==="contract"){const base="عقد #"+reportContractNumber(m.c)+" — "+String(m.c.client||"—").trim();
+      if(!mine)return base;
+      return base+" (نقدي "+NUM(Math.round(m.cash))+" + المحاسب "+NUM(Math.round(m.acc))+" + الرئيس التنفيذي "+NUM(Math.round(m.ins))+(m.adm?" + رسوم "+NUM(Math.round(m.adm)):"")+")";}
+    if(m.kind==="pay")return m.n===1?"قسط — "+String(m.first||"").trim():"أقساط واردة ("+m.n+" قسط)";
+    return m.note||m.label;
+  };
+  const qisD=d=>qltShowDate(d).replace(/\/20(\d\d)$/,"/$1");
+  const kindTxt=m=>m.kind==="contract"?"خصم عقد":m.kind==="pay"?"أقساط":m.label;
+  const Seg=({h,s,from,to,pending})=><div><h3>{h}</h3><table><tbody>
+    <tr><td>الرصيد في {qltShowDate(from.slice(0,8)+"20")}</td><td>{sg(s.open)}</td></tr>
+    <tr><td>عقود جديدة{s.nC?" ("+s.nC+")":""}</td><td className={cls(s.c)}>{sg(s.c)}</td></tr>
+    <tr><td>أقساط محصّلة</td><td className={cls(s.p)}>{pending&&!s.p?<span className="qis-mut">تنزل عند الإقفال يوم 20</span>:sg(s.p)}</td></tr>
+    <tr><td>حركات أخرى</td><td className={cls(s.t)}>{sg(s.t)}</td></tr>
+    <tr className="qis-t"><td>{to?"الرصيد في "+qltShowDate(to):"الرصيد الحالي"}</td><td>{sg(s.close)}</td></tr>
+  </tbody></table></div>;
+  const view=<div className="qis-overlay" onClick={onClose}><div className="qis" onClick={e=>e.stopPropagation()}>
+    <style>{QIS_CSS}</style>
+    <div className="qis-bar"><button type="button" className="qis-back" onClick={onClose}>› رجوع</button>
+      <button type="button" className="qis-w" onClick={savePdf} disabled={!!busy}>{busy==="pdf"?"جاري التجهيز…":"⬇ حفظ PDF"}</button>
+      <button type="button" className="qis-g" onClick={sharePdf}>{blob?"◉ إرسال واتساب":"جاري تجهيز الكشف…"}</button></div>
+    <div className="qis-wrap"><div className="qst-sheet qis-sheet" ref={sheetRef}>
+      <div className="qis-sh"><h1>كشف حساب مستثمر</h1><div className="qis-gold">مؤسسة قمة الفرصة التجارية</div><div className="qis-s">تاريخ الإصدار {qltShowDate(today)}</div></div>
+      <div className="qis-info"><b>الحساب:</b> {title}{opp!=null?" · الفرصة "+opp:""}<br/><b>بداية الاستثمار:</b> {inv.date?qltShowDate(inv.date):"—"} · <b>رأس المال:</b> {sg(+inv.capital||0)}</div>
+      <div className="qis-k"><div><b className={cls(bal)}>{sg(bal)}</b><small>الرصيد</small></div><div><b>{NUM(Math.round(data.rem))}</b><small>المتبقي على العملاء</small></div>
+        <div className="qis-hl"><b>{sg(bal+data.rem)}</b><small>صافي المركز (الرصيد + المتبقي)</small></div>
+        <div><b>{data.rows.length}</b><small>العقود القائمة</small></div><div><b className={data.late?"qis-neg":""}>{NUM(Math.round(data.late))}</b><small>متأخر حتى {qltShowDate(cut).slice(0,5)}{data.lateN?" ("+data.lateN+" عقد)":""}</small></div></div>
+      <div className="qis-cy"><Seg h={"الدورة "+qltShowDate(cycStart).slice(0,5)+" – "+qltShowDate(cut).slice(0,5)} s={data.last} from={cycStart} to={cut}/>
+        <Seg h={"من "+qltShowDate(curFrom).slice(0,5)+" لين اليوم"} s={data.cur} from={curFrom} to={null} pending/></div>
+      <h3>حركات الحساب</h3>
+      <table><thead><tr><th>التاريخ</th><th>النوع</th><th>البيان</th><th>المبلغ</th><th>الرصيد</th></tr></thead><tbody>
+        <tr><td>{inv.date?qisD(inv.date):"—"}</td><td className="qis-kd">رأس المال</td><td className="qis-nm">رصيد افتتاحي</td><td>{sg(+inv.capital||0)}</td><td><b>{sg(+inv.capital||0)}</b></td></tr>
+        {data.mv.list.map(m=><tr key={m.k}><td>{qisD(m.date)}</td><td className="qis-kd">{kindTxt(m)}</td><td className="qis-nm">{desc(m)}</td><td className={cls(m.amount)}>{sg(m.amount)}</td><td><b>{sg(m.bal)}</b></td></tr>)}
+      </tbody></table>
+      <h3>العقود القائمة ({data.rows.length})</h3>
+      <table><thead><tr><th>العقد</th><th>العميل</th><th>الإجمالي</th><th>المسدد</th><th>المتبقي</th><th>المتأخر</th></tr></thead><tbody>
+        {data.rows.length?data.rows.map(r=><tr key={r.id}><td>#{r.num}</td><td className="qis-nm">{r.client}</td><td>{NUM(r.total)}</td><td>{NUM(r.paid)}</td><td>{NUM(r.remaining)}</td><td className={r.late?"qis-neg":"qis-pos"}>{r.late?NUM(r.late):"منتظم"}</td></tr>):<tr><td colSpan="6">لا توجد عقود قائمة</td></tr>}
+        {data.rows.length>0&&<tr className="qis-t"><td colSpan="2">المجموع</td><td>{NUM(data.rows.reduce((s,r)=>s+r.total,0))}</td><td>{NUM(data.rows.reduce((s,r)=>s+r.paid,0))}</td><td>{NUM(Math.round(data.rem))}</td><td>{NUM(Math.round(data.late))}</td></tr>}
+      </tbody></table>
+      <div className="qis-ft">{mine?"خصم العقد = النقدي + نصيب المحاسب + نصيب الرئيس التنفيذي من ربح العقد.":"خصم العقد يشمل النقدي المدفوع للعميل ونصيب الإدارة من ربح العقد."} أقساط الدورة الحالية تُسجّل عند الإقفال يوم 20. المتأخر محسوب حتى {qltShowDate(cut)}.</div>
+    </div></div>
+    <div className="qis-bar qis-foot"><button type="button" className="qis-back" onClick={onClose}>› رجوع للحسابات</button></div>
+  </div></div>;
+  return (window.ReactDOM&&ReactDOM.createPortal&&document.body)?ReactDOM.createPortal(view,document.body):view;
+}
+
+const QIS_CSS=`
+.qis-overlay{position:fixed;inset:0;background:rgba(4,15,26,.55);z-index:2147483000;overflow-y:auto;padding:14px 8px;direction:rtl;-webkit-overflow-scrolling:touch}
+.qis{max-width:860px;margin:0 auto;background:#f7f2e8;border-radius:16px;overflow:hidden;font-family:Tajawal,"IBM Plex Sans Arabic",Arial,sans-serif}
+.qis-bar{position:sticky;top:0;z-index:2;display:flex;gap:8px;background:#0b2138;padding:10px 12px}
+.qis-foot{position:static}
+.qis .qis-bar button{flex:1;border-radius:11px!important;padding:11px 8px!important;font:inherit!important;font-size:15px!important;font-weight:900!important;cursor:pointer;border:0!important;letter-spacing:0!important;visibility:visible!important;opacity:1!important}
+.qis .qis-back{flex:.6!important;background:transparent!important;color:#e0b85c!important;border:1.5px solid #e0b85c!important}
+.qis .qis-w{background:#fff!important;color:#0b2138!important}.qis .qis-g{background:#188761!important;color:#fff!important}
+.qis-wrap{padding:10px}
+.qst-sheet.qis-sheet,.qis-sheet *{letter-spacing:0!important;word-spacing:normal!important;text-transform:none!important;font-variant-ligatures:normal!important;font-feature-settings:normal!important;text-rendering:auto!important}
+.qis-sheet{background:#fff;color:#14213a;font-size:14px;padding:16px;direction:rtl;border-radius:8px;font-family:Tajawal,"IBM Plex Sans Arabic",Arial,sans-serif}
+.qis-sh{border-bottom:3px solid #0b2138;padding-bottom:8px;margin-bottom:10px}.qis-sh h1{font-size:23px!important;font-weight:900!important;color:#0b2138!important;margin:0!important;letter-spacing:0!important}
+.qis-gold{color:#a8781f;font-weight:800;font-size:15px}.qis-s{font-size:13px;color:#4b5563;font-weight:700;margin-top:2px}
+.qis-info{font-size:15px;font-weight:700;line-height:1.8;margin-bottom:10px}.qis-info b{font-weight:900;color:#0b2138}
+.qis-k{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px}.qis-k div{background:#f5f1e8;border-radius:10px;padding:9px 6px;text-align:center}
+.qis-k b{display:block;font-size:24px;font-weight:900;color:#0b2138;direction:ltr;unicode-bidi:plaintext}.qis-k small{font-size:13.5px;color:#374151;font-weight:800}
+.qis-k .qis-hl{grid-column:1/3;background:#0b2138}.qis-k .qis-hl b{color:#e0b85c;font-size:27px}.qis-k .qis-hl small{color:#e5e7eb}
+.qis-cy{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.qis-sheet h3{font-size:15px!important;font-weight:900!important;color:#fff!important;background:#0b2138!important;padding:6px 10px!important;border-radius:6px;margin:12px 0 5px!important;letter-spacing:0!important}
+.qis-sheet table{width:100%;border-collapse:collapse}
+.qis-sheet td,.qis-sheet th{border:1px solid #d9d2c3!important;padding:5px 5px!important;text-align:center;font-size:13.5px!important;font-weight:700;color:#14213a}
+.qis-sheet table thead th,.qis-sheet th{background:#f1e9d8!important;color:#14213a!important;font-weight:900!important;box-shadow:none!important;letter-spacing:0!important}
+.qis-sheet table{table-layout:auto!important;min-width:0!important;max-width:100%!important}.qis-sheet td,.qis-sheet th{white-space:nowrap!important;position:static!important;min-width:0!important}.qis-sheet td.qis-nm,.qis-sheet td.qis-kd,.qis-sheet th{white-space:normal!important;word-break:normal;overflow-wrap:normal}
+.qis-cy td:first-child{text-align:right}
+.qis-sheet td.qis-nm{text-align:right}
+.qis-sheet .qis-pos{color:#1f7a4a!important;font-weight:900}.qis-sheet .qis-neg{color:#b23b3b!important;font-weight:900}
+.qis-sheet tr.qis-t td{background:#f5f1e8;font-weight:900}
+.qis-sheet tr{page-break-inside:avoid}
+.qis-mut{color:#6b7280;font-size:12px;font-weight:700}
+.qis-ft{margin-top:10px;font-size:12.5px;color:#4b5563;border-top:1px solid #ddd;padding-top:6px;line-height:1.7;font-weight:600}
+@media(max-width:620px){.qis-cy{grid-template-columns:1fr}.qis-sheet{padding:12px}.qis-sheet td,.qis-sheet th{font-size:12.5px!important;padding:4px 3px!important}}
+/* بطاقات الحسابات: الرصيد والمتبقي بخط كبير واضح */
+.q-account-investor-tabs>button.qac-card{display:block;min-height:0;padding:14px}
+.qac-hd{display:flex;align-items:center;gap:10px}
+.qac-hd .qac-name{font-size:19px;font-weight:950;line-height:1.3;flex:1;min-width:0}
+.qac-st{flex-shrink:0;border:1.5px solid #c8922a;color:#8a5f12;border-radius:10px;padding:6px 10px;font-size:13px;font-weight:900;background:#fffaf0;cursor:pointer;white-space:nowrap}
+.qac-vv{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:11px}
+.qac-vv>div{background:#f7f2e8;border-radius:11px;padding:8px 6px;text-align:center}
+.qac-vv small{display:block;font-size:13.5px;font-weight:800;color:#4b5563}
+.qac-vv b{display:block;font-size:24px;font-weight:950;color:#0b2d48;line-height:1.3}
+.qac-vv b.qac-pos{color:#11815b}.qac-vv b.qac-neg{color:#bf3f3b}
+.q-account-investor-tabs>button.qac-card.active .qac-vv>div{background:rgba(255,255,255,.1)}
+.q-account-investor-tabs>button.qac-card.active .qac-vv small{color:#d6e0e8}
+.q-account-investor-tabs>button.qac-card.active .qac-vv b{color:#fff}.q-account-investor-tabs>button.qac-card.active .qac-vv b.qac-pos{color:#f0c966}.q-account-investor-tabs>button.qac-card.active .qac-vv b.qac-neg{color:#ffaaa5}
+.q-account-investor-tabs>button.qac-card.active .qac-st{background:#e0b85c;color:#0b2138;border-color:#e0b85c}
+`;
+
 function ContractsCenter({manageComp,newComp,goodsComp,reportsComp,contracts,investors,payments,doneIds,toast,initialTab="manage"}){
   const [tab,setTab]=useState(initialTab);
   const [stmtKey,setStmtKey]=useState(null);
