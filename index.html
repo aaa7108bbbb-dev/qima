@@ -14223,21 +14223,29 @@ function ManagerBoard({contracts, investors, payments, doneIds, settings, txList
       <div className="qmb-card qmb-cardtot"><div className="qmb-r"><b>المجموع</b><strong>{money(t.bal)}</strong></div><div className="qmb-r qmb-mut"><span>متبقي {NUM(Math.round(t.rem))}</span><span className="red">متأخر {NUM(Math.round(t.late))}</span></div></div>
     </div>
   </div>;};
-  return <div className="qmb-overlay" onClick={onClose}><div className="qmb" onClick={e=>e.stopPropagation()}>
+  React.useEffect(()=>{const k=e=>{if(e.key==="Escape")onClose&&onClose();};document.addEventListener("keydown",k);const ov=document.body.style.overflow;document.body.style.overflow="hidden";return ()=>{document.removeEventListener("keydown",k);document.body.style.overflow=ov;};},[]);
+  const view=<div className="qmb-overlay" onClick={onClose}><div className="qmb" onClick={e=>e.stopPropagation()}>
     <style>{QMB_CSS}</style>
-    <div className="qmb-hd"><button type="button" className="qmb-x" onClick={onClose} aria-label="إغلاق">✕</button><small>الرئيسية · لوحة المدير</small><h2>لوحة المدير</h2>
+    <div className="qmb-topbar"><button type="button" className="qmb-backbtn" onClick={onClose}>› رجوع للرئيسية</button><button type="button" className="qmb-x" onClick={onClose} aria-label="إغلاق">✕</button></div>
+    <div className="qmb-hd"><small>الرئيسية · لوحة المدير</small><h2>لوحة المدير</h2>
       <p>وضع كل فرصة بنظرة · المتأخر ونسبة التحصيل حسب آخر دورة مقفلة {qltShowDate(cycStart)} – {qltShowDate(cut)}</p></div>
     <div className="qmb-k"><div><small>الرصيد النقدي (كل الفرص)</small><strong>{money(all.bal)}</strong></div><div><small>المتبقي على العملاء</small><strong>{NUM(Math.round(all.rem))}</strong></div><div><small>المتأخر حتى {qltShowDate(cut).slice(0,5)}</small><strong className="red">{NUM(Math.round(all.late))}</strong></div><div><small>تحصيل الدورة المقفلة</small><strong>{pct(all)==null?"—":pct(all)+"%"}</strong><em>{NUM(Math.round(all.col))} من {NUM(Math.round(all.due))}</em></div></div>
     <Group title="فرصك" list={mine}/>
     <Group title="فرص المستثمرين" list={others}/>
     <div className="qmb-note">الأرقام بين قوسين = رصيد بالسالب. الرصيد بنفس طريقة حساب الجرد.</div>
+    <div className="qmb-foot"><button type="button" className="qmb-backbtn" onClick={onClose}>› رجوع للرئيسية</button></div>
   </div></div>;
+  // نعرض اللوحة فوق كل الصفحة (خارج الرئيسية) عشان ما يغطيها شريط البرنامج ولا تأثر فيها تنسيقات الرئيسية
+  return (window.ReactDOM&&ReactDOM.createPortal&&document.body)?ReactDOM.createPortal(view,document.body):view;
 }
 const QMB_CSS=`
-.qmb-overlay{position:fixed;inset:0;background:rgba(4,15,26,.55);z-index:1200;overflow-y:auto;padding:18px 10px;direction:rtl}
+.qmb-overlay{position:fixed;inset:0;background:rgba(4,15,26,.55);z-index:2147483000;overflow-y:auto;padding:18px 10px;direction:rtl;-webkit-overflow-scrolling:touch}
+.qmb-topbar{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;gap:8px;background:#0b1d2d;padding:10px 14px;border-bottom:1px solid rgba(214,167,62,.35)}
+.qmb .qmb-backbtn{display:inline-flex!important;align-items:center;gap:6px;border:1px solid #d6a73e!important;background:transparent!important;color:#d6a73e!important;border-radius:10px!important;padding:8px 14px!important;font:inherit!important;font-size:14px!important;font-weight:800!important;cursor:pointer;visibility:visible!important;opacity:1!important}
+.qmb-foot{display:flex;justify-content:center;padding:12px}.qmb-foot .qmb-backbtn{background:#0b1d2d!important;color:#fff!important;border-color:#0b1d2d!important;padding:11px 26px!important}
 .qmb{max-width:1100px;margin:0 auto;background:#f7f2e8;border-radius:18px;overflow:hidden;color:#172033;padding-bottom:12px;font-family:inherit}
 .qmb-hd{background:#0b1d2d;color:#fff;padding:16px 18px;position:relative}.qmb-hd small{color:#d6a73e;font-size:12px}.qmb-hd h2{font-size:22px;margin:2px 0;color:#fff;font-weight:900}.qmb-hd p{font-size:12px;color:#c9d3dd;margin:0}
-.qmb-x{position:absolute;left:14px;top:14px;width:32px;height:32px;border-radius:50%;border:0;background:rgba(255,255,255,.15);color:#fff;font-size:14px;cursor:pointer}
+.qmb .qmb-x{display:inline-grid!important;place-items:center;width:34px!important;height:34px!important;border-radius:50%!important;border:0!important;background:rgba(255,255,255,.18)!important;color:#fff!important;font-size:15px!important;cursor:pointer;visibility:visible!important;opacity:1!important;padding:0!important}
 .qmb-k{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:12px}.qmb-k div{background:#fffdf8;border:1px solid #e4d9c5;border-radius:14px;padding:10px;text-align:center}
 .qmb-k small{display:block;font-size:11.5px;color:#6b7280}.qmb-k strong{font-size:20px}.qmb-k em{display:block;font-style:normal;font-size:11px;color:#6b7280}
 .qmb-sec{margin:0 12px 12px;background:#fffdf8;border:1px solid #e4d9c5;border-radius:14px;padding:10px 14px}.qmb-sec h3{font-size:15px;margin:2px 0 8px;font-weight:800}
