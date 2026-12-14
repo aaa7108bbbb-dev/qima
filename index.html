@@ -13077,7 +13077,8 @@ function ApprovedFinancialCollection({contracts,investors,payments,setPayments,t
   const number=reportContractNumber, total=c=>+(c.totalInst||c.total||c.amount||0), installment=c=>+(c.instAmt||c.installment||0);
   const rows=_arr(contracts).filter(c=>c&&!c.deleted&&!doneSet.has(String(c.id))).map(c=>{
     const cp=pays.filter(p=>String(p.contractId)===String(c.id)), received=cp.reduce((s,p)=>s+(+p.amount||0),0), overall=total(c), remaining=Math.max(0,overall-received), inst=installment(c);
-    let late=0;const first=new Date(c.firstInst||c.startDate||c.date||"");if(inst>0&&!isNaN(first.getTime())){const now=new Date();let months=(now.getFullYear()-first.getFullYear())*12+(now.getMonth()-first.getMonth());if(now.getDate()>=first.getDate())months++;const expected=Math.min(overall,Math.max(0,months)*inst);late=Math.max(0,expected-received);}
+    // المتأخر = الأقساط اللي حلت لين 20 من آخر دورة مقفلة وما انسددت (نفس صفحة المتأخرات؛ قسط الدورة الحالية ما ينحسب)
+    let late=0;const fi=c.firstInst||c.startDate||c.date||"";if(inst>0&&fi){const cut=qltCut(),n=Math.ceil(overall/inst-1e-9);let expected=0;for(let k=0;k<n;k++){const d=qltAddMonths(fi,k);if(!d||d>cut)break;expected+=Math.min(inst,overall-inst*k);}late=Math.max(0,expected-received);}
     return {c,cp,overall,received,remaining,late,inst};
   }).filter(r=>r.remaining>0);
   const groups=sortedInvestors(invs).map(inv=>({inv,rows:rows.filter(r=>String(r.c.investorId)===String(inv.id))})).filter(g=>g.rows.length);
@@ -13949,81 +13950,165 @@ const qltBuildRows=(contracts,investors,payments,doneIds,cut)=>{
 };
 
 // ═══ صفحة المتأخرات ═══
-function LateInstallmentsPage({contracts, investors, payments, doneIds, onOpenStatement}){
-  const [opp,setOpp]=React.useState("all");
-  const [search,setSearch]=React.useState("");
-  const [sortBy,setSortBy]=React.useState("amount");
-  const [selKey,setSelKey]=React.useState(null);
-  const cut=qltCut(), curEnd=qltAddMonths(cut,1);
-  const showDate=qltShowDate, oppLabel=qltOppLabel;
-  const data=React.useMemo(()=>qltBuildRows(contracts,investors,payments,doneIds,cut).filter(r=>r.late>0),[contracts,investors,payments,doneIds,cut]);
-
-  const oppStats={};data.forEach(r=>{const k=r.opp==null?"?":String(r.opp);oppStats[k]=oppStats[k]||{n:0,amt:0};oppStats[k].n++;oppStats[k].amt+=r.late;});
-  const oppKeys=Object.keys(oppStats).sort((a,b)=>(+a||99)-(+b||99));
-  const q=qltNorm(search), qd=search.replace(/\D/g,"");
-  const list=data.filter(r=>(opp==="all"||String(r.opp==null?"?":r.opp)===opp)&&(!q||r.key.includes(q)||String(r.num).includes(search.trim())||(qd&&r.phone.includes(qd))))
-    .sort((a,b)=>sortBy==="months"?(b.months-a.months)||(b.late-a.late):sortBy==="name"?a.client.localeCompare(b.client,"ar"):(b.late-a.late));
-  const totLate=list.reduce((s,r)=>s+r.late,0), n3=list.filter(r=>r.months>=3).length;
-  const allLate=data.reduce((s,r)=>s+r.late,0);
-  const badgeCls=n=>n>=3?"red":n===2?"amb":"yel";
-
-  // ── صفحة العميل ──
-  const sel=selKey?data.filter(r=>r.key===selKey):[];
-  if(selKey&&sel.length){
-    const f=sel[0], sLate=sel.reduce((s,r)=>s+r.late,0), sRem=sel.reduce((s,r)=>s+r.remaining,0), sPaid=sel.reduce((s,r)=>s+r.paid,0), sTot=sel.reduce((s,r)=>s+r.total,0), sInst=sel.reduce((s,r)=>s+r.ia,0);
-    const lastPay=sel.map(r=>r.lastPay).filter(Boolean).sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")))[0];
-    const phone=sel.map(r=>r.phone).find(Boolean)||"";
-    const msg="السلام عليكم "+f.client+"\nنذكركم بالأقساط المتأخرة بمبلغ "+NUM(sLate)+" ريال"+(sel.length===1?" على العقد رقم "+f.num:" على عقودكم")+".\nمؤسسة قمة الفرصة التجارية";
-    return <div className="qlt">
-      <div className="qlt-hd"><button type="button" className="qlt-back" onClick={()=>setSelKey(null)}>› رجوع للمتأخرات</button><h2>{f.client}</h2>
-        <p>{sel.length===1?("عقد #"+f.num+" · "+oppLabel(f.opp)):(sel.length+" عقود متأخرة")}{phone?" · جوال "+phone:""}</p></div>
-      <div className="qlt-k"><div className="is-red"><small>المتأخر</small><strong>{NUM(sLate)}</strong></div><div><small>القسط</small><strong>{NUM(sInst)}</strong></div><div><small>المتبقي</small><strong>{NUM(sRem)}</strong></div></div>
-      <div className="qlt-k" style={{marginTop:0}}><div><small>قيمة العقد</small><strong>{NUM(sTot)}</strong></div><div><small>المسدد</small><strong>{NUM(sPaid)}</strong></div><div><small>آخر سداد</small><strong style={{fontSize:15}}>{lastPay?showDate(lastPay.date):"لا يوجد"}</strong></div></div>
-      <div className="qlt-acts">
-        {phone&&<a href={"tel:"+phone}>☎ اتصال</a>}
-        {phone&&<a className="g" href={"https://wa.me/"+qltWa(phone)+"?text="+encodeURIComponent(msg)} target="_blank" rel="noopener noreferrer">◉ واتساب تذكير</a>}
-        {onOpenStatement&&<a href="#" onClick={e=>{e.preventDefault();onOpenStatement(selKey);}}>◆ كشف الحساب</a>}
-      </div>
-      {sel.map(r=>{
-        const firstUn=r.inst.findIndex(i=>i.un>0.001);
-        const from=Math.max(0,firstUn-2), lim=qltAddMonths(curEnd,2);
-        const shown=r.inst.filter((i,k)=>k>=from&&i.date<=lim);
-        return <div className="qlt-sec" key={r.id}>
-          <h4>{sel.length>1?("عقد #"+r.num+" · "+oppLabel(r.opp)+" · متأخر "+NUM(r.late)):"جدول الأقساط"}</h4>
-          <table><thead><tr><th>#</th><th>تاريخ الاستحقاق</th><th>القسط</th><th>الحالة</th></tr></thead><tbody>
-            {shown.map(i=>{const st=i.un<0.01?"ok":i.date<=cut?"late":"fut";return <tr key={i.no} className={st}><td>{i.no}</td><td>{showDate(i.date)}</td><td>{NUM(i.amt)}</td>
-              <td>{st==="ok"?"مسدد":st==="late"?"متأخر "+NUM(i.un):i.date<=curEnd?"الدورة الحالية":"قادم"}</td></tr>;})}
-          </tbody></table>
-          <div className="qlt-mini">عدد الأقساط {r.inst.length} · المسدد {NUM(r.paid)} من {NUM(r.total)}</div>
-        </div>;})}
-    </div>;
+// ═══ المتابعة: سجل الاتصال والواتساب ووعود السداد (نفس سجل «متابعة اليوم» القديم qimma_collection_followups) ═══
+const qltFollowName=t=>t==="promise"?"وعد سداد":t==="postponed"?"تأجيل متابعة":t==="contacted"?"تم التواصل":"متابعة";
+const qltFollowDay=f=>String((f&&(f.updatedAt||f.date))||"").slice(0,10);
+// يبني حالة المتابعة لعميل: سجله، تواصل اليوم، آخر وعد، وهل الوعد مكسور (فات موعده وما انسجل سداد بعده)
+const qltFollowState=(ids,follows,payments,today)=>{
+  const idSet=new Set(_arr(ids).map(String));
+  const hist=_arr(follows).filter(f=>f&&idSet.has(String(f.contractId))).sort((a,b)=>String(b.updatedAt||b.id||"").localeCompare(String(a.updatedAt||a.id||"")));
+  const contactedToday=hist.some(f=>qltFollowDay(f)===today);
+  const prom=hist.find(f=>f.type==="promise")||null;
+  let promise=null;
+  if(prom){
+    const made=qltFollowDay(prom), due=String(prom.date||"").slice(0,10);
+    const paidAfter=_arr(payments).some(p=>p&&idSet.has(String(p.contractId))&&String(p.date||"").slice(0,10)>=made);
+    promise={f:prom,made,due,amount:+prom.amount||0,kept:paidAfter,today:!paidAfter&&due===today,broken:!paidAfter&&!!due&&due<today,open:!paidAfter&&!!due&&due>=today};
   }
+  return {hist,contactedToday,promise,last:hist[0]||null};
+};
+const qltNewFollow=(contractId,type,date,note,extra)=>Object.assign({id:Date.now()+Math.floor(Math.random()*1000),contractId,type,date:date||todayLocal(),note:note||"",updatedAt:new Date().toISOString()},extra||{});
 
-  // ── قائمة المتأخرات ──
-  return <div className="qlt">
-    <div className="qlt-hd"><small>العقود · المتأخرات</small><h2>المتأخرات</h2>
-      <p>حتى نهاية آخر دورة مقفلة {showDate(cut)} · أقساط الدورة الحالية (تنتهي {showDate(curEnd)}) ما تنحسب متأخرة</p></div>
-    <div className="qlt-k"><div className="is-red"><small>إجمالي المتأخر</small><strong>{NUM(totLate)}</strong></div><div><small>عقود متأخرة</small><strong>{list.length}</strong></div><div className="is-red"><small>3 أشهر فأكثر</small><strong>{n3}</strong></div></div>
-    <div className="qlt-chips">
-      <button type="button" className={"qlt-chip"+(opp==="all"?" on":"")} onClick={()=>setOpp("all")}>الكل<i>{data.length}</i></button>
-      {oppKeys.map(k=><button type="button" key={k} className={"qlt-chip"+(opp===k?" on":"")} onClick={()=>setOpp(k)}>{k==="?"?"غير محدد":"الفرصة "+k}<i>{oppStats[k].n}</i></button>)}
-    </div>
-    <div className="qlt-tools"><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="⌕ بحث بالاسم أو رقم العقد أو الجوال"/>
-      <select value={sortBy} onChange={e=>setSortBy(e.target.value)}><option value="amount">الأعلى مبلغ</option><option value="months">الأكثر أشهر</option><option value="name">حسب الاسم</option></select></div>
-    {list.length?list.map(r=><button type="button" className="qlt-card" key={r.id} onClick={()=>{setSelKey(r.key);window.scrollTo&&window.scrollTo(0,0);}}>
-      <div className="qlt-row"><span className="qlt-name">{r.client}</span><span className={"qlt-b "+badgeCls(r.months)}>{qltMonthsText(r.months)}</span></div>
-      <div className="qlt-row qlt-sub"><span>عقد #{r.num} · {oppLabel(r.opp)}</span><span className="qlt-amt">{NUM(r.late)}</span></div>
-      <div className="qlt-row qlt-mini"><span>المتبقي على العقد {NUM(r.remaining)}</span><span className="qlt-link">كشف العميل ‹</span></div>
-    </button>):<div className="qlt-empty">ما فيه متأخرات {search||opp!=="all"?"بهذا البحث":""}</div>}
-    <div className="qlt-sec"><h4>المجموع حسب الفرصة</h4>
-      <table><thead><tr><th>الفرصة</th><th>العقود</th><th>المتأخر</th></tr></thead><tbody>
-        {oppKeys.map(k=><tr key={k}><td>{k==="?"?"غير محدد":oppLabel(+k)}</td><td>{oppStats[k].n}</td><td>{NUM(oppStats[k].amt)}</td></tr>)}
-        <tr className="tot"><td>المجموع</td><td>{data.length}</td><td>{NUM(allLate)}</td></tr>
-      </tbody></table>
-      <div className="qlt-mini" style={{marginTop:6}}>عدد الأشهر = عدد الأقساط اللي حلت لين {showDate(cut)} وما انسددت كاملة. العقد المؤجل يحل بعد سنة من كتابته.</div>
-    </div>
+// نافذة «وعد سداد»
+function QltPromiseSheet({target,onSave,onClose}){
+  const today=todayLocal(), cut=qltCut(), next20=qltAddMonths(cut,1);
+  const addDays=n=>{const p=today.split("-").map(Number);const d=new Date(p[0],p[1]-1,p[2]+n);return d.getFullYear()+"-"+qltPad(d.getMonth()+1)+"-"+qltPad(d.getDate());};
+  const opts=[["بكرة",addDays(1)],["بعد أسبوع",addDays(7)],[qltShowDate(next20).slice(0,5),next20]];
+  const [date,setDate]=React.useState(next20>today?next20:addDays(7));
+  const [other,setOther]=React.useState(false);
+  const [full,setFull]=React.useState(true);
+  const [amount,setAmount]=React.useState("");
+  const [note,setNote]=React.useState("");
+  const save=()=>{if(!date){return;}const amt=full?target.late:(+amount||0);onSave({date,amount:amt,note:note.trim()||"وعد بالسداد"});};
+  return <div className="qlt-pm-ov" onClick={onClose}><div className="qlt-pm" onClick={e=>e.stopPropagation()}>
+    <h3>وعد سداد — {target.name}</h3><div className="qlt-pm-sub">متأخر {NUM(target.late)}{target.sub?" · "+target.sub:""}</div>
+    <div className="qlt-pm-lb">متى بيسدد؟</div>
+    <div className="qlt-pm-opts">{opts.map(([l,d])=><button type="button" key={l} className={!other&&date===d?"on":""} onClick={()=>{setOther(false);setDate(d);}}>{l}</button>)}
+      <button type="button" className={other?"on":""} onClick={()=>setOther(true)}>تاريخ ثاني</button></div>
+    {other&&<input className="qlt-pm-in" type="date" value={date} onChange={e=>setDate(e.target.value)}/>}
+    <div className="qlt-pm-lb">كم بيسدد؟</div>
+    <div className="qlt-pm-opts"><button type="button" className={full?"on":""} onClick={()=>setFull(true)}>كامل المتأخر {NUM(target.late)}</button><button type="button" className={!full?"on":""} onClick={()=>setFull(false)}>مبلغ ثاني</button></div>
+    {!full&&<input className="qlt-pm-in" type="number" min="0" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="المبلغ"/>}
+    <div className="qlt-pm-lb">ملاحظة</div>
+    <input className="qlt-pm-in" value={note} onChange={e=>setNote(e.target.value)} placeholder="اختياري"/>
+    <div className="qlt-pm-sv"><button type="button" className="b" onClick={onClose}>إلغاء</button><button type="button" className="a" onClick={save}>حفظ الوعد</button></div>
+    <div className="qlt-pm-note">إذا جا الموعد وما انسجل سداد، يطلع العميل في «وعد مكسور».</div>
+  </div></div>;
+}
+
+// سجل المتابعة الداخلي في الكشف (ما يدخل في PDF)
+function QltFollowPanel({name,late,ids,phone,payments,collectionFollowups,setCollectionFollowups,logAct,toast}){
+  const today=todayLocal();
+  const [pm,setPm]=React.useState(false);
+  const st=qltFollowState(ids,collectionFollowups,payments,today);
+  const first=_arr(ids)[0];
+  const add=(type,date,note,extra)=>{if(!setCollectionFollowups||first==null)return;const e=qltNewFollow(first,type,date,note,extra);setCollectionFollowups([e,..._arr(collectionFollowups)]);logAct&&logAct(type==="promise"?"وعد بالسداد":"تواصل","المتأخرات",name);};
+  const msg="السلام عليكم "+name+"\nنذكركم بالأقساط المتأخرة بمبلغ "+NUM(late)+" ريال.\nمؤسسة قمة الفرصة التجارية";
+  const call=()=>{if(!phone){toast&&toast("لا يوجد رقم جوال مسجل","warn");return;}add("contacted",today,"اتصال");window.location.href="tel:"+phone;};
+  const wa=()=>{if(!phone){toast&&toast("لا يوجد رقم جوال مسجل","warn");return;}add("contacted",today,"واتساب");window.open("https://wa.me/"+qltWa(phone)+"?text="+encodeURIComponent(msg),"_blank");};
+  return <div className="qlt-fp">
+    <h4>◆ سجل المتابعة</h4><small>لك أنت بس، ما يطلع في الكشف ولا يوصل للعميل</small>
+    {st.promise&&st.promise.broken&&<div className="qlt-fp-r"><span>وعد مكسور (وعد {qltShowDate(st.promise.due).slice(0,5)})</span><b className="red">ما سدد</b></div>}
+    {st.hist.length?st.hist.slice(0,8).map(f=><div className="qlt-fp-r" key={f.id}><span>{qltShowDate(qltFollowDay(f)).slice(0,5)} · {f.type==="promise"?"وعد يسدد "+qltShowDate(f.date).slice(0,5)+(f.amount?" مبلغ "+NUM(f.amount):""):f.note||qltFollowName(f.type)}</span><b>{qltFollowName(f.type)}</b></div>)
+      :<div className="qlt-fp-r"><span>ما فيه متابعة مسجلة</span></div>}
+    {late>0&&<div className="qlt-acts4 dark"><button type="button" onClick={call}>اتصال</button><button type="button" className="w" onClick={wa}>واتساب</button><button type="button" className="p" onClick={()=>setPm(true)}>وعد سداد</button></div>}
+    {pm&&<QltPromiseSheet target={{name,late}} onClose={()=>setPm(false)} onSave={v=>{add("promise",v.date,v.note,{amount:v.amount});setPm(false);toast&&toast("تم حفظ الوعد");}}/>}
   </div>;
 }
+
+// ═══ صفحة المتأخرات والمتابعة ═══
+function LateInstallmentsPage({contracts, investors, payments, doneIds, onOpenStatement, collectionFollowups, setCollectionFollowups, logAct, toast}){
+  const [opp,setOpp]=React.useState("all");
+  const [view,setView]=React.useState("all");
+  const [search,setSearch]=React.useState("");
+  const [sortBy,setSortBy]=React.useState("amount");
+  const [pmKey,setPmKey]=React.useState(null);
+  const cut=qltCut(), curEnd=qltAddMonths(cut,1), today=todayLocal();
+  const showDate=qltShowDate;
+  const data=React.useMemo(()=>qltBuildRows(contracts,investors,payments,doneIds,cut).filter(r=>r.late>0),[contracts,investors,payments,doneIds,cut]);
+  const oppKeys=[...new Set(data.map(r=>r.opp==null?"?":String(r.opp)))].sort((a,b)=>(+a||99)-(+b||99));
+  // نجمع العقود المتأخرة لكل عميل (حسب فلتر الفرصة)
+  const clients=React.useMemo(()=>{
+    const by={};data.filter(r=>opp==="all"||String(r.opp==null?"?":r.opp)===opp).forEach(r=>{(by[r.key]=by[r.key]||[]).push(r);});
+    return Object.keys(by).map(k=>{const rs=by[k];const opps=[...new Set(rs.map(r=>r.opp))];
+      return {key:k,rs,name:rs[0].client,phone:rs.map(r=>r.phone).find(Boolean)||"",late:rs.reduce((s,r)=>s+r.late,0),rem:rs.reduce((s,r)=>s+r.remaining,0),months:Math.max(...rs.map(r=>r.months)),ids:rs.map(r=>r.c.id),
+        sub:(rs.length===1?"عقد #"+rs[0].num:rs.length===2?"عقدين":rs.length+" عقود")+" · "+(opps.length===1?(opps[0]==null?"غير محدد":"الفرصة "+opps[0]):"الفرصة "+opps.filter(o=>o!=null).join(" و "))};});
+  },[data,opp]);
+  const withState=clients.map(c=>{
+    // سجل العميل يشمل كل عقوده القائمة، مو بس المتأخرة
+    const allIds=data.filter(r=>r.key===c.key).map(r=>r.c.id);
+    return {...c,st:qltFollowState(allIds,collectionFollowups,payments,today)};});
+  const q=qltNorm(search), qd=search.replace(/\D/g,"");
+  const match=c=>!search.trim()||c.key.includes(q)||(qd&&c.phone.includes(qd))||c.rs.some(r=>String(r.num)===search.trim());
+  const inView=c=>view==="all"?true:view==="todo"?!c.st.contactedToday:view==="today"?!!(c.st.promise&&c.st.promise.today):!!(c.st.promise&&c.st.promise.broken);
+  const list=withState.filter(c=>match(c)&&inView(c)).sort((a,b)=>sortBy==="months"?(b.months-a.months)||(b.late-a.late):sortBy==="name"?a.name.localeCompare(b.name,"ar"):(b.late-a.late));
+  const cnt={all:withState.length,todo:withState.filter(c=>!c.st.contactedToday).length,today:withState.filter(c=>c.st.promise&&c.st.promise.today).length,broken:withState.filter(c=>c.st.promise&&c.st.promise.broken).length};
+  const totLate=withState.reduce((s,c)=>s+c.late,0), nContracts=withState.reduce((s,c)=>s+c.rs.length,0), contacted=withState.filter(c=>c.st.contactedToday).length;
+  const add=(c,type,date,note,extra)=>{if(!setCollectionFollowups)return;const e=qltNewFollow(c.ids[0],type,date,note,extra);setCollectionFollowups([e,..._arr(collectionFollowups)]);logAct&&logAct(type==="promise"?"وعد بالسداد":"تواصل","المتأخرات",c.name+" — "+c.sub);};
+  const msgOf=c=>"السلام عليكم "+c.name+"\nنذكركم بالأقساط المتأخرة بمبلغ "+NUM(c.late)+" ريال"+(c.rs.length===1?" على العقد رقم "+c.rs[0].num:" على عقودكم")+".\nمؤسسة قمة الفرصة التجارية";
+  const call=c=>{if(!c.phone){toast&&toast("لا يوجد رقم جوال مسجل","warn");return;}add(c,"contacted",today,"اتصال");window.location.href="tel:"+c.phone;};
+  const wa=c=>{if(!c.phone){toast&&toast("لا يوجد رقم جوال مسجل","warn");return;}add(c,"contacted",today,"واتساب");window.open("https://wa.me/"+qltWa(c.phone)+"?text="+encodeURIComponent(msgOf(c)),"_blank");};
+  const tag=c=>{const p=c.st.promise;
+    if(p&&p.broken)return <div className="qlt-tg red">◆ وعد مكسور: وعد يسدد {showDate(p.due).slice(0,5)} وما سدد</div>;
+    if(p&&p.open)return <div className="qlt-tg grn">◆ وعد يسدد {showDate(p.due).slice(0,5)}{p.amount?" · "+NUM(p.amount):""}{c.st.last?" · آخر تواصل "+showDate(qltFollowDay(c.st.last)).slice(0,5):""}</div>;
+    if(c.st.contactedToday)return <div className="qlt-tg blu">◆ تم التواصل اليوم{c.st.last&&c.st.last.note?" ("+c.st.last.note+")":""}</div>;
+    return null;};
+  const pmC=pmKey?withState.find(c=>c.key===pmKey):null;
+  const views=[["all","الكل"],["todo","ما تواصلنا"],["today","وعود اليوم"],["broken","وعد مكسور"]];
+
+  return <div className="qlt">
+    <div className="qlt-hd"><small>العقود · المتأخرات</small><h2>المتأخرات والمتابعة</h2>
+      <p>المتأخر محسوب حتى {showDate(cut)} · أقساط الدورة الحالية (تنتهي {showDate(curEnd)}) ما تنحسب</p></div>
+    <div className="qlt-k4"><div className="is-red"><small>المتأخر</small><strong>{NUM(totLate)}</strong></div><div><small>العملاء / العقود</small><strong>{withState.length} / {nContracts}</strong></div>
+      <div><small>تواصلنا اليوم</small><strong>{contacted}</strong></div><div className="is-grn"><small>وعود اليوم</small><strong>{cnt.today}</strong></div></div>
+    <div className="qlt-chips">
+      <button type="button" className={"qlt-chip"+(opp==="all"?" on":"")} onClick={()=>setOpp("all")}>كل الفرص</button>
+      {oppKeys.map(k=><button type="button" key={k} className={"qlt-chip"+(opp===k?" on":"")} onClick={()=>setOpp(k)}>{k==="?"?"غير محدد":"الفرصة "+k}</button>)}
+    </div>
+    <div className="qlt-views">{views.map(([k,l])=><button type="button" key={k} className={(view===k?"on ":"")+(k==="broken"?"rd":"")} onClick={()=>setView(k)}>{l} {cnt[k]}</button>)}</div>
+    <div className="qlt-tools"><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="⌕ الاسم أو الجوال أو رقم العقد"/>
+      <select value={sortBy} onChange={e=>setSortBy(e.target.value)}><option value="amount">الأعلى مبلغ</option><option value="months">الأكثر أشهر</option><option value="name">حسب الاسم</option></select></div>
+    {list.length?list.map(c=><div className={"qlt-lc"+(c.st.promise&&c.st.promise.broken?" broken":"")} key={c.key}>
+      <div className="qlt-row"><span className="qlt-name">{c.name}</span><span className="qlt-amt">{NUM(c.late)}</span></div>
+      <div className="qlt-mini2">{c.sub} · متأخر {qltMonthsText(c.months)} · المتبقي {NUM(c.rem)}</div>
+      {tag(c)}
+      <div className="qlt-acts4"><button type="button" onClick={()=>call(c)}>اتصال</button><button type="button" className="w" onClick={()=>wa(c)}>واتساب</button>
+        <button type="button" className="p" onClick={()=>setPmKey(c.key)}>وعد سداد</button><button type="button" onClick={()=>onOpenStatement&&onOpenStatement(c.key)}>الكشف</button></div>
+    </div>):<div className="qlt-empty">ما فيه عملاء {search||opp!=="all"||view!=="all"?"بهذا الاختيار":""}</div>}
+    <div className="qlt-mini" style={{margin:"10px 4px"}}>«اتصال» و«واتساب» تنسجل «تم التواصل» في سجل العميل. عدد الأشهر = الأقساط اللي حلت لين {showDate(cut)} وما انسددت. العقد المؤجل يحل بعد سنة من كتابته.</div>
+    {pmC&&<QltPromiseSheet target={{name:pmC.name,late:pmC.late,sub:pmC.sub}} onClose={()=>setPmKey(null)} onSave={v=>{add(pmC,"promise",v.date,v.note,{amount:v.amount});setPmKey(null);toast&&toast("تم حفظ الوعد");}}/>}
+  </div>;
+}
+
+const QLT_FOLLOW_CSS=`
+.qlt-k4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}.qlt-k4 div{background:#fff;border:1.5px solid #e2d6bf;border-radius:12px;padding:9px;text-align:center}
+.qlt-k4 small{display:block;font-size:13px;font-weight:800;color:#4b5563}.qlt-k4 strong{font-size:22px;font-weight:900;color:#0b2138}.qlt-k4 .is-red strong{color:#b23b3b}.qlt-k4 .is-grn strong{color:#1f7a4a}
+@media(max-width:700px){.qlt-k4{grid-template-columns:1fr 1fr}}
+.qlt .qlt-views{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0}
+.qlt .qlt-views button{background:#fff!important;border:1.5px solid #e2d6bf!important;border-radius:10px!important;padding:8px 2px!important;font:inherit!important;font-size:13.5px!important;font-weight:900!important;color:#14213a!important;cursor:pointer;letter-spacing:0!important}
+.qlt .qlt-views button.on{background:#0b2138!important;color:#fff!important;border-color:#0b2138!important}.qlt .qlt-views button.rd{color:#b23b3b!important}.qlt .qlt-views button.rd.on{color:#ffb4b0!important}
+.qlt-lc{background:#fff;border:1.5px solid #e2d6bf;border-radius:14px;padding:11px 12px;margin-bottom:9px}.qlt-lc.broken{border-color:#d9a3a1;background:#fffafa}
+.qlt-lc .qlt-name{font-size:17px;font-weight:900}.qlt-lc .qlt-amt{font-size:17px;font-weight:900;color:#b23b3b}
+.qlt-mini2{font-size:13.5px;color:#4b5563;font-weight:700;margin-top:2px}
+.qlt-tg{margin-top:6px;border-radius:8px;padding:5px 8px;font-size:13px;font-weight:800}.qlt-tg.grn{background:#eef6f1;color:#1f7a4a}.qlt-tg.red{background:#fbeaea;color:#b23b3b}.qlt-tg.blu{background:#eef2f7;color:#334e68}
+.qlt-acts4{display:flex;gap:5px;margin-top:8px}
+.qlt-acts4 button{flex:1;text-align:center;border:1.5px solid #c8922a!important;border-radius:9px!important;padding:7px 2px!important;font:inherit!important;font-size:14px!important;font-weight:900!important;color:#0b2138!important;background:#fffaf0!important;cursor:pointer;letter-spacing:0!important}
+.qlt-acts4 button.w{background:#188761!important;color:#fff!important;border-color:#188761!important}.qlt-acts4 button.p{background:#0b2138!important;color:#e0b85c!important;border-color:#0b2138!important}
+.qlt-acts4.dark button{background:transparent!important;color:#e0b85c!important;border-color:#e0b85c!important}.qlt-acts4.dark button.w{background:#188761!important;color:#fff!important;border-color:#188761!important}
+.qlt-pm-ov{position:fixed;inset:0;background:rgba(4,15,26,.55);z-index:2147483100;display:flex;align-items:flex-end;justify-content:center;direction:rtl}
+.qlt-pm{background:#fff;width:100%;max-width:520px;border-radius:22px 22px 0 0;padding:16px;box-shadow:0 -6px 20px rgba(0,0,0,.25);max-height:92vh;overflow-y:auto}
+@media(min-width:700px){.qlt-pm-ov{align-items:center}.qlt-pm{border-radius:18px}}
+.qlt-pm h3{font-size:19px!important;font-weight:900!important;margin:0!important;color:#14213a!important;letter-spacing:0!important}.qlt-pm-sub{font-size:14px;color:#4b5563;font-weight:700;margin-bottom:6px}
+.qlt-pm-lb{font-size:14.5px;font-weight:900;margin:10px 0 5px;color:#14213a}
+.qlt-pm-opts{display:flex;gap:6px;flex-wrap:wrap}.qlt-pm-opts button{flex:1;min-width:80px;border:1.5px solid #e2d6bf!important;border-radius:10px!important;padding:9px 4px!important;font:inherit!important;font-weight:900!important;font-size:14px!important;background:#fff!important;color:#14213a!important;cursor:pointer}
+.qlt-pm-opts button.on{background:#0b2138!important;color:#fff!important;border-color:#0b2138!important}
+.qlt-pm-in{width:100%;margin-top:6px;border:1.5px solid #e2d6bf;border-radius:10px;padding:10px;font:inherit;font-size:15px;font-weight:700;box-sizing:border-box}
+.qlt-pm-sv{margin-top:12px;display:flex;gap:6px}.qlt-pm-sv button{flex:1;border-radius:12px!important;padding:12px!important;font:inherit!important;font-weight:900!important;font-size:16px!important;cursor:pointer;border:1.5px solid #e2d6bf!important;background:#fff!important;color:#14213a!important}
+.qlt-pm-sv button.a{background:linear-gradient(140deg,#e0b85c,#c8922a)!important;border-color:#c8922a!important}
+.qlt-pm-note{margin-top:10px;font-size:13px;color:#6b4e12;background:#fff8e8;border-radius:10px;padding:8px}
+.qlt-fp{background:#0f2a44;color:#fff;border-radius:14px;padding:12px;margin:0 0 10px}.qlt-fp h4{font-size:16px!important;font-weight:900!important;color:#e0b85c!important;margin:0!important;letter-spacing:0!important}.qlt-fp>small{color:#c9d3dd;font-size:12.5px;font-weight:700}
+.qlt-fp-r{display:flex;justify-content:space-between;gap:8px;border-top:1px solid rgba(255,255,255,.12);padding:6px 0;font-size:14px;font-weight:700}.qlt-fp-r b{color:#9be2b9;white-space:nowrap}.qlt-fp-r b.red{color:#ffb4b0}
+`;
 
 // ═══ كشف العميل: بحث ← كشف حساب رسمي ← حفظ PDF أو إرسال واتساب ═══
 let qltPdfLibPromise=null;
@@ -14033,7 +14118,7 @@ const qltLoadPdfLib=()=>{
   return qltPdfLibPromise;
 };
 const qltPdfOpts=fileName=>({margin:[8,8,10,8],filename:fileName,image:{type:"jpeg",quality:0.96},html2canvas:{scale:2,useCORS:true,backgroundColor:"#ffffff"},jsPDF:{unit:"mm",format:"a4",orientation:"portrait"},pagebreak:{mode:["css","legacy"],avoid:["tr",".qst-ch"]}});
-function ClientStatementPage({contracts, investors, payments, doneIds, initialKey, toast}){
+function ClientStatementPage({contracts, investors, payments, doneIds, initialKey, toast, collectionFollowups, setCollectionFollowups, logAct}){
   const [search,setSearch]=React.useState("");
   const [selKey,setSelKey]=React.useState(initialKey||null);
   const [busy,setBusy]=React.useState("");
@@ -14095,6 +14180,7 @@ function ClientStatementPage({contracts, investors, payments, doneIds, initialKe
       <div className="qst-bar"><button type="button" className="qst-backbtn" onClick={()=>setSelKey(null)}>› رجوع</button>
         <button type="button" onClick={savePdf} disabled={!!busy}>{busy==="pdf"?"جاري التجهيز…":"⬇ حفظ PDF"}</button>
         <button type="button" className="g" onClick={sharePdf} disabled={!!busy}>{readyBlob?"◉ إرسال واتساب":"جاري تجهيز الكشف…"}</button></div>
+      {(collectionFollowups||setCollectionFollowups)&&<QltFollowPanel name={sel.name} late={L} ids={rs.map(r=>r.c.id)} phone={sel.phone} payments={payments} collectionFollowups={collectionFollowups} setCollectionFollowups={setCollectionFollowups} logAct={logAct} toast={toast}/>}
       <div className="qst-wrap"><div className="qst-sheet" ref={sheetRef}>
         <div className="qst-sh"><div><h1>كشف حساب عميل</h1><div className="qst-gold">مؤسسة قمة الفرصة التجارية</div></div><div className="qst-s">تاريخ الإصدار {qltShowDate(today)}<br/>المتأخر محسوب حتى {qltShowDate(cut)}</div></div>
         <div className="qst-info"><div><b>العميل:</b> {sel.name}</div><div><b>الجوال:</b> {sel.phone||"—"}</div><div><b>الهوية:</b> {idMasked}</div><div><b>عدد العقود:</b> {rs.length}</div></div>
@@ -14436,7 +14522,7 @@ const QIS_CSS=`
 .q-account-investor-tabs>button.qac-card.active .qac-st{background:#e0b85c;color:#0b2138;border-color:#e0b85c}
 `;
 
-function ContractsCenter({manageComp,newComp,goodsComp,reportsComp,contracts,investors,payments,doneIds,toast,initialTab="manage"}){
+function ContractsCenter({manageComp,newComp,goodsComp,reportsComp,contracts,investors,payments,doneIds,toast,collectionFollowups,setCollectionFollowups,logAct,initialTab="manage"}){
   const [tab,setTab]=useState(initialTab);
   const [stmtKey,setStmtKey]=useState(null);
   const tabs=[
@@ -14444,14 +14530,14 @@ function ContractsCenter({manageComp,newComp,goodsComp,reportsComp,contracts,inv
     {id:"manage",icon:"◆",label:"إدارة العقود",note:"القائمة والحالات"},
     {id:"goods",icon:"◆",label:"البضاعة والدعم",note:"الدعم والحركة"},
     {id:"reports",icon:"◆",label:"التقارير والكشوف",note:"العقود والسدادات"},
-    {id:"late",icon:"◆",label:"المتأخرات",note:"حتى آخر دورة مقفلة"},
+    {id:"late",icon:"◆",label:"المتأخرات",note:"المتابعة والوعود"},
     {id:"stmt",icon:"◆",label:"كشف العميل",note:"بحث + PDF + واتساب"}
   ];
   const openStatement=key=>{setStmtKey(key);setTab("stmt");if(window.scrollTo)window.scrollTo(0,0);};
   const changeTab=id=>{if(id==="stmt")setStmtKey(null);setTab(id);};
   return <QimaModuleShell className="q-contracts-center" eyebrow="قمة الفرصة · دورة العقد" title="مركز العقود" description="من إنشاء العقد إلى المتابعة والتقارير، في مسار واحد واضح." badge="360°" tabs={tabs} active={tab} onChange={changeTab}>
-    <style>{QLT_CSS}</style>
-    {tab==="manage"?manageComp:tab==="new"?newComp:tab==="goods"?goodsComp:tab==="late"?<LateInstallmentsPage contracts={contracts} investors={investors} payments={payments} doneIds={doneIds} onOpenStatement={openStatement}/>:tab==="stmt"?<ClientStatementPage key={stmtKey||"search"} contracts={contracts} investors={investors} payments={payments} doneIds={doneIds} initialKey={stmtKey} toast={toast}/>:reportsComp}
+    <style>{QLT_CSS}</style><style>{QLT_FOLLOW_CSS}</style>
+    {tab==="manage"?manageComp:tab==="new"?newComp:tab==="goods"?goodsComp:tab==="late"?<LateInstallmentsPage contracts={contracts} investors={investors} payments={payments} doneIds={doneIds} onOpenStatement={openStatement} collectionFollowups={collectionFollowups} setCollectionFollowups={setCollectionFollowups} logAct={logAct} toast={toast}/>:tab==="stmt"?<ClientStatementPage key={stmtKey||"search"} contracts={contracts} investors={investors} payments={payments} doneIds={doneIds} initialKey={stmtKey} toast={toast} collectionFollowups={collectionFollowups} setCollectionFollowups={setCollectionFollowups} logAct={logAct}/>:reportsComp}
   </QimaModuleShell>;
 }
 
@@ -14463,10 +14549,10 @@ function SupportingAccountsCenter({loans,setLoans,investors,contracts,settings,z
   </div>;
 }
 
-function FinanceCenter({portfolioComp,followupComp,collectionComp,accountsComp,supportComp,initialTab="followup",onTabChange}){
-  const [tab,setTab]=useState(initialTab);
+function FinanceCenter({portfolioComp,followupComp,collectionComp,accountsComp,supportComp,initialTab="collection",onTabChange}){
+  // «متابعة اليوم» انتقلت إلى العقود ← المتأخرات (نفس سجل المتابعة)
+  const [tab,setTab]=useState(initialTab==="followup"?"collection":initialTab);
   const tabs=[
-    {id:"followup",icon:"⚑",label:"متابعة اليوم",note:"الأولويات والوعود"},
     {id:"collection",icon:"◎",label:"التحصيل المالي",note:"الزبائن والسدادات"},
     {id:"portfolio",icon:"▥",label:"المحفظة الشهرية",note:"المؤشرات والجرد والأرصدة"},
     {id:"accounts",icon:"▣",label:"الحسابات",note:"12 حسابًا وحركاتها وأرصدتها"},
@@ -14474,7 +14560,7 @@ function FinanceCenter({portfolioComp,followupComp,collectionComp,accountsComp,s
   ];
   const changeTab=id=>{setTab(id);if(onTabChange)onTabChange(id);};
   return <QimaModuleShell className="q-finance-center" eyebrow="قمة الفرصة · الإدارة المالية" title="المالية" description="المتابعة والتحصيل والمحفظة والحسابات في مركز مالي واحد." badge="مالي" tabs={tabs} active={tab} onChange={changeTab}>
-    {tab==="portfolio"?portfolioComp:tab==="followup"?followupComp:tab==="collection"?collectionComp:tab==="accounts"?accountsComp:supportComp}
+    {tab==="portfolio"?portfolioComp:tab==="collection"?collectionComp:tab==="accounts"?accountsComp:supportComp}
   </QimaModuleShell>;
 }
 
@@ -14513,7 +14599,7 @@ function App() {
   const setFontScale=v=>{setFontScaleRaw(v);try{localStorage.setItem("qimaFontScale",String(v));}catch(e){}};
   const [privateAccMode,setPrivateAccMode]=useState(false);
   const [contractsEntry,setContractsEntry]=useState("manage");
-  const [financeEntry,setFinanceEntry]=useState("followup");
+  const [financeEntry,setFinanceEntry]=useState("collection");
   const [financeInvestor,setFinanceInvestor]=useState(null);
   const [customersEntry,setCustomersEntry]=useState("stmt");
   const setPage=(target)=>{
@@ -14523,9 +14609,9 @@ function App() {
     if(target==="overdue"){setPageRaw("dashboard");return;}
     if(target==="pastclients"){setCustomersEntry("customers");setPageRaw("customers");return;}
     if(target==="contracts"){setContractsEntry("manage");setPageRaw("contracts");return;}
-    if(target==="followup"){setFinanceEntry("followup");setPageRaw("portfolio");return;}
+    if(target==="followup"){setContractsEntry("late");setPageRaw("contracts");return;}
     if(target==="collect"){setFinanceEntry("collection");setPageRaw("portfolio");return;}
-    if(target==="portfolio"){setFinanceEntry("followup");setPageRaw("portfolio");return;}
+    if(target==="portfolio"){setFinanceEntry("collection");setPageRaw("portfolio");return;}
     if(target==="customers"){setCustomersEntry("stmt");setPageRaw("customers");return;}
     setPageRaw(target);
   };
@@ -15128,7 +15214,7 @@ function App() {
     newComp={<NewContractPage investors={publicInvestors} settings={settings} contracts={allVisibleContracts} onSave={saveNewContract} toast={toast} setInvTxList={setPublicInvTxList}/>} 
     goodsComp={<GoodsPage embedded investors={publicInvestors} contracts={publicAllContracts} toast={toast} gsWrite={gsWrite}/>} 
     reportsComp={<ContractReportsCenter contracts={publicContracts} investors={publicInvestors} payments={publicPayments} doneIds={doneIds}/>} 
-    contracts={publicContracts} investors={publicInvestors} payments={publicPayments} doneIds={doneIds} toast={toast}
+    contracts={publicContracts} investors={publicInvestors} payments={publicPayments} doneIds={doneIds} toast={toast} collectionFollowups={publicCollectionFollowups} setCollectionFollowups={setPublicCollectionFollowups} logAct={logAct}
   />;
 
   const financeFollowup=<ApprovedTodayFollowup contracts={publicContracts} investors={publicInvestors} payments={publicPayments} doneIds={doneIds} toast={toast} logAct={logAct} collectionFollowups={publicCollectionFollowups} setCollectionFollowups={setPublicCollectionFollowups}/>;
