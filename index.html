@@ -4738,6 +4738,23 @@ function AccountsPage({contracts, allContracts, investors, setInvestors, setting
         {privateAccMode && <button style={{background:"linear-gradient(140deg,#e0b85c,#c8922a)",color:"#141428",border:"none",borderRadius:10,padding:"8px 14px",fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}} onClick={()=>{
           setNewContract({client:"",phone:"",idNum:"",amount:"",totalInst:"",instAmt:"",firstInst:"",goods:"",investorId:selInv});
         }}>📄 عقد جديد</button>}
+        {privateAccMode && inv && isOpportunityZeroInvestor(inv) && setContracts && <button style={{background:"#fff",color:"#b42318",border:"1.5px solid #b42318",borderRadius:10,padding:"8px 14px",fontSize:13,fontWeight:800,cursor:"pointer",fontFamily:"inherit",marginInlineStart:"auto"}} onClick={()=>{
+          const invId=String(inv.id);
+          const cs=_arr(allContracts||contracts).filter(c=>String(c.investorId)===invId&&!c.deleted);
+          const msg="حذف «"+(inv.name||"")+"» بالكامل؟\n\n"+
+            (cs.length?("ينحذف معه "+cs.length+" عقد:\n"+cs.map(c=>"• "+(c.client||"")+" — "+SAR(c.amount)).join("\n")+"\n\n"):"ما فيه عقود.\n\n")+
+            "وتنحذف حركاته اليدوية. ما يأثر على باقي الفرص.";
+          if(!window.confirm(msg)) return;
+          if(!window.confirm("تأكيد أخير: حذف «"+(inv.name||"")+"»؟")) return;
+          const ids=new Set(cs.map(c=>String(c.id)));
+          if(ids.size) setContracts(p=>p.map(c=>ids.has(String(c.id))?{...c,deleted:true}:c));
+          setTxList(p=>{const n={...(p||{})};delete n[invId];return n;});
+          setInvestors(p=>p.filter(i=>String(i.id)!==invId));
+          const next=visibleInvestors.find(i=>String(i.id)!==invId);
+          setSelInv(next?next.id:null);
+          if(logAct) logAct("حذف","مستثمر",(inv.name||"")+" + "+ids.size+" عقد");
+          toast("تم حذف "+(inv.name||"")+" وعقوده");
+        }}>حذف هذي الفرصة وعقودها</button>}
         {invSubTab==="inv" && inv && null}
       </div>}
 
