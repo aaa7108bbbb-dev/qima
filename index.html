@@ -5007,6 +5007,8 @@ function JardPage({contracts,goodsContracts,goodsAllContracts,investors,settings
   const isLive = selMonth===currentYM;
   const snap = overrides[selMonth+"_snap"]||null;
   const [reasonDraft,setReasonDraft]=useState(()=>String(overrides[currentYM+"_reason"]||""));
+  const [heldDraft,setHeldDraft]=useState(()=>String(overrides.__cash_held||""));
+  const saveHeld = () => saveOv(p=>({...p,__cash_held:parseFloat(heldDraft)||0}));
 
   const saveOv = fn => setOverrides(p=>{
     let base=p;try{base={...JSON.parse(localStorage.getItem("qimma_jard_ov")||"{}"),...p};}catch(e){}
@@ -5086,6 +5088,8 @@ function JardPage({contracts,goodsContracts,goodsAllContracts,investors,settings
     const pos=(v,isAsset)=>isAsset?{h:v<0?-v:0,l:v>0?v:0}:{h:v>0?v:0,l:v<0?-v:0};
     rows.push({g:"asset",name:"الصندوق (كاش)",sub:"رصيد البداية + حركات اليومية",src:"اليومية",...pos(cash,true)});
     rows.push({g:"asset",name:"البنوك",sub:overrides[selMonth+"_accounts"]!==undefined?"معتمد من رصيد الحسابات":(nb?"آخر رصيد لـ "+nb+" حساب":"ما فيه كشف ولا رصيد معتمد"),src:"رصيد الحسابات",...pos(bank,true)});
+    const held=+overrides.__cash_held||0;
+    if(held) rows.push({g:"asset",name:"كاش للمؤسسة عند عبدالله",sub:"خارج الصندوق · ينكتب باليد",src:"يدوي",...pos(held,true)});
     rows.push({g:"asset",name:"السلف",src:"السلف",...pos(ln,true)});
     rows.push({g:"asset",name:zk<0?"الزكاة المدفوعة مقدماً":"صندوق الزكاة",src:"الزكاة",h:zk>0?zk:0,l:zk<0?-zk:0});
     rows.push({g:"liab",name:"الاستقطاعات",sub:_arr(pending).length+" بند",src:"الاستقطاعات",...pos(dd,false)});
@@ -5147,6 +5151,7 @@ function JardPage({contracts,goodsContracts,goodsAllContracts,investors,settings
           <div className="qp2-card" style={{marginBottom:14}}><div className="qp2-t"><span>فرق الجرد وسببه</span><b>بدل «أصول مفقودة»</b></div>
             <div className="qp2-tw"><table className="qp2-gt"><tbody>
               <tr><td>الفرق هالدورة<small>يطلع تلقائي، ما ينكتب باليد</small></td><td className="gd">{Math.abs(farq)<1?"0":(farq<0?"−":"")+SAR(Math.abs(farq))}</td></tr>
+              {isLive && <tr><td>كاش للمؤسسة عندي<small>خارج الصندوق، ينضاف للأصول</small></td><td><span style={{display:"flex",gap:6}}><input className="qp2-inp" type="number" style={{flex:1,minWidth:0}} value={heldDraft} onChange={e=>setHeldDraft(e.target.value)} placeholder="0"/><button type="button" className="qp2-btn sm" onClick={saveHeld}>حفظ</button></span></td></tr>}
               <tr><td>السبب</td><td>{isLive?<span style={{display:"flex",gap:6}}><input className="qp2-inp" style={{flex:1,minWidth:0}} value={reasonDraft} onChange={e=>setReasonDraft(e.target.value)} placeholder="اكتب السبب…"/><button type="button" className="qp2-btn sm" onClick={saveReason}>حفظ</button></span>:(view.reason||"—")}</td></tr>
             </tbody></table></div>
             {oldMissing>0 && <div className="qp2-warn">كان مكتوب «أصول مفقودة» {SAR(oldMissing)} باليد لهالدورة. انشال من الحساب، والفرق الحقيقي هو اللي فوق.</div>}
@@ -14250,21 +14255,48 @@ function ClientStatementPage({contracts, investors, payments, doneIds, initialKe
         <button type="button" className="g" onClick={sharePdf} disabled={!!busy}>{readyBlob?"◉ إرسال واتساب":"جاري تجهيز الكشف…"}</button></div>
       {(collectionFollowups||setCollectionFollowups)&&<QltFollowPanel name={sel.name} late={L} ids={rs.map(r=>r.c.id)} phone={sel.phone} payments={payments} collectionFollowups={collectionFollowups} setCollectionFollowups={setCollectionFollowups} logAct={logAct} toast={toast}/>}
       <div className="qst-wrap"><div className="qst-sheet" ref={sheetRef}>
-        <div className="qst-sh"><div><h1>كشف حساب عميل</h1><div className="qst-gold">مؤسسة قمة الفرصة التجارية</div></div><div className="qst-s">تاريخ الإصدار {qltShowDate(today)}<br/>المتأخر محسوب حتى {qltShowDate(cut)}</div></div>
-        <div className="qst-info"><div><b>العميل:</b> {sel.name}</div><div><b>الجوال:</b> {sel.phone||"—"}</div><div><b>الهوية:</b> {idMasked}</div><div><b>عدد العقود:</b> {rs.length}</div></div>
-        <div className="qst-k"><div><b>{NUM(T)}</b><small>إجمالي الأقساط</small></div><div><b>{NUM(P)}</b><small>المسدد</small></div><div><b>{NUM(R)}</b><small>المتبقي</small></div><div className={L>0?"r":""}><b>{NUM(L)}</b><small>متأخر حتى {qltShowDate(cut).slice(0,5)}</small></div></div>
-        {rs.map(r=><div key={r.id}>
-          <div className="qst-ch"><h3>عقد #{r.num} · {qltOppLabel(r.opp)} · بتاريخ {qltShowDate(r.c.date)}</h3>
-          <div className="qst-meta">الإجمالي <b>{NUM(r.total)}</b> · القسط <b>{NUM(r.ia)}</b> · عدد الأقساط <b>{r.inst.length}</b> · المسدد <b>{NUM(r.paid)}</b> · المتبقي <b>{NUM(r.remaining)}</b></div></div>
-          <table><thead><tr><th>#</th><th>الاستحقاق</th><th>القسط</th><th>المسدد</th><th>تاريخ السداد</th><th>الحالة</th></tr></thead><tbody>
-            {r.inst.map(i=>{const [t,cl]=stOf(i);return <tr key={i.no}><td>{i.no}</td><td>{qltShowDate(i.date)}</td><td>{NUM(i.amt)}</td><td>{NUM(i.paid)}</td><td>{i.pd?qltShowDate(i.pd):"—"}</td><td className={"qst-"+cl}>{t}</td></tr>;})}
-          </tbody></table>
-        </div>)}
-        <div className="qst-ch"><h3>السدادات المسجلة</h3></div>
-        <table><thead><tr><th>التاريخ</th><th>العقد</th><th>البيان</th><th>المبلغ</th></tr></thead><tbody>
-          {allPays.length?allPays.map(({p,r},i)=><tr key={(p.id||"")+"_"+i}><td>{qltShowDate(p.date)}</td><td>#{r.num}</td><td>{p.note||"سداد"}</td><td>{NUM(p.amount)}</td></tr>):<tr><td colSpan="4">لا توجد سدادات مسجلة</td></tr>}
-        </tbody></table>
-        <div className="qst-ft">يشمل الكشف السدادات المسجلة في النظام حتى تاريخ الإصدار. لأي استفسار تواصل مع مؤسسة قمة الفرصة التجارية.</div>
+        {(()=>{
+          const multi=rs.length>1, nPg=multi?rs.length+1:1;
+          const cashOf=r=>(r.c.contractType==="migrated"||!(+r.c.amount>0))?null:+r.c.amount;
+          const cashAll=rs.reduce((s,r)=>s+(cashOf(r)||0),0), anyMig=rs.some(r=>cashOf(r)===null);
+          const Head=({title,sub})=><>
+            <div className="qst-sh"><div><h1>{title}</h1><div className="qst-gold">مؤسسة قمة الفرصة التجارية</div></div><div className="qst-s">{sub}{sub?<br/>:null}تاريخ الإصدار {qltShowDate(today)}<br/>المتأخر محسوب حتى {qltShowDate(cut)}</div></div>
+            <div className="qst-info"><div><b>العميل:</b> {sel.name}</div><div><b>الجوال:</b> {sel.phone||"—"}</div><div><b>الهوية:</b> {idMasked}</div><div><b>عدد العقود:</b> {rs.length}</div></div></>;
+          const Boxes=({cash,mig,t,p,l})=><div className="qst-k5">
+            <div><b>{cash===null?"—":NUM(cash)}</b><small>القيمة نقداً</small>{mig?<i>{cash===null?"عقد مرحّل":"بدون المرحّل"}</i>:null}</div>
+            <div><b>{NUM(t)}</b><small>الإجمالي</small></div>
+            <div className="g"><b>{NUM(p)}</b><small>المسدد</small></div>
+            <div><b>{NUM(Math.max(0,t-p))}</b><small>المتبقي</small></div>
+            <div className={l>0?"r":""}><b>{NUM(l)}</b><small>المتأخر حتى {qltShowDate(cut).slice(0,5)}</small></div></div>;
+          const Ft=({n})=><div className="qst-ft">{nPg>1?"صفحة "+n+" من "+nPg+" · ":""}يشمل الكشف السدادات المسجلة في النظام حتى تاريخ الإصدار. لأي استفسار تواصل مع مؤسسة قمة الفرصة التجارية.</div>;
+          const PaysTbl=({list,showC})=><table><thead><tr><th>التاريخ</th>{showC?<th>العقد</th>:null}<th>البيان</th><th>المبلغ</th></tr></thead><tbody>
+            {list.length?list.map(({p,r},i)=><tr key={(p.id||"")+"_"+i}><td>{qltShowDate(p.date)}</td>{showC?<td>#{r.num}</td>:null}<td>{p.note||"سداد"}</td><td>{NUM(p.amount)}</td></tr>):<tr><td colSpan={showC?4:3}>لا توجد سدادات مسجلة</td></tr>}
+          </tbody></table>;
+          const pages=rs.map((r,k)=>{const cash=cashOf(r);const n=r.inst.length;return <div className="qst-pg" key={r.id}>
+            <Head title={multi?"كشف حساب عقد #"+r.num:"كشف حساب عميل"} sub={multi?"العقد "+(k+1)+" من "+rs.length:""}/>
+            <div className="qst-ch"><h3>عقد #{r.num} · {qltOppLabel(r.opp)} · بتاريخ {qltShowDate(r.c.date)} · {n} {n>=3&&n<=10?"أقساط":"قسط"} × {NUM(r.ia)}</h3></div>
+            <Boxes cash={cash} mig={cash===null} t={r.total} p={r.paid} l={r.late}/>
+            <table><thead><tr><th>#</th><th>الاستحقاق</th><th>القسط</th><th>المسدد</th><th>تاريخ السداد</th><th>الحالة</th></tr></thead><tbody>
+              {r.inst.map(i=>{const [t,cl]=stOf(i);return <tr key={i.no}><td>{i.no}</td><td>{qltShowDate(i.date)}</td><td>{NUM(i.amt)}</td><td>{NUM(i.paid)}</td><td>{i.pd?qltShowDate(i.pd):"—"}</td><td className={"qst-"+cl}>{t}</td></tr>;})}
+            </tbody></table>
+            {!multi&&<><div className="qst-ch"><h3>السدادات المسجلة</h3></div><PaysTbl list={allPays} showC={false}/></>}
+            <Ft n={k+1}/>
+          </div>;});
+          if(multi)pages.push(<div className="qst-pg" key="__total">
+            <Head title="كشف حساب عميل — الإجمالي" sub="جميع العقود"/>
+            <div className="qst-ch"><h3>ملخص جميع العقود ({rs.length})</h3></div>
+            <Boxes cash={cashAll} mig={anyMig} t={T} p={P} l={L}/>
+            <div className="qst-h4">تفصيل العقود</div>
+            <table><thead><tr><th>العقد</th><th>الفرصة</th><th>التاريخ</th><th>القيمة نقداً</th><th>الإجمالي</th><th>المسدد</th><th>المتبقي</th><th>المتأخر</th></tr></thead><tbody>
+              {rs.map(r=>{const cash=cashOf(r);return <tr key={r.id}><td>#{r.num}</td><td>{qltOppLabel(r.opp)}</td><td>{qltShowDate(r.c.date)}</td><td>{cash===null?"— (مرحّل)":NUM(cash)}</td><td>{NUM(r.total)}</td><td>{NUM(r.paid)}</td><td>{NUM(r.remaining)}</td><td className={r.late>0?"qst-l":""}>{NUM(r.late)}</td></tr>;})}
+              <tr className="qst-tt"><td colSpan="3">الإجمالي</td><td>{NUM(cashAll)}</td><td>{NUM(T)}</td><td>{NUM(P)}</td><td>{NUM(R)}</td><td className={L>0?"qst-l":""}>{NUM(L)}</td></tr>
+            </tbody></table>
+            <div className="qst-h4">السدادات المسجلة</div>
+            <PaysTbl list={allPays} showC={true}/>
+            <Ft n={nPg}/>
+          </div>);
+          return pages.map((pg,k)=>k===0?pg:<React.Fragment key={"g"+k}><div className="qst-gap" data-html2canvas-ignore="true"></div><div className="qst-break">{pg}</div></React.Fragment>);
+        })()}
       </div></div>
     </div>;
   }
@@ -14299,6 +14331,13 @@ const QST_CSS=`
 .qst-sheet table{width:100%;border-collapse:collapse}.qst-sheet td,.qst-sheet th{border:1px solid #ddd;padding:3px 5px;text-align:center;font-size:11px}.qst-sheet th{background:#f1e9d8;color:#222}
 .qst-sheet tr{page-break-inside:avoid}.qst-p{color:#1b7f3a;font-weight:700}.qst-l{color:#b23b3b;font-weight:700}.qst-u{color:#666}
 .qst-ft{margin-top:10px;font-size:10px;color:#666;border-top:1px solid #ddd;padding-top:5px}
+.qst-k5{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin:6px 0 10px}.qst-k5 div{background:#f5f1e8;border:1px solid #e6dcc6;border-radius:6px;padding:6px 2px;text-align:center}
+.qst-k5 b{display:block;font-size:15px;font-weight:900;color:#0b2138}.qst-k5 .g b{color:#1b7f3a}.qst-k5 .r b{color:#b23b3b}.qst-k5 small{font-size:10px;color:#555;font-weight:700}.qst-k5 i{display:block;font-style:normal;font-size:9px;color:#a8781f}
+.qst-h4{font-size:12px;font-weight:800;color:#0b2138;margin:12px 0 4px;border-right:4px solid #b8862a;padding-right:6px}
+.qst-sheet tr.qst-tt td{background:#f1e9d8;font-weight:900}
+.qst-break{page-break-before:always;break-before:page}
+.qst-gap{height:14px;background:#efe8da;margin:16px -16px}
+@media (max-width:560px){.qst-k5{grid-template-columns:repeat(3,1fr)}}
 `;
 const QLT_CSS=`
 .qlt{direction:rtl;font-family:inherit;color:#172033;max-width:820px;margin:0 auto}
