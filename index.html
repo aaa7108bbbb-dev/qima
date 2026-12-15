@@ -13071,6 +13071,7 @@ function ApprovedFinancialCollection({contracts,investors,payments,setPayments,t
   const [view,setView]=React.useState("due");
   const [search,setSearch]=React.useState("");
   const [sel,setSel]=React.useState({});
+  const [amts,setAmts]=React.useState({}); // مبلغ معدّل لكل عقد محدد (لو سدد أقل أو أكثر من القسط)
   const [confirmBatch,setConfirmBatch]=React.useState(false);
   const [batchDate,setBatchDate]=React.useState(curEnd);
   const [payKey,setPayKey]=React.useState(null);
@@ -13100,20 +13101,25 @@ function ApprovedFinancialCollection({contracts,investors,payments,setPayments,t
   const match=r=>!search.trim()||r.key.includes(q)||String(r.num).includes(search.trim())||(search.replace(/\D/g,"")&&r.phone.includes(search.replace(/\D/g,"")));
   const lists={due:cyc.filter(r=>r.cLeft>0.01),paid:cyc.filter(r=>r.cLeft<0.01),all:scoped};
   const list=lists[view].filter(match).sort((a,b)=>String(a.cDate||"9").localeCompare(String(b.cDate||"9"))||a.client.localeCompare(b.client,"ar"));
+  const amtOf=r=>amts[r.id]!=null?(+amts[r.id]||0):r.cLeft;
+  const setAmt=(r,v)=>setAmts(p=>({...p,[r.id]:v}));
   const picked=rows.filter(r=>sel[r.id]&&r.cLeft>0.01);
-  const pickedSum=picked.reduce((s,r)=>s+r.cLeft,0);
+  const pickedSum=picked.reduce((s,r)=>s+amtOf(r),0);
+  const badAmt=picked.filter(r=>amtOf(r)<=0||amtOf(r)>r.remaining+0.01);
   const toggle=r=>setSel(p=>{const n={...p};if(n[r.id])delete n[r.id];else n[r.id]=true;return n;});
   const visDue=list.filter(r=>r.cLeft>0.01);
   const allOn=visDue.length>0&&visDue.every(r=>sel[r.id]);
   const toggleAll=()=>setSel(p=>{const n={...p};if(allOn)visDue.forEach(r=>delete n[r.id]);else visDue.forEach(r=>{n[r.id]=true;});return n;});
   const entryOf=(r,amount,date,finish)=>({id:Date.now()+Math.floor(Math.random()*100000),contractId:r.c.id,amount,date,note:finish?"تحصيل مالي — سداد وإنهاء":"تحصيل مالي",investorId:r.c.investorId,client:r.client,phone:r.c.phone||r.c.cPhone||"",contractNum:r.num,postToInvestor:!!finish});
   const saveBatch=()=>{
-    if(savingRef.current||!picked.length)return;savingRef.current=true;
-    const entries=picked.map((r,i)=>({...entryOf(r,r.cLeft,batchDate,false),id:Date.now()*100+i}));
+    if(savingRef.current||!picked.length)return;
+    if(badAmt.length){say("فيه مبلغ صفر أو أكبر من المتبقي: "+badAmt[0].client,"warn");return;}
+    savingRef.current=true;
+    const entries=picked.map((r,i)=>({...entryOf(r,amtOf(r),batchDate,false),id:Date.now()*100+i}));
     setPayments&&setPayments(prev=>[..._arr(prev),...entries]);
     logAct&&logAct("تسجيل جماعي","التحصيل",entries.length+" قسط بمبلغ "+NUM(pickedSum)+" بتاريخ "+qltShowDate(batchDate));
     say("تم تسجيل "+entries.length+" قسط بمبلغ "+NUM(pickedSum));
-    setSel({});setConfirmBatch(false);setTimeout(()=>{savingRef.current=false;},400);
+    setSel({});setAmts({});setConfirmBatch(false);setTimeout(()=>{savingRef.current=false;},400);
   };
   const payRow=payKey?rows.find(r=>r.id===payKey):null;
   const sm=s=>qltShowDate(s).slice(0,5);
@@ -13137,18 +13143,20 @@ function ApprovedFinancialCollection({contracts,investors,payments,setPayments,t
         {can?<button type="button" className="qcl-cb" onClick={()=>toggle(r)} aria-label="تحديد">{on?"✓":""}</button>:<span className="qcl-cb done">✓</span>}
         <div className="qcl-rn" onClick={()=>can&&toggle(r)}><b>{r.client}</b>
           <small>#{r.num} · الفرصة {r.opp==null?"—":r.opp}{r.cDue>0?" · قسط "+sm(r.cDate):" · لا قسط هذي الدورة"}</small>
-          {r.late>0&&<em>متأخر سابق {NUM(r.late)}</em>}</div>
+          {r.late>0&&<em>متأخر سابق {NUM(r.late)}</em>}
+          {on&&<label className="qcl-amt" onClick={e=>e.stopPropagation()}>المبلغ اللي سدده <input type="number" inputMode="decimal" min="0" value={amts[r.id]!=null?amts[r.id]:String(r.cLeft)} onFocus={e=>e.target.select()} onChange={e=>setAmt(r,e.target.value)}/></label>}</div>
         <div className="qcl-ra"><b className={can?"":"g"}>{r.cDue>0?(can?NUM(r.cLeft):"مسدد"):NUM(r.remaining)}</b>
           <button type="button" onClick={()=>setPayKey(r.id)}>سداد</button></div>
       </div>;}):<div className="qcl-empty">ما فيه عقود {search?"بهذا البحث":"هنا"}</div>}
-    <div className="qcl-mini">العقود المنتهية والمحذوفة ما تطلع هنا. أي سداد ينزل على أقدم قسط ما انسدد.</div>
+    <div className="qcl-mini">العقود المنتهية والمحذوفة ما تطلع هنا. كل سداد ينزل على قسط دورته، والزيادة على أقدم شهر ما انسدد. لو العميل سدد أقل أو أكثر، حدده وعدّل المبلغ تحت اسمه.</div>
     {picked.length>0&&<div className="qcl-bb"><div><small>محدد {picked.length} {picked.length===1?"قسط":"أقساط"}</small><b>{NUM(pickedSum)}</b></div>
       <button type="button" onClick={()=>{setBatchDate(curEnd);setConfirmBatch(true);}}>تسجيل بتاريخ {sm(curEnd)}</button></div>}
     {confirmBatch&&qclPortal(<div className="qcl-ov" onClick={()=>setConfirmBatch(false)}><div className="qcl-sh" onClick={e=>e.stopPropagation()}>
       <h3>تأكيد التسجيل الجماعي</h3><div className="qcl-sub">راجع العملاء والمبالغ قبل الحفظ</div>
       <div className="qcl-lb">تاريخ السداد</div>
       <div className="qcl-opts"><button type="button" className={batchDate===curEnd?"on":""} onClick={()=>setBatchDate(curEnd)}>{sm(curEnd)} (الإقفال)</button><button type="button" className={batchDate===today?"on":""} onClick={()=>setBatchDate(today)}>اليوم {sm(today)}</button></div>
-      <div className="qcl-cl">{picked.map(r=><div key={r.id}><span>{r.client} <small>#{r.num} · الفرصة {r.opp}</small></span><b>{NUM(r.cLeft)}</b></div>)}</div>
+      <div className="qcl-cl">{picked.map(r=>{const a=amtOf(r),bad=a<=0||a>r.remaining+0.01;return <div key={r.id} className={bad?"bad":""}><span>{r.client} <small>#{r.num} · الفرصة {r.opp}{Math.abs(a-r.cLeft)>0.01?" · القسط "+NUM(r.cLeft):""}</small></span><input type="number" inputMode="decimal" min="0" value={amts[r.id]!=null?amts[r.id]:String(r.cLeft)} onFocus={e=>e.target.select()} onChange={e=>setAmt(r,e.target.value)}/></div>;})}</div>
+      {badAmt.length>0&&<div className="qcl-wr">فيه مبلغ صفر أو أكبر من المتبقي على العقد، عدّله قبل التأكيد.</div>}
       <div className="qcl-tot"><span>المجموع ({picked.length})</span><b>{NUM(pickedSum)}</b></div>
       <div className="qcl-sv"><button type="button" className="b" onClick={()=>setConfirmBatch(false)}>رجوع</button><button type="button" className="a" onClick={saveBatch}>تأكيد التسجيل</button></div>
     </div></div>)}
@@ -13169,15 +13177,13 @@ function ApprovedFinancialCollection({contracts,investors,payments,setPayments,t
 
 function QclPaySheet({r,cut,curEnd,today,onClose,onSave}){
   const def=r.cLeft>0.01?r.cLeft:Math.min(r.ia,r.remaining);
-  const [mode,setMode]=React.useState("def");
-  const [amt,setAmt]=React.useState("");
+  const [amt,setAmt]=React.useState(String(def));
   const [dk,setDk]=React.useState("close");
   const [od,setOd]=React.useState(today);
   const [finish,setFinish]=React.useState(false);
   const [err,setErr]=React.useState("");
-  const amount=mode==="def"?def:(+amt||0);
+  const amount=+amt||0;
   const date=dk==="close"?curEnd:dk==="today"?today:od;
-  // نحاكي وين بينزل المبلغ: على أقدم قسط ما انسدد
   // نحاكي وين بينزل المبلغ: قسط دورة تاريخ السداد أولاً، والزيادة على أقدم شهر ما انسدد
   let left=amount;const ce=qltCycEnd(date);const sim=r.inst.map(i=>({...i,take:0}));
   sim.forEach(i=>{if(left<=0.001||i.cyc!==ce)return;const t=Math.min(i.un,left);i.take+=t;left-=t;});
@@ -13190,8 +13196,8 @@ function QclPaySheet({r,cut,curEnd,today,onClose,onSave}){
   return <div className="qcl-ov" onClick={onClose}><div className="qcl-sh" onClick={e=>e.stopPropagation()}>
     <h3>تسجيل سداد — {r.client}</h3><div className="qcl-sub">عقد #{r.num} · الفرصة {r.opp} · المتبقي {NUM(r.remaining)}{r.late>0?" · متأخر "+NUM(r.late):""}</div>
     <div className="qcl-lb">كم المبلغ؟</div>
-    <div className="qcl-opts"><button type="button" className={mode==="def"?"on":""} onClick={()=>setMode("def")}>{r.cLeft>0.01?"قسط الدورة":"قسط"} {NUM(def)}</button><button type="button" className={mode==="other"?"on":""} onClick={()=>setMode("other")}>مبلغ ثاني</button></div>
-    {mode==="other"&&<input className="qcl-in" type="number" min="0" value={amt} onChange={e=>setAmt(e.target.value)} placeholder="المبلغ" autoFocus/>}
+    <input className="qcl-in big" type="number" inputMode="decimal" min="0" value={amt} onFocus={e=>e.target.select()} onChange={e=>setAmt(e.target.value)} placeholder="المبلغ"/>
+    <div className="qcl-hint">{r.cLeft>0.01?"قسط الدورة":"القسط"} {NUM(def)}. لو سدد أقل أو أكثر امسح الرقم واكتب المبلغ الصحيح.{Math.abs(amount-def)>0.01&&<button type="button" onClick={()=>setAmt(String(def))}>رجّع {NUM(def)}</button>}</div>
     <div className="qcl-lb">تاريخ السداد</div>
     <div className="qcl-opts"><button type="button" className={dk==="today"?"on":""} onClick={()=>setDk("today")}>اليوم</button><button type="button" className={dk==="close"?"on":""} onClick={()=>setDk("close")}>{sm(curEnd)} (الإقفال)</button><button type="button" className={dk==="other"?"on":""} onClick={()=>setDk("other")}>تاريخ ثاني</button></div>
     {dk==="other"&&<input className="qcl-in" type="date" value={od} onChange={e=>setOd(e.target.value)}/>}
@@ -13252,6 +13258,9 @@ const QCL_CSS=`
 .qcl-in{width:100%;margin-top:6px;border:1.5px solid #e2d6bf;border-radius:10px;padding:10px;font:inherit;font-size:16px;font-weight:800;box-sizing:border-box}
 .qcl-wr{margin-top:8px;background:#fbeaea;color:#b23b3b;border-radius:10px;padding:8px;font-size:13.5px;font-weight:800}
 .qcl-mt{margin-top:10px;width:100%;border-collapse:collapse}.qcl-mt td,.qcl-mt th{border:1px solid #e2d6bf!important;padding:5px!important;text-align:center;font-size:13.5px!important;font-weight:700;color:#14213a}.qcl-mt th{background:#f1e9d8!important;color:#14213a!important;letter-spacing:0!important}
+.qcl-amt{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:13px;font-weight:800;color:#8a5f12}.qcl-amt input{width:110px;border:1.5px solid #c8922a;border-radius:8px;padding:5px 8px;font:inherit;font-size:15px;font-weight:900;background:#fff}
+.qcl-cl>div input{width:110px;border:1.5px solid #e2d6bf;border-radius:8px;padding:5px 8px;font:inherit;font-size:15px;font-weight:900;text-align:center}.qcl-cl>div.bad input{border-color:#b23b3b;color:#b23b3b}
+.qcl-in.big{font-size:22px;font-weight:900;text-align:center}.qcl-hint{margin-top:6px;font-size:13px;color:#4b5563;font-weight:700;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.qcl-sh .qcl-hint button{border:1.5px solid #c8922a!important;border-radius:8px!important;padding:3px 10px!important;font:inherit!important;font-size:13px!important;font-weight:900!important;background:#fffaf0!important;color:#8a5f12!important;cursor:pointer}
 .qcl-hist{margin-top:8px;font-size:13px;color:#4b5563;font-weight:700}
 .qcl-cl{max-height:45vh;overflow-y:auto;border:1.5px solid #e2d6bf;border-radius:12px;margin-top:10px}
 .qcl-cl>div{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;border-bottom:1px solid #efe7d6;font-size:14.5px;font-weight:800}.qcl-cl small{color:#6b7280;font-weight:700;font-size:12.5px}
