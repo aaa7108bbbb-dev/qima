@@ -4701,10 +4701,8 @@ function AccountsPage({contracts, allContracts, investors, setInvestors, setting
       {subTab==="comm" && null}
 
       {/* Investor accounts sub-page */}
-      {(subTab==="inv" || privateAccMode) && <>
-      {invSubTab==="loans" && <LoansPage loans={loans} setLoans={setLoans}/>}
-      {invSubTab==="zakat" && <ZakatPage investors={investors} contracts={contracts} settings={settings} zakatTx={zakatTx} setZakatTx={setZakatTx} txList={txList} setTxList={setTxList} toast={toast}/>}
-      {invSubTab==="pending" && <PendingPage pending={pending} setPending={setPending}/>}
+      {(subTab==="inv" || privateAccMode) && ["loans","zakat","pending"].includes(invSubTab) && <QSupportView which={invSubTab} onBack={()=>setInvSubTab("inv")} loans={loans} setLoans={setLoans} zakatTx={zakatTx} setZakatTx={setZakatTx} pending={pending} setPending={setPending} investors={investors} contracts={contracts} settings={settings} txList={txList} setTxList={setTxList} toast={toast}/>}
+      {(subTab==="inv" || privateAccMode) && !["loans","zakat","pending"].includes(invSubTab) && <>
 
       {/* حسابات المستثمرين: تبويب مباشر لكل مستثمر */}
       <section className="q-account-tabs-shell">
@@ -4724,6 +4722,7 @@ function AccountsPage({contracts, allContracts, investors, setInvestors, setting
             </div>
           </button>)}
         </div>
+        <QSupportCards loans={loans} zakatTx={zakatTx} pending={pending} onOpen={setInvSubTab}/>
       </section>
       {privateAccMode && <div style={{...styles.card,marginBottom:16,display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}>
         {privateAccMode && <button style={{background:"linear-gradient(140deg,#e0b85c,#c8922a)",color:"#141428",border:"1px solid #b8862b",borderRadius:10,padding:"8px 14px",fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}} onClick={()=>{
@@ -5043,7 +5042,7 @@ function JardPage({contracts,goodsContracts,goodsAllContracts,investors,settings
       },0);
     }
     if(key==="zakat")   return (zakatTx||[]).reduce((s,t)=>s+(t.type==="collect"?t.amount:-t.amount),0);
-    if(key==="deductions") return (pending||[]).reduce((s,p)=>s+p.amount,0);
+    if(key==="deductions") return (pending||[]).reduce((s,p)=>s+qpdRem(p),0);
     if(key==="staff") {
       const _daily2 = _arr(daily);
       const cycleC = (goodsContracts||contracts||[]).filter(c=>!c.deleted && c.date && fiscalYM(c.date,_cd)===selMonth);
@@ -5092,7 +5091,7 @@ function JardPage({contracts,goodsContracts,goodsAllContracts,investors,settings
     if(held) rows.push({g:"asset",name:"كاش للمؤسسة عند عبدالله",sub:"خارج الصندوق · ينكتب باليد",src:"يدوي",...pos(held,true)});
     rows.push({g:"asset",name:"السلف",src:"السلف",...pos(ln,true)});
     rows.push({g:"asset",name:zk<0?"الزكاة المدفوعة مقدماً":"صندوق الزكاة",src:"الزكاة",h:zk>0?zk:0,l:zk<0?-zk:0});
-    rows.push({g:"liab",name:"الاستقطاعات",sub:_arr(pending).length+" بند",src:"الاستقطاعات",...pos(dd,false)});
+    rows.push({g:"liab",name:"الاستقطاعات",sub:_arr(pending).filter(p=>qpdRem(p)>0.001).length+" بند",src:"الاستقطاعات",...pos(dd,false)});
     rows.push({g:"liab",name:"مستحقات الإدارة",sub:"الرئيس التنفيذي "+SAR(st.mgr)+" + المحاسب "+SAR(st.acc)+" (هالدورة)",src:"العقود واليومية",...pos(st.v,false)});
     const _gp=getVal("cardsPublic"), _gdiff=Math.round(_gp-cards);
     rows.push({g:"liab",name:"رصيد البضاعة",sub:_gdiff?("يشمل "+SAR(_gdiff)+" عقود الحساب الخاص المصروفة من البضاعة"):(cards<0?"طالع بالسالب، يحتاج مراجعة":""),warn:cards<0,src:"البضاعة",...pos(cards,true)});
@@ -10680,7 +10679,7 @@ function QimaAI({contracts, investors, payments, setPayments, settings, doneIds,
       const ln=_arr(loans), zk=_arr(zakatTx), pd=_arr(pending);
       if(ln.length){ ctx += `\n═══ السلف (${ln.length}) ═══\n`; ln.forEach(l=>{ const i=investors.find(x=>String(x.id)===String(l.investorId)); ctx += `${l.date||""}|${i?i.name:(l.name||"")}|${_n(l.amount)}|${l.note||""}\n`; }); }
       if(zk.length){ ctx += `\n═══ الزكاة (${zk.length}) ═══\n`; zk.forEach(z=>{ const i=investors.find(x=>String(x.id)===String(z.investorId)); ctx += `${z.date||""}|${i?i.name:""}|${_n(z.amount)}|${z.note||""}\n`; }); }
-      if(pd.length){ ctx += `\n═══ المبالغ المعلقة (${pd.length}) ═══\n`; pd.forEach(p=>{ ctx += `${p.date||""}|${p.name||p.client||""}|${_n(p.amount)}|${p.note||""}\n`; }); }
+      if(pd.length){ ctx += `\n═══ المبالغ المعلقة (${pd.length}) ═══\n`; pd.forEach(p=>{ ctx += `${p.date||""}|${p.name||p.client||""}|${_n(p.amount)}|المسدد ${_n(qpdPaid(p))}|المتبقي ${_n(qpdRem(p))}|${p.note||""}\n`; }); }
     }
 
     if(sec.bank){
@@ -14673,6 +14672,201 @@ function ContractsCenter({manageComp,newComp,goodsComp,reportsComp,contracts,inv
   </QimaModuleShell>;
 }
 
+// ═══ الحسابات المساندة داخل «الحسابات»: بطاقات + صفحات السلف والمعلّق (16/12/2026) ═══
+const qsupLoanTotal=l=>(+l.amount||0)+_arr(l.additions).reduce((s,a)=>s+(+a.amount||0),0);
+const qsupLoanPaid=l=>_arr(l.payments).reduce((s,p)=>s+(+p.amount||0),0);
+const qsupMonths=(d,today)=>{if(!d)return null;const a=String(d).slice(0,10).split("-").map(Number),b=String(today).slice(0,10).split("-").map(Number);if(a.length<3||!a[0])return null;return Math.max(0,(b[0]-a[0])*12+(b[1]-a[1])-(b[2]<a[2]?1:0));};
+const qsupDM=d=>{const s=String(d||"").slice(0,10);return s.length===10?s.slice(8,10)+"/"+s.slice(5,7):"—";};
+const qsupLoanRow=(l,today)=>{const tot=qsupLoanTotal(l),paid=qsupLoanPaid(l),rem=Math.max(0,tot-paid);
+  const lp=_arr(l.payments).reduce((m,p)=>String(p.date||"")>m?String(p.date||""):m,"");
+  let name=String(l.name||"").trim(),sub=String(l.note||"").trim();
+  if(name.includes("/")){const i=name.indexOf("/");sub=[name.slice(i+1).trim(),sub].filter(Boolean).join(" · ");name=name.slice(0,i).trim();}
+  return {l,name,sub,tot,paid,rem,lp,mo:qsupMonths(lp||l.date,today)};};
+const qpdPaid=p=>_arr(p&&p.paid).reduce((s,x)=>s+(+x.amount||0),0);
+const qpdRem=p=>Math.max(0,(+(p&&p.amount)||0)-qpdPaid(p));
+const qsupNum=v=>{const n=Math.round(+v||0);return n<0?"⁦−"+Math.abs(n).toLocaleString("en-US")+"⁩":n.toLocaleString("en-US");};
+
+const QSUP_CSS=`
+.qsup{font-family:"IBM Plex Sans Arabic",Tajawal,Arial,sans-serif;color:#14213a}
+.qsup *{letter-spacing:0!important;box-sizing:border-box}
+.qsup-sec{margin:22px 0 10px;font-size:20px;font-weight:900;border-right:6px solid #c8922a;padding-right:10px;color:#0b2138}
+.qsup-sec small{display:block;font-size:13px;color:#6b7280;font-weight:700}
+.qsup-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media(max-width:900px){.qsup-cards{grid-template-columns:1fr}}
+.qsup-card{all:unset;box-sizing:border-box;cursor:pointer;display:block;background:#fff;border:2px solid #0b2138;border-radius:18px;padding:14px 16px;font-family:inherit}
+.qsup-card:hover{box-shadow:0 6px 18px rgba(11,33,56,.12)}
+.qsup-hd{display:flex;align-items:center;gap:10px}
+.qsup-ic{width:38px;height:38px;border-radius:11px;background:#0b2138;color:#e9c675;display:inline-flex;align-items:center;justify-content:center;font-size:15px;flex-shrink:0}
+.qsup-hd h4{margin:0;font-size:20px;font-weight:900;flex:1}
+.qsup-open{border:1.5px solid #c8922a;color:#8a5f12;border-radius:10px;padding:5px 12px;font-size:13px;font-weight:900;background:#fffaf0}
+.qsup-vv{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:11px}
+.qsup-vv>div{background:#f7f2e8;border-radius:11px;padding:8px 6px;text-align:center}
+.qsup-vv small{display:block;font-size:13.5px;font-weight:800;color:#4b5563}
+.qsup-vv b{display:block;font-size:23px;font-weight:950;color:#0b2d48;line-height:1.3}
+.qsup .r{color:#b42318!important}.qsup .g{color:#147a43!important}.qsup .gd{color:#b07d1c!important}
+.qsup-back{all:unset;cursor:pointer;display:inline-block;background:#fff;border:1.5px solid #0b2138;border-radius:10px;padding:8px 16px;font-weight:900;font-size:15px;margin-bottom:12px;font-family:inherit;color:#0b2138}
+.qsup-top{background:#0b2138;color:#fff;border-radius:16px;padding:16px 20px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.qsup-top small{color:#e9c675;font-weight:800;font-size:13px}.qsup-top h2{margin:3px 0;font-size:22px;font-weight:900;color:#fff}.qsup-top .s{color:#cbd5e1;font-size:13.5px;font-weight:700}
+.qsup-btn{all:unset;cursor:pointer;display:inline-block;padding:9px 16px;border-radius:10px;background:#fff;color:#0b2138;font-weight:900;font-size:14px;font-family:inherit;border:1.5px solid #0b2138;margin-inline-start:6px}
+.qsup-btn.gold{background:linear-gradient(140deg,#e9c675,#c8922a);border-color:#b8862b;color:#141428}
+.qsup-btn.sm{padding:4px 10px;font-size:12.5px;border-radius:8px;border-color:#c8922a;margin:0 2px}
+.qsup .qsup-btn.sm{min-height:0!important;height:auto!important;padding:4px 10px!important;line-height:1.5!important;box-shadow:none!important}
+.qsup-k4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}
+@media(max-width:900px){.qsup-k4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.qsup-k{background:#fff;border-radius:14px;padding:13px 16px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+.qsup-k .t{font-weight:800;font-size:14px}.qsup-k .t:before{content:"◆ ";color:#c8922a;font-size:11px}
+.qsup-k .v{font-size:25px;font-weight:900;margin:5px 0 2px}.qsup-k .d{font-size:12.5px;color:#6b7280;font-weight:700}
+.qsup-panel{background:#fff;border-radius:16px;padding:14px 16px;margin-bottom:14px}
+.qsup-ttl{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.qsup-ttl h3{margin:0;font-size:18px;font-weight:900}.qsup-ttl h3:before{content:"◆ ";color:#c8922a;font-size:13px}.qsup-ttl span{font-size:12.5px;color:#6b7280;font-weight:700}
+.qsup-tw{overflow-x:auto}
+.qsup table{width:100%;border-collapse:collapse;min-width:720px}
+.qsup th,.qsup td{border:1px solid #cfc6b3;padding:8px 9px;text-align:center;font-weight:800;font-size:14px}
+.qsup th{background:#0b2138;color:#fff;font-weight:900}
+.qsup td.nm{text-align:right}.qsup td.nm small{display:block;color:#6b7280;font-size:12px;font-weight:600}
+.qsup tr.tot td{background:#e9e3d6;font-weight:900}.qsup tr.grp td{background:#f1e9d8;text-align:right;font-weight:900}.qsup tr.dn td{color:#9ca3af}
+.qsup-pill{display:inline-block;padding:3px 10px;border-radius:99px;font-size:12.5px;font-weight:900;background:#e7f6ec;color:#147a43}
+.qsup-pill.bad{background:#fde8e8;color:#b42318}
+.qsup-sheet{background:#fff;border:2px solid #c8922a;border-radius:18px;padding:16px 18px;margin-bottom:14px;box-shadow:0 10px 30px rgba(0,0,0,.10)}
+.qsup-sheet .sh{display:flex;justify-content:space-between;align-items:center;font-size:18px;font-weight:900;margin-bottom:12px}
+.qsup-sg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.qsup-sg>div{background:#f7f2e8;border-radius:12px;padding:9px;text-align:center}.qsup-sg small{display:block;font-weight:800;color:#4b5563;font-size:13px}.qsup-sg b{font-size:21px;font-weight:900}
+.qsup-fr{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:10px}
+.qsup-fr label{font-weight:800;font-size:14px;display:block}
+.qsup-fr input,.qsup-fr select{display:block;width:100%;border:1.5px solid #cfc6b3;border-radius:10px;padding:9px 10px;margin-top:5px;background:#fff;font-size:15px;font-family:inherit;font-weight:700}
+.qsup-hist{background:#faf7f0;border-radius:10px;padding:8px 10px;margin-top:6px;text-align:right;font-size:13px}
+.qsup-hist div{display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px dashed #e3d8c2}
+`;
+
+function QSupportCards({loans,zakatTx,pending,onOpen}){
+  const today=todayLocal();
+  const L=_arr(loans).map(l=>qsupLoanRow(l,today)).filter(x=>x.rem>0.001);
+  const lRem=L.reduce((s,x)=>s+x.rem,0), lStale=L.filter(x=>x.mo!=null&&x.mo>=3).reduce((s,x)=>s+x.rem,0);
+  const Z=_arr(zakatTx);const zIn=Z.filter(t=>t.type==="collect").reduce((s,t)=>s+(+t.amount||0),0);const zOut=Z.filter(t=>t.type!=="collect").reduce((s,t)=>s+(+t.amount||0),0);
+  const P=_arr(pending).filter(p=>qpdRem(p)>0.001);const pRem=P.reduce((s,p)=>s+qpdRem(p),0);
+  const Card=({id,title,a,av,ac,b,bv,bc})=><button type="button" className="qsup-card" onClick={()=>onOpen(id)}>
+    <div className="qsup-hd"><span className="qsup-ic">◆</span><h4>{title}</h4><span className="qsup-open">فتح</span></div>
+    <div className="qsup-vv"><div><small>{a}</small><b className={ac||""}>{av}</b></div><div><small>{b}</small><b className={bc||""} style={typeof bv==="string"&&bv.includes("·")?{fontSize:16}:null}>{bv}</b></div></div>
+  </button>;
+  return <section className="qsup">
+    <style>{QSUP_CSS}</style>
+    <div className="qsup-sec">الحسابات المساندة<small>الضغط على البطاقة يفتح صفحتها</small></div>
+    <div className="qsup-cards">
+      <Card id="loans" title="السلف" a="المتبقي على الناس" av={qsupNum(lRem)} b="متوقفة 3 أشهر وأكثر" bv={qsupNum(lStale)} bc={lStale>0?"r":""}/>
+      <Card id="zakat" title="صندوق الزكاة" a="رصيد الصندوق" av={qsupNum(zIn-zOut)} ac={zIn-zOut<0?"r":"g"} b="الحركة" bv={"جمع "+qsupNum(zIn)+" · صرف "+qsupNum(zOut)}/>
+      <Card id="pending" title="المبالغ المعلّقة" a="له عندي" av={qsupNum(pRem)} b="عدد البنود" bv={String(P.length)}/>
+    </div>
+  </section>;
+}
+
+function QSupportView({which,onBack,loans,setLoans,zakatTx,setZakatTx,pending,setPending,investors,contracts,settings,txList,setTxList,toast}){
+  React.useEffect(()=>{try{window.scrollTo({top:0,behavior:"smooth"});}catch(e){}},[which]);
+  return <div className="qsup">
+    <style>{QSUP_CSS}</style>
+    <button type="button" className="qsup-back" onClick={onBack}>‹ رجوع للحسابات</button>
+    {which==="loans"?<QLoansV2 loans={loans} setLoans={setLoans}/>:
+     which==="zakat"?<ZakatPage investors={investors} contracts={contracts} settings={settings} zakatTx={zakatTx} setZakatTx={setZakatTx} txList={txList} setTxList={setTxList} toast={toast}/>:
+     <QPendingV2 pending={pending} setPending={setPending} toast={toast}/>}
+  </div>;
+}
+
+function QLoansV2({loans,setLoans}){
+  const today=todayLocal();
+  const [old,setOld]=useState(false);
+  const [sheet,setSheet]=useState(null); // {id, mode:"pay"|"add"}
+  const [f,setF]=useState({amount:"",date:today,note:""});
+  const [nw,setNw]=useState(null);
+  if(old) return <div><button type="button" className="qsup-btn" style={{marginBottom:12}} onClick={()=>setOld(false)}>‹ رجوع لكشف السلف</button><LoansPage loans={loans} setLoans={setLoans}/></div>;
+  const R=_arr(loans).map(l=>qsupLoanRow(l,today));
+  const act=R.filter(x=>x.rem>0.001).sort((a,b)=>b.rem-a.rem), done=R.filter(x=>x.rem<=0.001);
+  const tot=act.reduce((s,x)=>s+x.rem,0), stale=act.filter(x=>x.mo!=null&&x.mo>=3), stSum=stale.reduce((s,x)=>s+x.rem,0);
+  const ce=qltCycEnd(today);let cyc=0;const cycN=[];
+  _arr(loans).forEach(l=>{let s=0;_arr(l.payments).forEach(p=>{if(qltCycEnd(p.date)===ce)s+=+p.amount||0;});if(s>0){cyc+=s;cycN.push(String(l.name||"").split("/")[0].trim()+" "+qsupNum(s));}});
+  const open=(x,mode)=>{setSheet({id:x.l.id,mode});setF({amount:mode==="pay"&&x.l.monthly?String(x.l.monthly):"",date:today,note:""});};
+  const cur=sheet&&R.find(x=>x.l.id===sheet.id);
+  const save=()=>{const a=parseFloat(f.amount);if(!cur||!(a>0))return;
+    if(sheet.mode==="pay"&&a>cur.rem+0.01){if(!window.confirm("المبلغ أكبر من المتبقي ("+qsupNum(cur.rem)+"). تسجله كذا؟"))return;}
+    const k=sheet.mode==="pay"?"payments":"additions";const e={id:Date.now(),date:f.date,amount:a,note:f.note};
+    setLoans(p=>_arr(p).map(l=>l.id===cur.l.id?{...l,[k]:[..._arr(l[k]),e]}:l));setSheet(null);};
+  const saveNew=()=>{const a=parseFloat(nw.amount);if(!nw.name||!(a>0))return;
+    setLoans(p=>[..._arr(p),{id:Date.now(),name:nw.name.trim(),amount:a,monthly:parseFloat(nw.monthly)||0,date:nw.date,note:nw.note,payments:[],additions:[]}]);setNw(null);};
+  return <div>
+    <div className="qsup-top"><div><small>الحسابات · السلف</small><h2>السلف · {act.length} شخص عليهم مبالغ</h2><div className="s">الجدول مرتب من الأكبر · الأحمر = ما سدد من 3 أشهر وأكثر</div></div>
+      <div><button type="button" className="qsup-btn" onClick={()=>setOld(true)}>السجل والتفاصيل</button><button type="button" className="qsup-btn gold" onClick={()=>setNw({name:"",amount:"",monthly:"",date:today,note:""})}>سلفة جديدة</button></div></div>
+    <div className="qsup-k4">
+      <div className="qsup-k"><div className="t">المتبقي على الناس</div><div className="v">{qsupNum(tot)}</div><div className="d">ينحسب بالجرد «لي عنده»</div></div>
+      <div className="qsup-k"><div className="t">متوقفة 3 أشهر وأكثر</div><div className="v r">{qsupNum(stSum)}</div><div className="d">{stale.length} ما سددوا من 3 أشهر</div></div>
+      <div className="qsup-k"><div className="t">أكبر سلفة</div><div className="v">{qsupNum(act[0]?act[0].rem:0)}</div><div className="d">{act[0]?act[0].name+" · "+Math.round(act[0].rem/(tot||1)*100)+"% من الكل":"—"}</div></div>
+      <div className="qsup-k"><div className="t">المسدد هالدورة</div><div className="v g">{qsupNum(cyc)}</div><div className="d">{cycN.slice(0,3).join(" · ")||"ما فيه سداد"}</div></div>
+    </div>
+    {nw&&<div className="qsup-sheet"><div className="sh"><span>◆ سلفة جديدة</span><button type="button" className="qsup-btn sm" onClick={()=>setNw(null)}>✕</button></div>
+      <div className="qsup-fr">{[["اسم الشخص","name","text"],["المبلغ","amount","number"],["القسط الشهري المقترح","monthly","number"],["التاريخ","date","date"],["ملاحظة","note","text"]].map(([l,k,t])=><label key={k}>{l}<input type={t} value={nw[k]} onChange={e=>setNw(o=>({...o,[k]:e.target.value}))}/></label>)}</div>
+      <button type="button" className="qsup-btn gold" onClick={saveNew}>تسجيل السلفة</button></div>}
+    {cur&&<div className="qsup-sheet"><div className="sh"><span>◆ {sheet.mode==="pay"?"دفعة":"سلفة إضافية"} · {cur.name}</span><button type="button" className="qsup-btn sm" onClick={()=>setSheet(null)}>✕</button></div>
+      <div className="qsup-sg"><div><small>إجمالي السلفة</small><b>{qsupNum(cur.tot)}</b></div><div><small>المسدد</small><b className="g">{qsupNum(cur.paid)}</b></div><div><small>المتبقي بعدها</small><b className="gd">{qsupNum(Math.max(0,cur.rem+(sheet.mode==="pay"?-1:1)*(parseFloat(f.amount)||0)))}</b></div></div>
+      <div className="qsup-fr"><label>المبلغ<input type="number" value={f.amount} onChange={e=>setF(o=>({...o,amount:e.target.value}))}/></label><label>التاريخ<input type="date" value={f.date} onChange={e=>setF(o=>({...o,date:e.target.value}))}/></label><label>ملاحظة<input type="text" value={f.note} onChange={e=>setF(o=>({...o,note:e.target.value}))}/></label></div>
+      <button type="button" className="qsup-btn gold" onClick={save}>{sheet.mode==="pay"?"تسجيل الدفعة":"إضافة السلفة"}</button></div>}
+    <div className="qsup-panel"><div className="qsup-ttl"><h3>كشف السلف</h3><span>الأحمر = ما سدد من 3 أشهر وأكثر</span></div>
+      <div className="qsup-tw"><table><thead><tr><th style={{width:"28%"}}>الاسم</th><th>إجمالي السلفة</th><th>المسدد</th><th>المتبقي</th><th>آخر دفعة</th><th>بدون سداد</th><th></th></tr></thead><tbody>
+        {act.map(x=>{const bad=x.mo!=null&&x.mo>=3;return <tr key={x.l.id}><td className="nm"><b>{x.name}</b>{x.sub&&<small>{x.sub}</small>}</td><td>{qsupNum(x.tot)}</td><td>{qsupNum(x.paid)}</td><td className={bad?"r":""}><b>{qsupNum(x.rem)}</b></td><td>{qsupDM(x.lp)}</td><td><span className={"qsup-pill"+(bad?" bad":"")}>{x.mo===0?"هالشهر":x.mo==null?"—":x.mo+" شهر"}</span></td><td><button type="button" className="qsup-btn sm" onClick={()=>open(x,"pay")}>دفعة</button><button type="button" className="qsup-btn sm" onClick={()=>open(x,"add")}>إضافة</button></td></tr>;})}
+        <tr className="tot"><td className="nm">المجموع</td><td>{qsupNum(act.reduce((s,x)=>s+x.tot,0))}</td><td>{qsupNum(act.reduce((s,x)=>s+x.paid,0))}</td><td>{qsupNum(tot)}</td><td colSpan={3}></td></tr>
+        {done.length>0&&<tr className="grp"><td colSpan={7}>منتهية (مسددة بالكامل)</td></tr>}
+        {done.map(x=><tr key={x.l.id} className="dn"><td className="nm">{x.name}</td><td>{qsupNum(x.tot)}</td><td>{qsupNum(x.paid)}</td><td>0</td><td>{qsupDM(x.lp)}</td><td><span className="qsup-pill">مسددة</span></td><td><button type="button" className="qsup-btn sm" onClick={()=>open(x,"add")}>إضافة</button></td></tr>)}
+      </tbody></table></div></div>
+  </div>;
+}
+
+const QPD_FROM=["البنك الرئيسي","حساب الطلبات","الأهلي","كاش"];
+function QPendingV2({pending,setPending,toast}){
+  const today=todayLocal();
+  const [sheet,setSheet]=useState(null);
+  const [f,setF]=useState({amount:"",date:today,from:QPD_FROM[0],note:""});
+  const [nw,setNw]=useState(null);
+  const [hist,setHist]=useState(null);
+  const P=_arr(pending);
+  const act=P.filter(p=>qpdRem(p)>0.001).sort((a,b)=>qpdRem(b)-qpdRem(a)), done=P.filter(p=>qpdRem(p)<=0.001);
+  const tot=act.reduce((s,p)=>s+qpdRem(p),0), paidAll=P.reduce((s,p)=>s+qpdPaid(p),0);
+  const mig=act.filter(p=>String(p.date||"")==="2026-06-01");
+  const cur=sheet&&P.find(p=>p.id===sheet);
+  const open=p=>{setSheet(p.id);setF({amount:"",date:today,from:QPD_FROM[0],note:""});};
+  const save=()=>{const a=parseFloat(f.amount);if(!cur||!(a>0))return;const r=qpdRem(cur);
+    if(a>r+0.01){window.alert("المبلغ أكبر من المتبقي ("+qsupNum(r)+")");return;}
+    const e={id:Date.now(),amount:a,date:f.date,from:f.from,note:f.note};
+    setPending(p=>_arr(p).map(x=>x.id===cur.id?{...x,paid:[..._arr(x.paid),e]}:x));setSheet(null);
+    if(toast)toast(a>=r-0.01?"انسدد البند كامل وصار منتهي":"تم تسجيل السداد الجزئي");};
+  const delPay=(p,e)=>{if(!window.confirm("حذف هذا السداد ("+qsupNum(e.amount)+")؟ يرجع المبلغ للمتبقي."))return;setPending(prev=>_arr(prev).map(x=>x.id===p.id?{...x,paid:_arr(x.paid).filter(y=>y.id!==e.id)}:x));};
+  const saveNew=()=>{const a=parseFloat(nw.amount);if(!nw.name||!(a>0))return;setPending(p=>[..._arr(p),{id:Date.now(),name:nw.name.trim(),amount:a,date:nw.date,note:nw.note,paid:[]}]);setNw(null);};
+  const Row=({p,dn})=>{const pd=qpdPaid(p),r=qpdRem(p);return <><tr className={dn?"dn":""}><td className="nm"><b>{p.name}</b>{p.note&&<small>{p.note}</small>}</td><td>{qsupDM(p.date)}</td><td>{qsupNum(p.amount)}</td><td className={pd>0?"g":""}>{qsupNum(pd)}</td><td><b>{qsupNum(r)}</b></td>
+    <td>{!dn&&<button type="button" className="qsup-btn sm" onClick={()=>open(p)}>سداد جزئي</button>}{_arr(p.paid).length>0&&<button type="button" className="qsup-btn sm" onClick={()=>setHist(hist===p.id?null:p.id)}>السجل</button>}{dn&&<span className="qsup-pill">منتهي</span>}</td></tr>
+    {hist===p.id&&<tr><td colSpan={6}><div className="qsup-hist">{_arr(p.paid).map(e=><div key={e.id}><span>{qsupDM(e.date)} · {e.from||""}{e.note?" · "+e.note:""}</span><span><b>{qsupNum(e.amount)}</b> <button type="button" className="qsup-btn sm" onClick={()=>delPay(p,e)}>حذف</button></span></div>)}</div></td></tr>}</>;};
+  return <div>
+    <div className="qsup-top"><div><small>الحسابات · المبالغ المعلّقة</small><h2>المعلّق · {act.length} بند</h2><div className="s">مبالغ لأشخاص عندي · تنحسب بالجرد «له عندي»</div></div>
+      <div><button type="button" className="qsup-btn gold" onClick={()=>setNw({name:"",amount:"",date:today,note:""})}>مبلغ معلّق جديد</button></div></div>
+    <div className="qsup-k4">
+      <div className="qsup-k"><div className="t">إجمالي المعلّق</div><div className="v">{qsupNum(tot)}</div><div className="d">له عندي</div></div>
+      <div className="qsup-k"><div className="t">من الترحيل 1/6</div><div className="v gd">{qsupNum(mig.reduce((s,p)=>s+qpdRem(p),0))}</div><div className="d">{mig.length} بند من وقت الترحيل</div></div>
+      <div className="qsup-k"><div className="t">المسدد منها</div><div className="v g">{qsupNum(paidAll)}</div><div className="d">مجموع السداد الجزئي</div></div>
+      <div className="qsup-k"><div className="t">بنود منتهية</div><div className="v">{done.length}</div><div className="d">انسددت وسجلها باقي</div></div>
+    </div>
+    {nw&&<div className="qsup-sheet"><div className="sh"><span>◆ مبلغ معلّق جديد</span><button type="button" className="qsup-btn sm" onClick={()=>setNw(null)}>✕</button></div>
+      <div className="qsup-fr">{[["الاسم / الجهة","name","text"],["المبلغ","amount","number"],["التاريخ","date","date"],["ملاحظة","note","text"]].map(([l,k,t])=><label key={k}>{l}<input type={t} value={nw[k]} onChange={e=>setNw(o=>({...o,[k]:e.target.value}))}/></label>)}</div>
+      <button type="button" className="qsup-btn gold" onClick={saveNew}>إضافة</button></div>}
+    {cur&&<div className="qsup-sheet"><div className="sh"><span>◆ سداد جزئي · {cur.name}</span><button type="button" className="qsup-btn sm" onClick={()=>setSheet(null)}>✕</button></div>
+      <div className="qsup-sg"><div><small>المبلغ المعلّق</small><b>{qsupNum(cur.amount)}</b></div><div><small>المسدد قبل</small><b>{qsupNum(qpdPaid(cur))}</b></div><div><small>المتبقي بعد هالسداد</small><b className="gd">{qsupNum(Math.max(0,qpdRem(cur)-(parseFloat(f.amount)||0)))}</b></div></div>
+      <div className="qsup-fr"><label>المبلغ المسدد<input type="number" value={f.amount} onChange={e=>setF(o=>({...o,amount:e.target.value}))}/></label><label>التاريخ<input type="date" value={f.date} onChange={e=>setF(o=>({...o,date:e.target.value}))}/></label>
+        <label>انصرف من<select value={f.from} onChange={e=>setF(o=>({...o,from:e.target.value}))}>{QPD_FROM.map(x=><option key={x} value={x}>{x}</option>)}</select></label><label>ملاحظة<input type="text" value={f.note} onChange={e=>setF(o=>({...o,note:e.target.value}))}/></label></div>
+      <button type="button" className="qsup-btn gold" onClick={save}>تسجيل السداد</button>
+      <div style={{fontSize:12.5,color:"#6b7280",fontWeight:700,marginTop:8}}>لو سدد كامل المبلغ يصير البند «منتهي» وينزل تحت، وسجل دفعاته يبقى.</div></div>}
+    <div className="qsup-panel"><div className="qsup-ttl"><h3>كشف المبالغ المعلّقة</h3><span>ما فيه حذف · البند المسدد يصير «منتهي» ويبقى سجله</span></div>
+      <div className="qsup-tw"><table><thead><tr><th style={{width:"32%"}}>الاسم / الجهة</th><th>التاريخ</th><th>المبلغ</th><th>المسدد</th><th>المتبقي</th><th></th></tr></thead><tbody>
+        {act.map(p=><Row key={p.id} p={p}/>)}
+        <tr className="tot"><td className="nm">المجموع</td><td></td><td>{qsupNum(act.reduce((s,p)=>s+(+p.amount||0),0))}</td><td>{qsupNum(act.reduce((s,p)=>s+qpdPaid(p),0))}</td><td>{qsupNum(tot)}</td><td></td></tr>
+        {done.length>0&&<tr className="grp"><td colSpan={6}>منتهية</td></tr>}
+        {done.map(p=><Row key={p.id} p={p} dn/>)}
+      </tbody></table></div></div>
+  </div>;
+}
+
 function SupportingAccountsCenter({loans,setLoans,investors,contracts,settings,zakatTx,setZakatTx,pending,setPending,txList,setTxList,toast}){
   const [tab,setTab]=useState("loans");
   return <div className="q-supporting-center">
@@ -14682,7 +14876,7 @@ function SupportingAccountsCenter({loans,setLoans,investors,contracts,settings,z
 }
 
 const QFC_T1_CSS=`
-.q-module-center.q-finance-center nav.q-module-tabs{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:6px!important;width:100%!important;margin:12px 0 16px!important;padding:6px!important;background:linear-gradient(160deg,#0f2a40,#0b1d2d)!important;border:1px solid #0b1d2d!important;border-radius:16px!important;box-shadow:0 10px 24px rgba(11,29,45,.22)!important}
+.q-module-center.q-finance-center nav.q-module-tabs{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:6px!important;width:100%!important;margin:12px 0 16px!important;padding:6px!important;background:linear-gradient(160deg,#0f2a40,#0b1d2d)!important;border:1px solid #0b1d2d!important;border-radius:16px!important;box-shadow:0 10px 24px rgba(11,29,45,.22)!important}
 .q-module-center.q-finance-center nav.q-module-tabs button{display:grid!important;grid-template-columns:40px 1fr!important;grid-template-rows:auto auto!important;align-items:center!important;column-gap:11px!important;min-height:70px!important;padding:11px 14px!important;background:transparent!important;border:1px solid transparent!important;border-radius:12px!important;color:#e6edf3!important;box-shadow:none!important;text-align:right!important;cursor:pointer}
 .q-module-center.q-finance-center nav.q-module-tabs button:hover{background:rgba(255,255,255,.06)!important}
 .q-module-center.q-finance-center nav.q-module-tabs button i{grid-row:1/3!important;width:40px!important;height:40px!important;display:grid!important;place-items:center!important;border-radius:11px!important;background:rgba(255,255,255,.07)!important;border:1px solid rgba(233,198,117,.35)!important;color:#e9c675!important;font-size:14px!important;font-style:normal!important}
@@ -14692,22 +14886,22 @@ const QFC_T1_CSS=`
 .q-module-center.q-finance-center nav.q-module-tabs button.active i{background:#0b1d2d!important;border-color:#0b1d2d!important;color:#e9c675!important}
 .q-module-center.q-finance-center nav.q-module-tabs button.active span{color:#0b1d2d!important}
 .q-module-center.q-finance-center nav.q-module-tabs button.active small{color:#3d3420!important}
-@media(max-width:900px){.q-module-center.q-finance-center nav.q-module-tabs{grid-template-columns:repeat(2,minmax(0,1fr))!important}.q-module-center.q-finance-center nav.q-module-tabs button{min-height:62px!important;padding:9px 10px!important;grid-template-columns:34px 1fr!important;column-gap:8px!important}.q-module-center.q-finance-center nav.q-module-tabs button i{width:34px!important;height:34px!important}.q-module-center.q-finance-center nav.q-module-tabs button span{font-size:14px!important}.q-module-center.q-finance-center nav.q-module-tabs button small{font-size:10.5px!important}}
+@media(max-width:900px){.q-module-center.q-finance-center nav.q-module-tabs{grid-template-columns:repeat(3,minmax(0,1fr))!important}.q-module-center.q-finance-center nav.q-module-tabs button{min-height:62px!important;padding:9px 10px!important;grid-template-columns:34px 1fr!important;column-gap:8px!important}.q-module-center.q-finance-center nav.q-module-tabs button i{width:34px!important;height:34px!important}.q-module-center.q-finance-center nav.q-module-tabs button span{font-size:14px!important}.q-module-center.q-finance-center nav.q-module-tabs button small{font-size:10.5px!important}}
+@media(max-width:620px){.q-module-center.q-finance-center nav.q-module-tabs button{grid-template-columns:1fr!important;text-align:center!important;min-height:50px!important}.q-module-center.q-finance-center nav.q-module-tabs button i,.q-module-center.q-finance-center nav.q-module-tabs button small{display:none!important}.q-module-center.q-finance-center nav.q-module-tabs button span{font-size:14.5px!important}}
 @media print{.q-module-center.q-finance-center nav.q-module-tabs{display:none!important}}
 `;
 function FinanceCenter({portfolioComp,followupComp,collectionComp,accountsComp,supportComp,initialTab="collection",onTabChange}){
   // «متابعة اليوم» انتقلت إلى العقود ← المتأخرات (نفس سجل المتابعة)
-  const [tab,setTab]=useState(initialTab==="followup"?"collection":initialTab);
+  const [tab,setTab]=useState(initialTab==="followup"?"collection":initialTab==="support"?"accounts":initialTab);
   const tabs=[
     {id:"collection",icon:"◆",label:"التحصيل",note:"تحصيل الدورة والتسجيل"},
     {id:"portfolio",icon:"◆",label:"المحفظة الشهرية",note:"المؤشرات والجرد والأرصدة"},
-    {id:"accounts",icon:"◆",label:"الحسابات",note:"12 حسابًا وحركاتها وأرصدتها"},
-    {id:"support",icon:"◆",label:"الحسابات المساندة",note:"السلف والزكاة والمعلّق"}
+    {id:"accounts",icon:"◆",label:"الحسابات",note:"الفرص والسلف والزكاة والمعلّق"}
   ];
   const changeTab=id=>{setTab(id);if(onTabChange)onTabChange(id);};
   return <QimaModuleShell className="q-finance-center" eyebrow="قمة الفرصة · الإدارة المالية" title="المالية" description="المتابعة والتحصيل والمحفظة والحسابات في مركز مالي واحد." badge="مالي" tabs={tabs} active={tab} onChange={changeTab}>
     <style>{QFC_T1_CSS}</style>
-    {tab==="portfolio"?portfolioComp:tab==="collection"?collectionComp:tab==="accounts"?accountsComp:supportComp}
+    {tab==="portfolio"?portfolioComp:tab==="collection"?collectionComp:accountsComp}
   </QimaModuleShell>;
 }
 
