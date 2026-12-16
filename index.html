@@ -2046,6 +2046,74 @@ const assessRisk = (c, payments) => {
   return {level, months:monthsBehind, overdue:behindAmt, color, score};
 };
 
+// «تعديل السداد» في إدارة العقود (16/12): عرض سدادات العقد مع تعديل/حذف بتأكيد. التسجيل من التحصيل فقط
+const QPL_CSS2=`.qpl-ov{position:fixed;inset:0;z-index:2147483000;background:rgba(6,20,36,.55);display:flex;align-items:center;justify-content:center;padding:14px;direction:rtl;font-family:inherit}
+.qpl{width:100%;max-width:620px;max-height:92vh;overflow:auto;background:#fff;border-radius:16px;box-shadow:0 20px 50px rgba(0,0,0,.3);color:#0b2138}.qpl.sm{max-width:440px}
+.qpl-hd{background:#0b2138;color:#fff;padding:13px 18px;font-weight:900;font-size:17px;display:flex;justify-content:space-between;align-items:center;gap:10px}.qpl-hd small{display:block;color:#efca69;font-size:12.5px;font-weight:700;margin-top:2px}
+.qpl-x{border:1px solid #c8922a;color:#efca69;background:transparent;border-radius:8px;padding:4px 12px;font-size:13px;font-weight:800;font-family:inherit;cursor:pointer}
+.qpl-bd{padding:16px 18px}.qpl-k{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-bottom:14px}.qpl-k div{background:#fbf7ef;border:1px solid #eadfca;border-radius:11px;padding:10px;text-align:center}.qpl-k span{display:block;font-size:12px;color:#6b5a35;font-weight:800}.qpl-k b{display:block;font-size:20px;margin-top:3px}
+.qpl-g{color:#11815b}.qpl-r{color:#b42318}.qpl h4{margin:0 0 8px;font-size:15px}.qpl h4:before{content:"◆ ";color:#c8922a}
+.qpl table{width:100%;border-collapse:collapse;font-size:13.5px}.qpl th{background:#0b2138;color:#fff;padding:9px;font-weight:800}.qpl td{border-bottom:1px solid #eee3d0;padding:9px 6px;text-align:center;font-weight:700}
+.qpl-tot td{background:#fff9e9;font-weight:950;border-top:2px solid #0b2138}
+.qpl-e,.qpl-d{border-radius:7px;padding:4px 12px;font-size:12px;font-weight:900;font-family:inherit;cursor:pointer;margin:0 2px}.qpl-e{background:linear-gradient(140deg,#e0b85c,#c8922a);border:1px solid #b8862b;color:#141428}.qpl-d{background:#fff;color:#b42318;border:1px solid #e8b4ad}
+.qpl-note{margin-top:12px;background:#f4f8fb;border:1px solid #d6e2ec;border-radius:10px;padding:10px 12px;font-size:13px;font-weight:800;color:#17364e}
+.qpl label{display:block;font-size:12.5px;color:#6b5a35;font-weight:800;margin:8px 0 4px}.qpl input{width:100%;box-sizing:border-box;border:1px solid #d9cebd;border-radius:10px;padding:9px 12px;font-weight:800;font-size:15px;font-family:inherit;color:#0b2138;background:#fff}
+.qpl-chg{margin-top:12px;background:#fbf7ef;border:1px solid #eadfca;border-radius:10px;padding:10px 12px;font-size:14px;font-weight:800;line-height:1.9}.qpl-chg.w{background:#fdf1f0;border-color:#f0c9c4}
+.qpl-q{margin-top:12px;font-weight:900;text-align:center;font-size:15px}.qpl-err{color:#b42318;font-size:12.5px;font-weight:800;margin-top:8px}
+.qpl-acts{display:flex;gap:8px;margin-top:14px}.qpl-acts button{flex:1;padding:11px;border-radius:10px;font-weight:900;border:0;font-family:inherit;font-size:14px;cursor:pointer}.qpl-a{background:#0b2138;color:#fff}.qpl-dd{background:#b42318;color:#fff}.qpl-c{background:#eee;color:#222}
+@media(max-width:560px){.qpl td,.qpl th{padding:7px 3px;font-size:12px}.qpl-e,.qpl-d{padding:4px 8px}}`;
+function QPayLog({c,payments,onClose,onSave,onDelete}){
+  const list=_arr(payments).filter(p=>String(p.contractId)===String(c.id)).sort((a,b)=>String(a.date||"").localeCompare(String(b.date||"")));
+  const total=+c.totalInst||0, paid=list.reduce((s,p)=>s+(+p.amount||0),0);
+  const parts=String(c.client||"").trim().split(/\s+/);const short=parts.length>1?parts[0]+" "+parts[parts.length-1]:(parts[0]||"");
+  const sub="عقد "+(c.num||"—")+" · "+short;
+  const [ed,setEd]=React.useState(null); // {mode:"edit"|"confirm"|"del", p, f}
+  const N=v=>Math.round(+v||0).toLocaleString("en-US");
+  const after=d=>"المسدد يصير "+N(paid+d)+" والمتبقي "+N(Math.max(0,total-paid-d));
+  const desc=(a,d,n)=>N(a)+" بتاريخ "+qltShowDate(d)+(n?" · "+n:"");
+  const Hd=({t,x})=><div className="qpl-hd"><div>{t}<small>{sub}</small></div>{x&&<button className="qpl-x" onClick={x}>إغلاق</button>}</div>;
+  let sheet=null;
+  if(ed){
+    const p=ed.p, f=ed.f||{}, na=parseFloat(f.amount)||0, d=na-(+p.amount||0);
+    const err=!(na>0)?"اكتب مبلغ أكبر من صفر":!f.date?"اختر التاريخ":"";
+    const changed=na!==(+p.amount||0)||f.date!==p.date||(f.note||"")!==(p.note||"");
+    const setF=k=>e=>setEd({...ed,f:{...f,[k]:k==="amount"?e.target.value.replace(/[^\d.]/g,""):e.target.value}});
+    sheet=<div className="qpl-ov" onClick={()=>setEd(null)}><div className="qpl sm" onClick={e=>e.stopPropagation()}>
+      {ed.mode==="edit"&&<><Hd t="تعديل سداد"/><div className="qpl-bd">
+        <label>المبلغ</label><input inputMode="decimal" value={f.amount} onChange={setF("amount")}/>
+        <label>تاريخ السداد</label><input type="date" value={f.date} onChange={setF("date")}/>
+        <label>البيان</label><input value={f.note} onChange={setF("note")}/>
+        <div className="qpl-chg">قبل: {desc(p.amount,p.date)}<br/>بعد: {desc(na,f.date)}<br/>{after(d)}</div>
+        {err&&<div className="qpl-err">{err}</div>}
+        <div className="qpl-acts"><button className="qpl-a" disabled={!!err||!changed} style={{opacity:(err||!changed)?.45:1}} onClick={()=>setEd({...ed,mode:"confirm"})}>حفظ التعديل</button><button className="qpl-c" onClick={()=>setEd(null)}>إلغاء</button></div>
+      </div></>}
+      {ed.mode==="confirm"&&<><Hd t="تأكيد التعديل"/><div className="qpl-bd">
+        <div className="qpl-chg">قبل: {desc(p.amount,p.date,p.note)}<br/>بعد: {desc(na,f.date,f.note)}<br/>{after(d)}</div>
+        <div className="qpl-q">متأكد تبي تعدل هالسداد؟</div>
+        <div className="qpl-acts"><button className="qpl-a" onClick={()=>{onSave(p,{amount:na,date:f.date,note:f.note});setEd(null);}}>تأكيد التعديل</button><button className="qpl-c" onClick={()=>setEd({...ed,mode:"edit"})}>رجوع</button></div>
+      </div></>}
+      {ed.mode==="del"&&<><Hd t="حذف سداد"/><div className="qpl-bd">
+        <div className="qpl-chg w">سداد {desc(p.amount,p.date,p.note)}<br/>{after(-(+p.amount||0))}</div>
+        <div className="qpl-q">متأكد تبي تحذف هالسداد؟ الحذف ما له رجعة</div>
+        <div className="qpl-acts"><button className="qpl-dd" onClick={()=>{onDelete(p);setEd(null);}}>تأكيد الحذف</button><button className="qpl-c" onClick={()=>setEd(null)}>إلغاء</button></div>
+      </div></>}
+    </div></div>;
+  }
+  const box=<><style>{QPL_CSS2}</style><div className="qpl-ov" onClick={onClose}><div className="qpl" onClick={e=>e.stopPropagation()}>
+    <Hd t="السدادات" x={onClose}/>
+    <div className="qpl-bd">
+      <div className="qpl-k"><div><span>الإجمالي</span><b>{N(total)}</b></div><div><span>المسدد</span><b className="qpl-g">{N(paid)}</b></div><div><span>المتبقي</span><b className="qpl-r">{N(Math.max(0,total-paid))}</b></div></div>
+      <h4>السدادات المسجلة ({list.length})</h4>
+      <table><thead><tr><th>م</th><th>التاريخ</th><th>المبلغ</th><th>البيان</th><th></th></tr></thead><tbody>
+        {list.length?list.map((p,i)=><tr key={p.id||i}><td>{i+1}</td><td>{qltShowDate(p.date)}</td><td className="qpl-g">{N(p.amount)}</td><td>{p.note||"—"}</td><td style={{whiteSpace:"nowrap"}}><button className="qpl-e" onClick={()=>setEd({mode:"edit",p,f:{amount:String(+p.amount||0),date:p.date||"",note:p.note||""}})}>تعديل</button><button className="qpl-d" onClick={()=>setEd({mode:"del",p})}>حذف</button></td></tr>)
+          :<tr><td colSpan="5" style={{color:"#8a8f96",padding:22}}>ما فيه سدادات مسجلة على هالعقد</td></tr>}
+        {list.length>0&&<tr className="qpl-tot"><td colSpan="2">الإجمالي</td><td className="qpl-g">{N(paid)}</td><td colSpan="2"></td></tr>}
+      </tbody></table>
+      <div className="qpl-note">تسجيل السدادات من صفحة التحصيل</div>
+    </div></div></div>{sheet}</>;
+  return (window.ReactDOM&&ReactDOM.createPortal&&document.body)?ReactDOM.createPortal(box,document.body):box;
+}
+
 function ContractsPage({contracts,investors,settings,onDelete,onRestore,onUpdate,payments,setPayments,toast,completionAlert,setCompletionAlert,onSaveNew,setInvTxList,startCollect,setPage,logAct,dailyOpen,doneIds,markDone,unmarkDone,embedded=false}) {
   const [showNew,setShowNew]=useState(false);
   const [showMigrated,setShowMigrated]=useState(false);
@@ -3047,7 +3115,7 @@ function ContractsPage({contracts,investors,settings,onDelete,onRestore,onUpdate
                     <td className="q-contracts-row-actions" style={{...styles.td,whiteSpace:"nowrap"}}>
                       <div className="q-contracts-row-actions-inner" aria-label="إجراءات العقد">
                         <button className="q-contract-action q-contract-action-pay" style={styles.btnGold()} onClick={()=>{setPayModal(c);setPayAmount("");setPayNote("");}}>
-                          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m8.2 12.2 2.5 2.5 5.2-5.4"/></svg><span>سداد</span>
+                          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m8.2 12.2 2.5 2.5 5.2-5.4"/></svg><span>تعديل السداد</span>
                         </button>
                         <button className="q-contract-action q-contract-action-print" style={styles.btnGold()} onClick={()=>{setPrintSel({contract:true,bond:false,bondG:false,cheque:false,chequeG:false});setPrintModal(c);}}>
                           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 8V4h10v4M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><path d="M7 14h10v6H7z"/><path d="M17.5 11.8h.01"/></svg><span>طباعة</span>
@@ -3135,7 +3203,7 @@ function ContractsPage({contracts,investors,settings,onDelete,onRestore,onUpdate
                 {c.gName&&<div><b>الكفيل:</b> {c.gName}</div>}
                 {c.goods&&<div><b>السلعة:</b> {c.goods}</div>}
               </div>
-              <button style={{...styles.btnGold(),width:"100%",justifyContent:"center",fontSize:16,padding:"12px",marginBottom:10}} onClick={()=>{setCardModal(null);setPayModal(c);setPayAmount("");setPayNote("");}}>تسجيل سداد جديد</button>
+              <button style={{...styles.btnGold(),width:"100%",justifyContent:"center",fontSize:16,padding:"12px",marginBottom:10}} onClick={()=>{setCardModal(null);setPayModal(c);setPayAmount("");setPayNote("");}}>تعديل السداد</button>
 
               <h3 style={{color:C.ink,fontWeight:900,marginBottom:10,fontSize:16}}>📋 السدادات السابقة ({list.length})</h3>
               <table style={{width:"100%",borderCollapse:"collapse",fontSize:14}}>
@@ -3235,73 +3303,9 @@ function ContractsPage({contracts,investors,settings,onDelete,onRestore,onUpdate
       </Modal>
 
       {/* Payment Modal */}
-      <Modal open={!!payModal} onClose={()=>setPayModal(null)} title={"تسجيل سداد — "+(payModal?.client||"")} titleBg={C.green}>
-        {payModal && (
-          <div style={{padding:"16px 20px"}}>
-            {/* Summary */}
-            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:10,marginBottom:16}}>
-              <div style={{background:"#fef9ef",borderRadius:8,padding:"10px 12px",textAlign:"center"}}>
-                <div style={{fontSize:13,color:"#1f2937",marginBottom:3}}>الإجمالي</div>
-                <div style={{fontSize:17,fontWeight:800,color:C.teal}}>{SAR(payModal.totalInst||0)}</div>
-              </div>
-              <div style={{background:C.greenLt,borderRadius:8,padding:"10px 12px",textAlign:"center"}}>
-                <div style={{fontSize:13,color:"#1f2937",marginBottom:3}}>محصّل</div>
-                <div style={{fontSize:17,fontWeight:800,color:C.green}}>{SAR(_getPaid(payments, payModal.id))}</div>
-              </div>
-              <div style={{background:(payModal.totalInst||0)-_getPaid(payments, payModal.id)<=0?C.greenLt:C.redLt,borderRadius:8,padding:"10px 12px",textAlign:"center"}}>
-                <div style={{fontSize:13,color:"#1f2937",marginBottom:3}}>متبقي</div>
-                <div style={{fontSize:17,fontWeight:800,color:(payModal.totalInst||0)-_getPaid(payments, payModal.id)<=0?C.green:C.red}}>
-                  {SAR(Math.max(0,(payModal.totalInst||0)-_getPaid(payments, payModal.id)))}
-                </div>
-              </div>
-            </div>
-            {/* Add payment form */}
-            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:12}}>
-              <div>
-                <label style={{fontSize:15,fontWeight:800,color:"#141428",display:"block",marginBottom:5}}>المبلغ المحصّل (ر.س)</label>
-                <input style={{...styles.input,borderColor:"#c9bca3",fontWeight:700,fontSize:17}} type="number"
-                  placeholder={SAR(payModal.instAmt||0)} value={payAmount} onChange={e=>setPayAmount(e.target.value)}/>
-              </div>
-              <div>
-                <label style={{fontSize:15,fontWeight:800,color:"#141428",display:"block",marginBottom:5}}>تاريخ السداد</label>
-                <input style={styles.input} type="date" value={payDate} onChange={e=>setPayDate(e.target.value)}/>
-              </div>
-              <div style={{gridColumn:"1/-1"}}>
-                <label style={{fontSize:15,fontWeight:800,color:"#141428",display:"block",marginBottom:5}}>ملاحظة</label>
-                <input style={styles.input} type="text" placeholder="اختياري" value={payNote} onChange={e=>setPayNote(e.target.value)}/>
-              </div>
-            </div>
-            <button style={{...styles.btnGold(),marginBottom:16}} onClick={addPayment}>تسجيل السداد</button>
-            {/* Payment history */}
-            {(payments||[]).filter(p=>p.contractId===payModal.id).length>0 && (
-              <div>
-                <div style={{fontSize:15,fontWeight:700,marginBottom:8,color:C.ink2}}>سجل المدفوعات:</div>
-                <table style={{width:"100%",borderCollapse:"collapse",fontSize:15}}>
-                  <thead><tr>
-                    <th style={styles.th}>التاريخ</th>
-                    <th style={styles.th}>المبلغ</th>
-                    <th style={styles.th}>ملاحظة</th>
-                    <th style={styles.th}></th>
-                  </tr></thead>
-                  <tbody>
-                    {(payments||[]).filter(p=>p.contractId===payModal.id).map((p,i)=>(
-                      <tr key={p.id} style={{background:i%2===0?C.white:C.gray}}>
-                        <td style={styles.td}>{p.date}</td>
-                        <td style={{...styles.td,color:C.green,fontWeight:700}}>{SAR(p.amount)}</td>
-                        <td style={styles.td}>{p.note||"—"}</td>
-                        <td style={styles.td}>
-                          <button style={{...styles.btnGold(),fontSize:13,padding:"3px 8px"}}
-                            onClick={()=>{if(window.confirm("حذف هذا السداد؟")){const _c=(contracts||[]).find(c=>c.id===p.contractId);logAct&&logAct("حذف سداد","سداد",((_c&&_c.client)||"عقد")+" — "+SAR(p.amount)+(p.date?" — "+p.date:""));setPayments(prev=>prev.filter(x=>x.id!==p.id));}}}>حذف</button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        )}
-      </Modal>
+      {payModal&&<QPayLog c={payModal} payments={payments} onClose={()=>setPayModal(null)}
+        onSave={(old,nw)=>{setPayments(prev=>prev.map(p=>p.id===old.id?{...p,...nw,editedAt:new Date().toISOString()}:p));logAct&&logAct("تعديل سداد","سداد",payModal.client+" — عقد "+(payModal.num||"")+" — قبل: "+SAR(old.amount)+" "+(old.date||"")+" | بعد: "+SAR(nw.amount)+" "+nw.date);toast&&toast("تم تعديل السداد");}}
+        onDelete={old=>{setPayments(prev=>prev.filter(p=>p.id!==old.id));logAct&&logAct("حذف سداد","سداد",payModal.client+" — عقد "+(payModal.num||"")+" — "+SAR(old.amount)+" "+(old.date||""));toast&&toast("تم حذف السداد");}}/>}
 
       {/* Bond Modal */}
       {doneAsk&&qclPortal(<><style>{QDA_CSS}</style><QDoneAsk ask={doneAsk} onLater={()=>setDoneAsk(null)} onDone={ids=>{markDone(ids);logAct&&logAct("إنهاء عقد","العقود",ids.length+" عقد خلص سداده");toast("تم إنهاء العقد ونقله للمنتهية");setDoneAsk(null);}}/></>)}
