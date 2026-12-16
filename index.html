@@ -13123,7 +13123,9 @@ function ApprovedFinancialCollection({contracts,investors,payments,setPayments,t
   const q=qltNorm(search);
   const match=r=>!search.trim()||r.key.includes(q)||String(r.num).includes(search.trim())||(search.replace(/\D/g,"")&&r.phone.includes(search.replace(/\D/g,"")));
   const lists={due:cyc.concat(ext).filter(r=>r.cLeft>0.01),paid:cyc.concat(ext).filter(r=>r.cLeft<0.01),all:scoped};
-  const list=lists[view].filter(match).sort((a,b)=>String(a.cDate||"9").localeCompare(String(b.cDate||"9"))||a.client.localeCompare(b.client,"ar"));
+  // نفس ترتيب «التقارير والكشوف»: الفرصة ثم رقم العقد تصاعدي ثم الاسم
+  const _cn=r=>Number(String(r.num).match(/\d+/)?.[0]||999999);
+  const list=lists[view].filter(match).sort((a,b)=>((a.opp==null?99:+a.opp)-(b.opp==null?99:+b.opp))||_cn(a)-_cn(b)||a.client.localeCompare(b.client,"ar"));
   const amtOf=r=>amts[r.id]!=null?(+amts[r.id]||0):r.cLeft;
   const setAmt=(r,v)=>setAmts(p=>({...p,[r.id]:v}));
   const picked=rows.filter(r=>sel[r.id]&&r.cLeft>0.01);
