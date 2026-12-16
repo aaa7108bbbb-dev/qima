@@ -1202,14 +1202,8 @@ function BondContent({c,inv,r}) {
   const words = numToWords(Math.round(totalInst)) + " ريال سعودي";
   return (
     <div style={{fontFamily:"IBM Plex Sans Arabic,Arial,sans-serif",direction:"rtl",padding:"28px 32px",color:"#000",fontSize:15,lineHeight:1.9,border:"2px solid #000"}}>
-      <div style={{textAlign:"center",marginBottom:18,borderBottom:"2px solid #000",paddingBottom:12}}>
-        <div style={{display:"flex",justifyContent:"space-between",fontSize:15,marginBottom:6}}>
-          <span>رقم السند: <strong>{c.num||"—"}</strong></span>
-          <span>رقم العقد: <strong>{c.num||"—"}</strong></span>
-        </div>
-        <div style={{fontSize:24,fontWeight:900,letterSpacing:2}}>( سند الأمر )</div>
-        <div style={{fontSize:14,color:"#444",marginTop:3}}>صادر وفق نظام الأوراق التجارية السعودي</div>
-      </div>
+      <style>{QLH_CSS}</style>
+      <QLetterhead title="سند لأمر" lines={["رقم السند: "+(c.num||"—"),"رقم العقد: "+(c.num||"—"),"صادر وفق نظام الأوراق التجارية السعودي"]}/>
       <p>حرر بمدينة <u style={{padding:"0 40px"}}></u> بتاريخ <u style={{padding:"0 30px"}}></u> / <u style={{padding:"0 30px"}}></u> / 14<u style={{padding:"0 20px"}}></u> هـ الموافق <u style={{padding:"0 30px"}}></u> / <u style={{padding:"0 30px"}}></u> / 20<u style={{padding:"0 20px"}}></u> م</p>
       <p style={{display:"flex",alignItems:"flex-end",gap:4}}>
         <span>أتعهد أنا الموقع أدناه بأن أدفع بموجب هذا السند بدون قيد أو شرط لأمر</span>
@@ -1268,14 +1262,8 @@ function BondGuarantorContent({c,inv,r}) {
   const words = numToWords(Math.round(totalInst)) + " ريال سعودي";
   return (
     <div style={{fontFamily:"IBM Plex Sans Arabic,Arial,sans-serif",direction:"rtl",padding:"28px 32px",color:"#000",fontSize:15,lineHeight:1.9,border:"2px solid #000"}}>
-      <div style={{textAlign:"center",marginBottom:18,borderBottom:"2px solid #000",paddingBottom:12}}>
-        <div style={{display:"flex",justifyContent:"space-between",fontSize:15,marginBottom:6}}>
-          <span>رقم السند: <strong>{c.num||"—"}</strong></span>
-          <span>رقم العقد: <strong>{c.num||"—"}</strong></span>
-        </div>
-        <div style={{fontSize:24,fontWeight:900,letterSpacing:2}}>( سند الأمر )</div>
-        <div style={{fontSize:14,color:"#444",marginTop:3}}>صادر وفق نظام الأوراق التجارية السعودي</div>
-      </div>
+      <style>{QLH_CSS}</style>
+      <QLetterhead title="سند لأمر" lines={["رقم السند: "+(c.num||"—"),"رقم العقد: "+(c.num||"—"),"صادر وفق نظام الأوراق التجارية السعودي"]}/>
       <p>حرر بمدينة <u style={{padding:"0 40px"}}></u> بتاريخ <u style={{padding:"0 30px"}}></u> / <u style={{padding:"0 30px"}}></u> / 14<u style={{padding:"0 20px"}}></u> هـ الموافق <u style={{padding:"0 30px"}}></u> / <u style={{padding:"0 30px"}}></u> / 20<u style={{padding:"0 20px"}}></u> م</p>
       <p style={{display:"flex",alignItems:"flex-end",gap:4}}>
         <span>أتعهد أنا الموقع أدناه بأن أدفع بموجب هذا السند بدون قيد أو شرط لأمر</span>
@@ -1335,7 +1323,9 @@ function ChequeContent({c,r,isGuarantor=false}) {
   const idNum = isGuarantor ? (c.gId||"...............") : (c.idNum||"...............");
   return (
     <div style={{fontFamily:"IBM Plex Sans Arabic,Arial,sans-serif",direction:"rtl",padding:"36px 40px",color:"#000",lineHeight:2.6,border:"2px solid #000"}}>
-      <div style={{textAlign:"center",fontSize:24,fontWeight:900,letterSpacing:3,marginBottom:28,borderBottom:"3px double #000",paddingBottom:12}}>( اقرار )</div>
+      <style>{QLH_CSS}</style>
+      <QLetterhead title="إقرار" lines={["رقم العقد: "+(c.num||"—"),isGuarantor?"إقرار الكفيل":"إقرار العميل"]}/>
+      <div style={{height:14}}></div>
       {[["نعم أنا /",name],["هوية وطنية /",idNum],["عندي وفي ذمتي للمدعو /"," "]].map(([l,v])=>(
         <div key={l} style={{display:"flex",gap:8,alignItems:"flex-end",marginBottom:4,fontSize:17}}>
           <span style={{fontWeight:800,whiteSpace:"nowrap"}}>{l}</span>
@@ -1344,7 +1334,7 @@ function ChequeContent({c,r,isGuarantor=false}) {
       ))}
       <div style={{border:"2px solid #000",borderRadius:8,padding:"12px 18px",textAlign:"center",fontSize:19,fontWeight:800,margin:"14px 0",background:"#fffbf0"}}>
         {words} | ( {total.toLocaleString("en-US")} ريال )
-        <div style={{fontSize:15,fontWeight:500,color:"#1f2937",marginTop:4}}>وذلك قيمة ( تحويل الى حسابه الشخصي )</div>
+        <div style={{fontSize:15,fontWeight:500,color:"#1f2937",marginTop:4}}>وذلك قيمة ( تحويل الى حسابي الشخصي )</div>
       </div>
       <div style={{display:"flex",gap:8,alignItems:"flex-end",marginBottom:4,fontSize:17}}>
         <span style={{fontWeight:800,whiteSpace:"nowrap"}}>ومستعد في سداده بتاريخ /</span>
@@ -1379,23 +1369,8 @@ function ContractContent({c,inv,r,settings,investors=[]}) {
     <div style={{fontFamily:"IBM Plex Sans Arabic,Arial,sans-serif",direction:"rtl",color:"#000",fontSize:13,maxWidth:740,margin:"0 auto",background:"#fff",lineHeight:1.5,padding:"12px 20px",fontWeight:500,border:"2px solid #000"}}>
 
       {/* ══ HEADER ══ */}
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",borderBottom:"2px solid #000",paddingBottom:5,marginBottom:8}}>
-        <div style={{textAlign:"right",lineHeight:1.7}}>
-          <div style={{fontSize:16,fontWeight:900}}>مؤسسة قمة الفرصة التجارية</div>
-          <div style={{fontSize:13}}>بريدة - شارع الثلاثين &nbsp; سجل تجاري / {regNum}</div>
-          <div style={{fontSize:13}}>ج: 0555171283 &nbsp;&nbsp; ت: 0163839323</div>
-        </div>
-        <div style={{textAlign:"left",lineHeight:1.8}}>
-          <div style={{fontSize:14}}>رقم العقد / <strong>{String(c.num||"").padStart(9,"0")}</strong></div>
-          <div style={{fontSize:13}}>التاريخ: {hijri} هـ</div>
-          <div style={{fontSize:13}}>الموافق: {c.date} م</div>
-        </div>
-      </div>
-
-      {/* ══ TITLE ══ */}
-      <div style={{textAlign:"center",fontSize:16,fontWeight:900,marginBottom:12}}>
-        عقد بيع بالتقسيط
-      </div>
+      <style>{QLH_CSS}</style>
+      <QLetterhead title="عقد بيع بالتقسيط" lines={["رقم العقد / "+String(c.num||"").padStart(9,"0"),"التاريخ: "+String(hijri).replace(/\s*هـ/g,"")+" هـ","الموافق: "+qltShowDate(c.date)+" م"]}/>
 
       {/* ══ بيانات المشتري ══ */}
       <div style={{marginBottom:6,lineHeight:1.9}}>
@@ -2247,7 +2222,7 @@ function ContractsPage({contracts,investors,settings,onDelete,onRestore,onUpdate
     <style>
       *{box-sizing:border-box;font-family:Arial,sans-serif;margin:0;padding:0}
       body{padding:12px;font-size:14px}
-      .receipt{border:2px solid #000;padding:16px;max-width:350px;margin:0 auto}
+      .receipt{border:2px solid #000;padding:16px;max-width:440px;margin:0 auto}.qlh{gap:8px!important}.qlh-c img{height:46px!important}.qlh-org b{font-size:12px!important}.qlh-org span{font-size:9.5px!important}.qlh-l h1{font-size:14px!important}.qlh-l span{font-size:9.5px!important}
       .header{text-align:center;border-bottom:2px solid #000;padding-bottom:10px;margin-bottom:12px}
       .header h2{font-size:18px;margin-bottom:4px}
       .header .sub{font-size:12px;color:#555}
@@ -2263,19 +2238,15 @@ function ContractsPage({contracts,investors,settings,onDelete,onRestore,onUpdate
       @media print{.noprint{display:none!important}body{padding:0}}
     </style></head><body>
     <div class="noprint" style="display:flex;gap:10px;margin-bottom:14px">
-      <button onclick="window.print()" style="flex:1;background:#0d7a6f;color:#fff;border:none;border-radius:10px;padding:14px;font-size:17px;font-weight:800;cursor:pointer">🖨️ طباعة الإيصال</button>
-      <button onclick="window.close()" style="background:#dc2626;color:#fff;border:none;border-radius:10px;padding:14px 22px;font-size:17px;font-weight:800;cursor:pointer">✕ إغلاق</button>
+      <button onclick="window.print()" style="flex:1;background:#0d7a6f;color:#fff;border:none;border-radius:10px;padding:14px;font-size:17px;font-weight:800;cursor:pointer">طباعة الإيصال</button>
+      <button onclick="window.close()" style="background:#dc2626;color:#fff;border:none;border-radius:10px;padding:14px 22px;font-size:17px;font-weight:800;cursor:pointer">إغلاق</button>
     </div>
     <div class="receipt">
-      <div class="header">
-        <h2>مؤسسة قمة الفرصة التجارية</h2>
-        <div class="sub">إيصال سداد قسط</div>
-        <div style="margin-top:6px;font-size:16px;font-weight:900;color:#0d7a6f">رقم: ${receiptNum}</div>
-      </div>
+      ${qlhHtml("إيصال سداد قسط",["رقم الإيصال: "+receiptNum,"التاريخ: "+qltShowDate(date)])}
       <div class="row"><span class="label">اسم الزبون:</span><span class="val">${contract.client}</span></div>
       <div class="row"><span class="label">رقم العقد:</span><span class="val">${contract.num||"—"}</span></div>
       <div class="row"><span class="label">المستثمر:</span><span class="val">${inv?.name||"—"}</span></div>
-      <div class="row"><span class="label">تاريخ السداد:</span><span class="val">${date}</span></div>
+      <div class="row"><span class="label">تاريخ السداد:</span><span class="val">${qltShowDate(date)}</span></div>
       <div class="row"><span class="label">ملاحظة:</span><span class="val">${note||"قسط"}</span></div>
       <div class="total">
         <div style="font-size:13px;color:#555">المبلغ المسدد</div>
@@ -4373,6 +4344,53 @@ function FundsPanel({investors, contracts, settings, setInvestors, toast}){
   );
 }
 
+const QTE_CSS=`.qte-ov{position:fixed;inset:0;z-index:2147483000;background:rgba(6,20,36,.55);display:flex;align-items:center;justify-content:center;padding:14px;direction:rtl;font-family:inherit}
+.qte{width:100%;max-width:440px;max-height:92vh;overflow:auto;background:#fff;border-radius:16px;box-shadow:0 20px 50px rgba(0,0,0,.3)}
+.qte-hd{background:#0b2138;color:#fff;padding:13px 16px;font-weight:900;font-size:17px}.qte-hd small{display:block;color:#efca69;font-weight:700;font-size:12.5px;margin-top:2px}
+.qte-bd{padding:14px 16px}.qte label{display:block;font-size:12.5px;color:#6b5a35;font-weight:800;margin:10px 0 4px}
+.qte input{width:100%;box-sizing:border-box;border:1px solid #d9cebd;border-radius:10px;padding:10px 12px;font-weight:800;font-size:15px;font-family:inherit;background:#fff;color:#0b2138}
+.qte-seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.qte-seg button{padding:9px 4px;border:1px solid #d9cebd;border-radius:9px;font-weight:800;background:#fff;color:#0b2138;font-family:inherit;cursor:pointer;font-size:13px}.qte-seg button.on{background:#0b2138;color:#fff;border-color:#0b2138}
+.qte-chg{margin-top:12px;background:#fbf7ef;border:1px solid #eadfca;border-radius:10px;padding:10px 12px;font-size:13.5px;font-weight:800;line-height:1.9;color:#0b2138}
+.qte-chg.w{background:#fdf1f0;border-color:#f0c9c4}.qte-g{color:#11815b}.qte-r{color:#b42318}
+.qte-q{margin-top:12px;font-weight:900;font-size:15px;color:#0b2138;text-align:center}
+.qte-acts{display:flex;gap:8px;margin-top:14px}.qte-acts button{flex:1;padding:11px;border-radius:10px;font-weight:900;border:0;font-family:inherit;font-size:14px;cursor:pointer}.qte-a{background:#0b2138;color:#fff}.qte-d{background:#b42318;color:#fff}.qte-c{background:#eee;color:#222}
+.qte-err{color:#b42318;font-size:12.5px;font-weight:800;margin-top:8px}`;
+function QTxEdit({ed,oppLabel,onClose,onSave,onDelete}){
+  const t=ed.tx;const types=TX_TYPES.filter(x=>x.key==="deposit"||x.key==="withdraw"||x.key==="expenses"||x.key===t.type);
+  const [f,setF]=React.useState({type:t.type,amount:String(Math.abs(+t.amount||0)),date:t.date||"",note:t.note||""});
+  const [step,setStep]=React.useState(ed.mode==="del"?"del":"form");
+  const ty=k=>TX_TYPES.find(x=>x.key===k)||{label:k,sign:(+t.amount<0?-1:1)};
+  const newAmt=(parseFloat(f.amount)||0)*ty(f.type).sign;const oldAmt=+t.amount||0;const diff=newAmt-oldAmt;
+  const desc=(k,a)=>ty(k).label+" "+SAR(Math.abs(a));
+  const changed=newAmt!==oldAmt||f.date!==t.date||f.note!==(t.note||"")||f.type!==t.type;
+  const err=!(parseFloat(f.amount)>0)?"اكتب مبلغ أكبر من صفر":!f.date?"اختر التاريخ":"";
+  const eff=d=>d===0?<span>رصيد الفرصة ما يتغير</span>:<span>رصيد الفرصة {d>0?"يزيد":"ينقص"} <b className={d>0?"qte-g":"qte-r"}>{SAR(Math.abs(d))}</b></span>;
+  const box=<div className="qte-ov" onClick={onClose}><style>{QTE_CSS}</style><div className="qte" onClick={e=>e.stopPropagation()}>
+    <div className="qte-hd">{step==="del"?"حذف حركة":"تعديل حركة"}{oppLabel?" — "+oppLabel:""}<small>{ty(t.type).label} مسجل بتاريخ {qltShowDate(t.date)}</small></div>
+    <div className="qte-bd">
+    {step==="form"&&<>
+      <label>نوع الحركة</label><div className="qte-seg">{types.map(x=><button key={x.key} className={f.type===x.key?"on":""} onClick={()=>setF({...f,type:x.key})}>{x.label}</button>)}</div>
+      <label>المبلغ</label><input inputMode="decimal" value={f.amount} onChange={e=>setF({...f,amount:e.target.value.replace(/[^\d.]/g,"")})}/>
+      <label>التاريخ</label><input type="date" value={f.date} onChange={e=>setF({...f,date:e.target.value})}/>
+      <label>البيان</label><input value={f.note} onChange={e=>setF({...f,note:e.target.value})}/>
+      <div className="qte-chg">قبل: {desc(t.type,oldAmt)}<br/>بعد: {desc(f.type,newAmt)}<br/>{eff(diff)}</div>
+      {err&&<div className="qte-err">{err}</div>}
+      <div className="qte-acts"><button className="qte-a" disabled={!!err||!changed} style={{opacity:(err||!changed)?.45:1}} onClick={()=>setStep("confirm")}>حفظ التعديل</button><button className="qte-c" onClick={onClose}>إلغاء</button></div>
+    </>}
+    {step==="confirm"&&<>
+      <div className="qte-chg">قبل: {desc(t.type,oldAmt)} · {qltShowDate(t.date)}{t.note?" · "+t.note:""}<br/>بعد: {desc(f.type,newAmt)} · {qltShowDate(f.date)}{f.note?" · "+f.note:""}<br/>{eff(diff)}</div>
+      <div className="qte-q">متأكد تبي تعدل هالحركة؟</div>
+      <div className="qte-acts"><button className="qte-a" onClick={()=>onSave(t,{type:f.type,amount:newAmt,date:f.date,note:f.note})}>تأكيد التعديل</button><button className="qte-c" onClick={()=>setStep("form")}>رجوع</button></div>
+    </>}
+    {step==="del"&&<>
+      <div className="qte-chg w">{desc(t.type,oldAmt)} · {qltShowDate(t.date)}{t.note?" · "+t.note:""}<br/>{eff(-oldAmt)}</div>
+      <div className="qte-q">متأكد تبي تحذف هالحركة؟ الحذف ما له رجعة</div>
+      <div className="qte-acts"><button className="qte-d" onClick={()=>onDelete(t)}>تأكيد الحذف</button><button className="qte-c" onClick={onClose}>إلغاء</button></div>
+    </>}
+    </div></div></div>;
+  return (window.ReactDOM&&ReactDOM.createPortal&&document.body)?ReactDOM.createPortal(box,document.body):box;
+}
+
 function AccountsPage({contracts, allContracts, investors, setInvestors, settings, txList, setTxList, loans, setLoans, zakatTx, setZakatTx, pending, setPending, payments, setPayments, setContracts, toast, goBack, privateAccMode, initialSubTab, gsWrite, doneIds=[], embedded=false, initialInvestorId=null, onOpenInvestorAccount, logAct}) {
   const specialNames = ["1","2","4","7","8","9","11"];
   const isSpecial = function(inv){ var nm=(inv.name||"").trim(); return specialNames.some(function(n){return nm.endsWith(" "+n);}); };
@@ -4460,6 +4478,11 @@ function AccountsPage({contracts, allContracts, investors, setInvestors, setting
   };
 
   const delTx = (id) => { if(!window.confirm("حذف هذه الحركة؟"))return; setTxList(p=>({...p,[selInv]:(p[selInv]||[]).filter(t=>t.id!==id)})); };
+  // تعديل/حذف الحركات اليدوية بعد شاشة تأكيد، ويتسجل في سجل العمليات
+  const [txEd,setTxEd]=useState(null);
+  const _txDesc=t=>{const ty=TX_TYPES.find(x=>x.key===t.type);return (ty?ty.label:t.type)+" "+SAR(Math.abs(+t.amount||0))+" بتاريخ "+t.date+(t.note?" — "+t.note:"");};
+  const saveTx=(old,nt)=>{setTxList(p=>({...p,[selInv]:(p[selInv]||[]).map(t=>t.id===old.id?{...t,...nt,editedAt:new Date().toISOString()}:t)}));logAct&&logAct("تعديل حركة","الحسابات",(inv?inv.name+" — ":"")+"قبل: "+_txDesc(old)+" | بعد: "+_txDesc({...old,...nt}));toast&&toast("تم تعديل الحركة");setTxEd(null);};
+  const removeTx=old=>{setTxList(p=>({...p,[selInv]:(p[selInv]||[]).filter(t=>t.id!==old.id)}));logAct&&logAct("حذف حركة","الحسابات",(inv?inv.name+" — ":"")+_txDesc(old));toast&&toast("تم حذف الحركة");setTxEd(null);};
 
   const finalBalance = rows.length>0 ? rows[rows.length-1].balance : (inv?.capital||0);
   const totalDeposits = allTx.filter(t=>t.amount>0).reduce((s,t)=>s+t.amount,0);
@@ -4975,29 +4998,10 @@ function AccountsPage({contracts, allContracts, investors, setInvestors, setting
                     </td>
                     <td style={{...styles.td,whiteSpace:"nowrap"}}>
                       <div style={{display:"flex",gap:4,justifyContent:"center"}}>
-                        {tx.auto ? (
-                          <button style={{background:"linear-gradient(140deg,#e0b85c,#c8922a)",color:"#141428",border:"1px solid #b8862b",borderRadius:6,padding:"5px 14px",fontSize:11,fontWeight:800,cursor:"pointer",fontFamily:"IBM Plex Sans Arabic,Arial"}} onClick={()=>{
-                            if(tx.type==="installments"){ setExpandRow(expandRow===tx.id?null:tx.id); }
-                            else if(tx.type==="contract"){ goBack(); }
-                          }}>تعديل</button>
-                        ) : (
-                          <button style={{background:"linear-gradient(140deg,#e0b85c,#c8922a)",color:"rgba(224,184,92,0.35)",border:"1px solid rgba(200,146,42,0.1)",borderRadius:6,padding:"5px 14px",fontSize:11,fontWeight:800,fontFamily:"IBM Plex Sans Arabic,Arial",cursor:"default"}}>تعديل</button>
-                        )}
-                        <button style={{background:"linear-gradient(140deg,#e0b85c,#c8922a)",color:"#141428",border:"1px solid #b8862b",borderRadius:6,padding:"5px 14px",fontSize:11,fontWeight:800,cursor:"pointer",fontFamily:"IBM Plex Sans Arabic,Arial"}} onClick={()=>{
-                          if(!tx.auto){ delTx(tx.id); return; }
-                          if(tx.type==="installments"){
-                            if(!window.confirm("حذف جميع سدادات هذا الشهر ("+tx.details.length+" سداد) من كشف المستثمر؟")) return;
-                            const payIds = tx.details.map(d=>String(d.payId)).filter(Boolean);
-                            logAct&&logAct("حذف سداد","سداد","كشف مستثمر — "+payIds.length+" سداد"+(tx.monthLabel?" — "+tx.monthLabel:""));
-                            setPayments(prev=>prev.filter(p=>!payIds.includes(String(p.id))));
-                            toast("تم حذف "+payIds.length+" سداد");
-                          } else if(tx.type==="contract"){
-                            if(!window.confirm("حذف هذا العقد من كشف المستثمر؟")) return;
-                            const cId = tx.id.replace("auto_","");
-                            setContracts(prev=>prev.map(c=>String(c.id)===String(cId)?{...c,excludeFromStatement:true}:c));
-                            toast("تم استثناء العقد من الكشف");
-                          }
-                        }}>حذف</button>
+                        {tx.auto&&tx.type==="installments"&&<button style={{...{background:"linear-gradient(140deg,#e0b85c,#c8922a)",color:"#141428",border:"1px solid #b8862b",borderRadius:6,padding:"5px 14px",fontSize:11,fontWeight:800,cursor:"pointer",fontFamily:"IBM Plex Sans Arabic,Arial"},background:"#fff",border:"1px solid #c9b98f"}} onClick={()=>setExpandRow(expandRow===tx.id?null:tx.id)}>التفاصيل</button>}
+                        {!tx.auto&&<button style={{background:"linear-gradient(140deg,#e0b85c,#c8922a)",color:"#141428",border:"1px solid #b8862b",borderRadius:6,padding:"5px 14px",fontSize:11,fontWeight:800,cursor:"pointer",fontFamily:"IBM Plex Sans Arabic,Arial"}} onClick={()=>setTxEd({mode:"edit",tx})}>تعديل</button>}
+                        {!tx.auto&&<button style={{...{background:"linear-gradient(140deg,#e0b85c,#c8922a)",color:"#141428",border:"1px solid #b8862b",borderRadius:6,padding:"5px 14px",fontSize:11,fontWeight:800,cursor:"pointer",fontFamily:"IBM Plex Sans Arabic,Arial"},background:"#fff",color:"#b42318",border:"1px solid #e8b4ad"}} onClick={()=>setTxEd({mode:"del",tx})}>حذف</button>}
+                        {txEd&&txEd.tx.id===tx.id&&<QTxEdit ed={txEd} oppLabel={inv?inv.name:""} onClose={()=>setTxEd(null)} onSave={saveTx} onDelete={removeTx}/>}
                       </div>
                     </td>
                   </tr>
@@ -7915,7 +7919,7 @@ function DailyPage({daily, setDaily, dailyOpen, setDailyOpen, contracts, setting
     const t=DAILY_TYPES.find(x=>x.key===d.type);
     const rNum = String(receiptNum).padStart(5,"0");
     const w=window.open("","_blank");if(!w)return;
-    w.document.write(`<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><style>*{box-sizing:border-box;font-family:Arial,sans-serif;margin:0;padding:0}body{padding:12px;font-size:14px}.receipt{border:2px solid #000;padding:16px;max-width:350px;margin:0 auto}.header{text-align:center;border-bottom:2px solid #000;padding-bottom:10px;margin-bottom:12px}.header h2{font-size:18px;margin-bottom:4px}.row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px dashed #ccc}.row .label{font-weight:700}.row .val{font-weight:800}.total{background:#f0f0f0;padding:10px;text-align:center;margin-top:12px;border-radius:6px}.total .amount{font-size:22px;font-weight:900;color:${t?.color||"#333"}}.footer{text-align:center;margin-top:14px;font-size:11px;color:#777;border-top:1px solid #ccc;padding-top:8px}@media print{.noprint{display:none!important}}</style></head><body><div class="noprint" style="display:flex;gap:10px;margin-bottom:14px"><button onclick="window.print()" style="flex:1;background:#0d7a6f;color:#fff;border:none;border-radius:10px;padding:14px;font-size:17px;font-weight:800;cursor:pointer">🖨️ طباعة</button><button onclick="window.close()" style="background:#dc2626;color:#fff;border:none;border-radius:10px;padding:14px 22px;font-size:17px;font-weight:800;cursor:pointer">✕</button></div><div class="receipt"><div class="header"><h2>مؤسسة قمة الفرصة التجارية</h2><div style="font-size:12px;color:#555">إيصال — ${t?.label||d.type}</div><div style="margin-top:6px;font-size:16px;font-weight:900;color:#0d7a6f">رقم: ${rNum}</div></div><div class="row"><span class="label">التاريخ:</span><span class="val">${d.date}</span></div><div class="row"><span class="label">النوع:</span><span class="val">${t?.label||d.type}</span></div><div class="row"><span class="label">الاسم / الوصف:</span><span class="val">${d.desc||"—"}</span></div><div class="total"><div style="font-size:13px;color:#555">المبلغ</div><div class="amount">${d.amount?.toLocaleString()} ر.س</div></div><div style="display:flex;justify-content:space-between;margin-top:20px;font-size:12px"><div style="text-align:center;min-width:100px">توقيع المستلم<div style="border-top:1px solid #000;margin-top:30px;padding-top:4px">المحاسب</div></div><div style="text-align:center;min-width:100px">توقيع المسلّم<div style="border-top:1px solid #000;margin-top:30px;padding-top:4px">${d.desc||""}</div></div></div><div class="footer">${new Date().toLocaleString("ar-SA")} — مؤسسة قمة الفرصة التجارية</div></div></body></html>`);
+    w.document.write(`<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><style>*{box-sizing:border-box;font-family:Arial,sans-serif;margin:0;padding:0}body{padding:12px;font-size:14px}.receipt{border:2px solid #000;padding:16px;max-width:440px;margin:0 auto}.qlh{gap:8px!important}.qlh-c img{height:46px!important}.qlh-org b{font-size:12px!important}.qlh-org span{font-size:9.5px!important}.qlh-l h1{font-size:14px!important}.qlh-l span{font-size:9.5px!important}.header{text-align:center;border-bottom:2px solid #000;padding-bottom:10px;margin-bottom:12px}.header h2{font-size:18px;margin-bottom:4px}.row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px dashed #ccc}.row .label{font-weight:700}.row .val{font-weight:800}.total{background:#f0f0f0;padding:10px;text-align:center;margin-top:12px;border-radius:6px}.total .amount{font-size:22px;font-weight:900;color:${t?.color||"#333"}}.footer{text-align:center;margin-top:14px;font-size:11px;color:#777;border-top:1px solid #ccc;padding-top:8px}@media print{.noprint{display:none!important}}</style></head><body><div class="noprint" style="display:flex;gap:10px;margin-bottom:14px"><button onclick="window.print()" style="flex:1;background:#0d7a6f;color:#fff;border:none;border-radius:10px;padding:14px;font-size:17px;font-weight:800;cursor:pointer">طباعة</button><button onclick="window.close()" style="background:#dc2626;color:#fff;border:none;border-radius:10px;padding:14px 22px;font-size:17px;font-weight:800;cursor:pointer">إغلاق</button></div><div class="receipt">${qlhHtml("إيصال "+(t?.label||d.type),["رقم الإيصال: "+rNum,"التاريخ: "+qltShowDate(d.date)])}<div class="row"><span class="label">التاريخ:</span><span class="val">${d.date}</span></div><div class="row"><span class="label">النوع:</span><span class="val">${t?.label||d.type}</span></div><div class="row"><span class="label">الاسم / الوصف:</span><span class="val">${d.desc||"—"}</span></div><div class="total"><div style="font-size:13px;color:#555">المبلغ</div><div class="amount">${d.amount?.toLocaleString()} ر.س</div></div><div style="display:flex;justify-content:space-between;margin-top:20px;font-size:12px"><div style="text-align:center;min-width:100px">توقيع المستلم<div style="border-top:1px solid #000;margin-top:30px;padding-top:4px">المحاسب</div></div><div style="text-align:center;min-width:100px">توقيع المسلّم<div style="border-top:1px solid #000;margin-top:30px;padding-top:4px">${d.desc||""}</div></div></div><div class="footer">${new Date().toLocaleString("ar-SA")} — مؤسسة قمة الفرصة التجارية</div></div></body></html>`);
     w.document.close();
     attachPrintReturn(w);
   };
@@ -8807,11 +8811,7 @@ function InvestorsPage({investors,contracts,settings,payments,txList={},doneIds=
             <div id="stmt-print-area" style={{padding:"16px 20px"}}>
               {/* رأس الطباعة (يظهر فقط عند الطباعة) */}
               <div className="print-only-header" style={{display:"none"}}>
-                <div style={{textAlign:"center",borderBottom:"2px solid #000",paddingBottom:10,marginBottom:14}}>
-                  <div style={{fontSize:18,fontWeight:900}}>مؤسسة قمة الفرصة التجارية</div>
-                  <div style={{fontSize:13}}>كشف حساب — {stmtInv.name}</div>
-                  <div style={{fontSize:12,color:"#1f2937"}}>التاريخ: {fmtDate(new Date())}</div>
-                </div>
+                <style>{QLH_CSS}</style><QLetterhead title="كشف حساب" lines={[stmtInv.name,"التاريخ: "+fmtDate(new Date())]}/>
               </div>
               {/* Type switcher */}
               <div style={{display:"flex",gap:0,marginBottom:16,background:C.slate,borderRadius:8,overflow:"hidden",width:"fit-content"}}>
@@ -14091,16 +14091,18 @@ function QimaModuleShell({eyebrow,title,description,badge,tabs,active,onChange,c
   </div>;
 }
 
-function PaymentsReportPage({contracts,investors,payments}){
+function PaymentsReportPage({contracts,allContracts,investors,payments}){
   const [search,setSearch]=useState("");
+  const [scope,setScope]=useState("all"); // الكل / القائم / المنتهي — يشمل سدادات العقود المنتهية (16/12)
   const [invId,setInvId]=useState("all");
   const [from,setFrom]=useState("");
   const [to,setTo]=useState("");
   const activeIds=new Set(_arr(contracts).map(c=>String(c.id)));
-  const rows=_arr(payments).filter(p=>activeIds.has(String(p.contractId))).map(p=>{
-    const c=_arr(contracts).find(x=>String(x.id)===String(p.contractId));
+  const cById=new Map(_arr(allContracts||contracts).filter(c=>c&&!c.deleted).map(c=>[String(c.id),c]));
+  const base=_arr(payments).filter(p=>cById.has(String(p.contractId))).map(p=>{
+    const c=cById.get(String(p.contractId));
     const inv=_arr(investors).find(x=>String(x.id)===String(c&&c.investorId));
-    return {...p,c,inv};
+    return {...p,c,inv,act:activeIds.has(String(p.contractId))};
   }).filter(r=>{
     const q=search.trim().toLowerCase();
     const hay=[r.c&&r.c.client,reportContractNumber(r.c),r.c&&r.c.idNum,r.inv&&r.inv.name,r.note].join(" ").toLowerCase();
@@ -14110,21 +14112,28 @@ function PaymentsReportPage({contracts,investors,payments}){
     if(to&&String(r.date||"")>to) return false;
     return true;
   }).sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")));
+  const rows=scope==="act"?base.filter(r=>r.act):scope==="done"?base.filter(r=>!r.act):base;
   const total=rows.reduce((s,r)=>s+(+r.amount||0),0);
-  const clients=new Set(rows.map(r=>String(r.c&&r.c.id||r.c&&r.c.client||""))).size;
+  const actRows=base.filter(r=>r.act),doneRows=base.filter(r=>!r.act);
+  const sumOf=a=>a.reduce((s,r)=>s+(+r.amount||0),0);
+  const scopeLabel=scope==="act"?"القائم":scope==="done"?"المنتهي":"الكل";
+  const clients=new Set(rows.map(r=>String(r.c&&r.c.client||"").trim())).size;
   return <div className="q-payments-report">
     <div className="q-report-tools noprint">
       <div className="q-report-search"><span>⌕</span><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="اسم العميل، رقم العقد أو الهوية..."/></div>
       <select value={invId} onChange={e=>setInvId(e.target.value)}><option value="all">كل المستثمرين</option>{sortedInvestors(investors).map(i=><option key={i.id} value={i.id}>{invLabel(i)}</option>)}</select>
       <label><span>من</span><input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label>
       <label><span>إلى</span><input type="date" value={to} onChange={e=>setTo(e.target.value)}/></label>
+      <label><span>العقود</span><div className="q-pay-seg">{[["all","الكل"],["act","القائم"],["done","المنتهي"]].map(([k,l])=><button key={k} type="button" className={scope===k?"on":""} onClick={()=>setScope(k)}>{l}</button>)}</div></label>
       <button className="q-print-button" onClick={()=>printContent("q-payments-print")}>طباعة التقرير</button>
     </div>
+    <style>{`.q-payments-report .q-report-tools{grid-template-columns:minmax(200px,1fr) minmax(150px,200px) 140px 140px 220px auto}.q-pay-seg{display:grid;grid-template-columns:repeat(3,1fr);min-height:47px;border:1px solid #d9cebd;border-radius:11px;overflow:hidden;background:#fff}.q-pay-seg button{border:0;background:#fff;color:#17364e;font-family:inherit;font-size:12.5px;font-weight:900;cursor:pointer}.q-pay-seg button.on{background:#0b2138;color:#fff}.q-pay-k4{grid-template-columns:repeat(4,1fr)!important}.q-pay-k4 em{display:block;font-style:normal;font-size:10px;color:#687788;font-weight:800;margin-top:2px}.q-pay-st{display:inline-block;padding:2px 10px;border-radius:20px;font-size:11px;font-weight:900}.q-pay-st.q{background:#e7f4ee;color:#11815b}.q-pay-st.m{background:#efeae0;color:#6b5a35}.q-pay-tot td{background:#fff9e9!important;font-weight:950!important;border-top:2px solid #0b2138}@media(max-width:620px){.q-payments-report .q-report-tools{grid-template-columns:1fr}.q-pay-k4{grid-template-columns:1fr 1fr!important}}`}</style>
     <div id="q-payments-print" className="q-report-print-surface">
-      <style>{QLH_CSS}</style><QLetterhead title="تقرير السدادات" lines={["التاريخ: "+fmtDate(todayLocal())]}/>
-      <div className="q-report-kpis"><div><span>إجمالي السدادات</span><strong>{NUM(total)}</strong></div><div><span>عدد الحركات</span><strong>{rows.length}</strong></div><div><span>العملاء</span><strong>{clients}</strong></div></div>
-      <div className="q-report-table-wrap"><table><thead><tr><th>م</th><th>التاريخ</th><th>العميل</th><th className="q-report-contract-no">رقم العقد</th><th>المستثمر</th><th>طريقة السداد</th><th>المبلغ</th><th>ملاحظة</th></tr></thead><tbody>
-        {rows.length?rows.map((r,i)=><tr key={r.id||i}><td>{i+1}</td><td>{r.date?fmtDate(r.date):"—"}</td><td className="strong">{r.c&&r.c.client||"—"}</td><td className="q-report-contract-no">{reportContractNumber(r.c)}</td><td>{r.inv?invLabel(r.inv):"—"}</td><td>{r.method||r.type||"سداد"}</td><td className="amount">{NUM(r.amount)}</td><td>{r.note||"—"}</td></tr>):<tr><td colSpan="8" className="q-empty-row">لا توجد سدادات مطابقة للفلاتر</td></tr>}
+      <style>{QLH_CSS}</style><QLetterhead title="تقرير السدادات" lines={["العقود: "+scopeLabel,"التاريخ: "+fmtDate(todayLocal())]}/>
+      <div className="q-report-kpis q-pay-k4"><div><span>إجمالي السدادات</span><strong>{NUM(total)}</strong></div><div><span>منها عقود قائمة</span><strong>{NUM(scope==="done"?0:sumOf(actRows))}</strong><em>{scope==="done"?0:actRows.length} سداد</em></div><div><span>منها عقود منتهية</span><strong>{NUM(scope==="act"?0:sumOf(doneRows))}</strong><em>{scope==="act"?0:doneRows.length} سداد</em></div><div><span>عدد الحركات · العملاء</span><strong>{rows.length} · {clients}</strong></div></div>
+      <div className="q-report-table-wrap"><table><thead><tr><th>م</th><th>التاريخ</th><th>العميل</th><th className="q-report-contract-no">رقم العقد</th><th>الفرصة</th><th>المبلغ</th><th>العقد</th><th>ملاحظات</th></tr></thead><tbody>
+        {rows.length?rows.map((r,i)=><tr key={r.id||i}><td>{i+1}</td><td>{r.date?fmtDate(r.date):"—"}</td><td className="strong">{r.c&&r.c.client||"—"}</td><td className="q-report-contract-no">{reportContractNumber(r.c)}</td><td>{r.inv?(opportunityNumber(r.inv)!=null?"الفرصة "+opportunityNumber(r.inv):invLabel(r.inv)):"—"}</td><td className="amount">{NUM(r.amount)}</td><td><span className={"q-pay-st "+(r.act?"q":"m")}>{r.act?"قائم":"منتهي"}</span></td><td>{r.note||"—"}</td></tr>):<tr><td colSpan="8" className="q-empty-row">لا توجد سدادات مطابقة للفلاتر</td></tr>}
+        {rows.length>0&&<tr className="q-pay-tot"><td colSpan="5">الإجمالي ({rows.length} سداد)</td><td className="amount">{NUM(total)}</td><td colSpan="2"></td></tr>}
       </tbody></table></div>
     </div>
   </div>;
@@ -14198,11 +14207,11 @@ function InvestorClientsReportPage({contracts,investors,payments,doneIds}){
   </div>;
 }
 
-function ContractReportsCenter({contracts,investors,payments,doneIds}){
+function ContractReportsCenter({contracts,allContracts,investors,payments,doneIds}){
   const [tab,setTab]=useState("contracts");
   return <div className="q-reports-center">
     <div className="q-inner-switch"><button className={tab==="contracts"?"active":""} onClick={()=>setTab("contracts")}>كشوف العقود</button><button className={tab==="investors"?"active":""} onClick={()=>setTab("investors")}><span aria-hidden="true">▧</span> طباعة الزبائن</button><button className={tab==="payments"?"active":""} onClick={()=>setTab("payments")}>تقرير السدادات</button></div>
-    {tab==="contracts"?<DeductionsSheet embedded contracts={contracts} investors={investors} payments={payments} doneIds={doneIds}/>:tab==="investors"?<InvestorClientsReportPage contracts={contracts} investors={investors} payments={payments} doneIds={doneIds}/>:<PaymentsReportPage contracts={contracts} investors={investors} payments={payments}/>} 
+    {tab==="contracts"?<DeductionsSheet embedded contracts={contracts} investors={investors} payments={payments} doneIds={doneIds}/>:tab==="investors"?<InvestorClientsReportPage contracts={contracts} investors={investors} payments={payments} doneIds={doneIds}/>:<PaymentsReportPage contracts={contracts} allContracts={allContracts} investors={investors} payments={payments}/>} 
   </div>;
 }
 
@@ -15926,7 +15935,7 @@ function App() {
     manageComp={<div className="q-embedded-contracts"><ContractsPage embedded contracts={allVisibleContracts} investors={publicInvestors} settings={settings} onDelete={deleteContract} onRestore={restoreContract} onUpdate={updateContract} payments={publicPayments} setPayments={setPublicPayments} toast={toast} completionAlert={completionAlert} setCompletionAlert={setCompletionAlert} onSaveNew={saveNewContract} setInvTxList={setPublicInvTxList} logAct={logAct} dailyOpen={dailyOpen} doneIds={doneIds} markDone={markDone} unmarkDone={unmarkDone} setPage={setPage}/></div>}
     newComp={<NewContractPage investors={publicInvestors} settings={settings} contracts={allVisibleContracts} onSave={saveNewContract} toast={toast} setInvTxList={setPublicInvTxList}/>} 
     goodsComp={<GoodsPage embedded investors={publicInvestors} contracts={publicAllContracts} toast={toast} gsWrite={gsWrite}/>} 
-    reportsComp={<ContractReportsCenter contracts={publicContracts} investors={publicInvestors} payments={publicPayments} doneIds={doneIds}/>} 
+    reportsComp={<ContractReportsCenter contracts={publicContracts} allContracts={publicAllContracts} investors={publicInvestors} payments={publicPayments} doneIds={doneIds}/>} 
     contracts={publicContracts} allContracts={publicAllContracts} investors={publicInvestors} payments={publicPayments} doneIds={doneIds} toast={toast} collectionFollowups={publicCollectionFollowups} setCollectionFollowups={setPublicCollectionFollowups} logAct={logAct}
   />;
 
