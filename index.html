@@ -3361,7 +3361,7 @@ function ContractsPage({contracts,investors,settings,onDelete,onRestore,onUpdate
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:12}}>
             {[["اسم العميل","client","text"],["رقم الهوية","idNum","text"],["جوال العميل","cPhone","tel"],["العمل","job","text"],["الجنسية","nationality","text"],["العنوان","address","text"],
               ["اسم الكفيل","gName","text"],["هوية الكفيل","gId","text"],["جوال الكفيل","gPhone","tel"],["عمل الكفيل","gJob","text"],
-              ["البضاعة","goods","text"],["العدد","qty","number"],["الفئة/المواصفة","category","text"],
+              ["العدد","qty","number"],["الفئة/المواصفة","category","text"],
               ["المبلغ النقدي","amount","number"],["الإجمالي (بالفائدة)","totalInst","number"],["القسط الشهري","instAmt","number"],
               ["تاريخ العقد","date","date"],["تاريخ أول قسط","firstInst","date"]].map(([l,k,t])=>(
               <div key={k}>
@@ -3369,6 +3369,19 @@ function ContractsPage({contracts,investors,settings,onDelete,onRestore,onUpdate
                 <input style={styles.input} type={t} value={editForm[k]||""} onChange={e=>setEditForm(f=>({...f,[k]:e.target.value}))}/>
               </div>
             ))}
+            {/* البضاعة قابلة للتعديل (16/12): نفس اختيارات العقد الجديد، وتتغير معها حركة البضاعة */}
+            <div style={{gridColumn:"1/-1",border:"1px solid #e0d8c6",borderRadius:12,padding:12,background:"#fffdf8"}}>
+              <label style={{fontSize:14,fontWeight:700,color:C.ink2,display:"block",marginBottom:6}}>البضاعة</label>
+              <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:8}}>
+                {GOODS_LIST.map(g=><button type="button" key={g} onClick={()=>setEditForm(f=>({...f,goods:g}))} style={{padding:"7px 14px",borderRadius:20,border:"1px solid "+(editForm.goods===g?"#c8922a":"#c9bca3"),background:editForm.goods===g?"#c8922a":"#fff",color:editForm.goods===g?"#fff":"#4a5568",fontWeight:700,fontSize:13,cursor:"pointer",fontFamily:"inherit"}}>{g}</button>)}
+              </div>
+              <input style={styles.input} type="text" placeholder="أو اكتب نوع البضاعة..." value={editForm.goods||""} onChange={e=>setEditForm(f=>({...f,goods:e.target.value}))}/>
+              {String(editForm.goods||"").includes("أسهم")&&<div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginTop:10}}>
+                <div><label style={{fontSize:13,fontWeight:700,color:"#a87520",display:"block",marginBottom:4}}>اسم الشركة</label><input style={styles.input} type="text" value={editForm.stockName||""} onChange={e=>setEditForm(f=>({...f,stockName:e.target.value}))}/></div>
+                <div><label style={{fontSize:13,fontWeight:700,color:"#a87520",display:"block",marginBottom:4}}>عدد الأسهم</label><input style={styles.input} type="number" value={editForm.stockQty||""} onChange={e=>setEditForm(f=>({...f,stockQty:e.target.value}))}/></div>
+              </div>}
+              {editC&&String(editForm.goods||"").trim()!==String(editC.goods||"").trim()&&<div style={{marginTop:8,fontSize:12.5,fontWeight:700,color:"#a87520"}}>تغيير البضاعة يغير حركتها في صفحة البضاعة: البطاقات تنخصم من مخزون البطاقات بعددها، والأسهم وغيرها تنحسب مبلغ نقدي.</div>}
+            </div>
             <div style={{gridColumn:"1/-1"}}>
               <label style={{fontSize:14,fontWeight:700,color:C.ink2,display:"block",marginBottom:4}}>نوع السداد</label>
               <select style={{...styles.input,fontWeight:700,fontSize:15,color:"#16a34a"}} value={editForm.payMethod||"نقدي"} onChange={e=>{
@@ -3450,6 +3463,14 @@ function ContractsPage({contracts,investors,settings,onDelete,onRestore,onUpdate
             let activeDeducts=[];
             if(ef.deductEnabled){for(const d of enteredDeducts){const contractNum=String(d.contractNum||"").trim();const prior=contractNum?findContractByNumber(contracts,contractNum):null;const investorId=String(d.investorId||(prior&&prior.investorId)||"");if(!d.amount||!investorId){toast("⚠️ أكمل المبلغ واختر المستثمر لكل سداد","warn");return;}activeDeducts.push({...d,contractNum,investorId});}}
             if(ef.deductEnabled&&activeDeducts.length>0){ef.deducts=activeDeducts;ef.deductAmount=activeDeducts[0].amount;ef.deductInvestorId=activeDeducts[0].investorId;}
+            // نقل العقد لفرصة ثانية (16/12): تأكيد بالأثر، وسدادات «سداد وإنهاء» تنتقل معه عشان ما تنحسب مرتين
+            const _invMoved=ef.investorId!==""&&ef.investorId!=null&&String(ef.investorId)!==String(editC.investorId);
+            if(_invMoved){const _lb=id=>{const i=_arr(investors).find(x=>String(x.id)===String(id));if(!i)return "بدون مستثمر";const n=opportunityNumber(i);return (n!=null?"الفرصة "+n+" ":"")+"«"+(i.name||"")+"»";};
+              const _pl=_arr(payments).filter(p=>p&&String(p.contractId)===String(editC.id));const _pd=_pl.reduce((s2,p)=>s2+(+p.amount||0),0);const _tot=+(ef.totalInst||editC.totalInst)||0;
+              const _fin=_pl.filter(p=>p.postToInvestor===true||String(p.note||"").includes("سداد وإنهاء"));
+              if(!window.confirm("نقل عقد "+(ef.client||editC.client||"")+" #"+reportContractNumber(editC)+"\n\nمن: "+_lb(editC.investorId)+"\nإلى: "+_lb(ef.investorId)+"\n\nالمبلغ النقدي "+SAR(+(ef.amount||editC.amount)||0)+" ينخصم من الفرصة الجديدة ويرجع للقديمة.\nالسدادات "+SAR(_pd)+" ("+_pl.length+" سداد) تنحسب للفرصة الجديدة."+(_fin.length?"\nومنها "+_fin.length+" سداد «سداد وإنهاء» تنتقل معه.":"")+"\nالمتبقي على العميل "+SAR(Math.max(0,_tot-_pd))+" يصير للفرصة الجديدة.\n\nإقفالات الشهور السابقة ما تتغير. تأكيد النقل؟"))return;
+              if(_fin.length&&setPayments){const _ids=new Set(_fin.map(p=>String(p.id)));setPayments(prev=>_arr(prev).map(p=>p&&_ids.has(String(p.id))?{...p,investorId:ef.investorId}:p));}
+              logAct&&logAct("نقل عقد","العقود",(ef.client||editC.client||"")+" #"+reportContractNumber(editC)+" من "+_lb(editC.investorId)+" إلى "+_lb(ef.investorId));}
             if(setInvTxList){const cNum=editC.num||ef.num;const cClient=ef.client||editC.client;setInvTxList(prev=>{const next={};Object.keys(prev).forEach(k=>{next[k]=(prev[k]||[]).filter(tx=>!(String(tx.sourceContractNum||"")===String(cNum)||(tx.note&&tx.note.includes("عقد رقم "+cNum)&&tx.note.includes("سداد من عميل"))));});
               if(ef.deductEnabled&&activeDeducts.length>0){activeDeducts.forEach((d,idx)=>{const amt=parseFloat(d.amount)||0;const invId=String(parseInt(d.investorId));const txId=Date.now()+"_deduct_edit_"+idx;next[invId]=[...(next[invId]||[]),{id:txId,date:ef.date||editC.date,type:"deposit",amount:amt,note:"سداد عقد سابق من العميل: "+cClient+(d.contractNum?" | عقد رقم "+d.contractNum:" | بدون رقم عقد سابق")+" | عبر العقد الجديد "+cNum,sourceContractNum:String(cNum),settledContractNum:String(d.contractNum||"")}];});}
               return next;});}
