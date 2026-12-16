@@ -868,6 +868,13 @@ const _latinDigits = value => String(value==null?"":value)
   .replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)));
 // رقم العقد في الكشوف: المرحّل يأخذ رقمه الأصلي من الملاحظات،
 // والعقد المنشأ في النظام يعرض حقل num كما هو. لا نستخدم id الطويل بديلاً.
+// ترتيب العقود الموحد (قرار عبدالله 16/12): العقود المرحلة أول برقم العقد، بعدها عقود البرنامج برقم العقد، فالعقد الجديد ينزل آخر شي
+const qltContractOrder=(a,b)=>{
+  const am=a&&a.contractType==="migrated"?0:1, bm=b&&b.contractType==="migrated"?0:1;
+  if(am!==bm)return am-bm;
+  const n=c=>{const m=String(reportContractNumber(c)).match(/\d+/);return m?Number(m[0]):999999;};
+  return n(a)-n(b)||String((a&&a.client)||"").localeCompare(String((b&&b.client)||""),"ar");
+};
 const reportContractNumber = contract => {
   if(!contract) return "—";
   const clean=value=>_latinDigits(value).trim();
@@ -4020,20 +4027,20 @@ function DeductionsSheet({contracts, investors, payments, doneIds=[], embedded=f
   function bankSortFn(x,y){ return uniRank(x)-uniRank(y) || String(_dispBank(x)).localeCompare(String(_dispBank(y)),"ar"); }
   function invNumFn(x){ var m=String(x.invName||"").match(/(\d+)/); return m?parseInt(m[1]):9999; }
   // بناء dRows
-  var sortedArr = _rawRows.slice();
+  var sortedArr = _rawRows.slice().sort(qltContractOrder);
   if(sortBy==="inv"){
     sortedArr.sort(function(a,b){
       var d=invNumFn(a)-invNumFn(b);
       if(d!==0) return d;
       var bk=bankSortFn(a,b);
-      return bk!==0 ? bk : String(a.client||"").localeCompare(String(b.client||""),"ar");
+      return bk!==0 ? bk : qltContractOrder(a,b);
     });
   } else if(sortBy==="bank"){
     sortedArr.sort(function(a,b){
       var bk=bankSortFn(a,b);
       if(bk!==0) return bk;
       var d=invNumFn(a)-invNumFn(b);
-      return d!==0 ? d : String(a.client||"").localeCompare(String(b.client||""),"ar");
+      return d!==0 ? d : qltContractOrder(a,b);
     });
   }
   var dRows = sortedArr;
@@ -13123,9 +13130,8 @@ function ApprovedFinancialCollection({contracts,investors,payments,setPayments,t
   const q=qltNorm(search);
   const match=r=>!search.trim()||r.key.includes(q)||String(r.num).includes(search.trim())||(search.replace(/\D/g,"")&&r.phone.includes(search.replace(/\D/g,"")));
   const lists={due:cyc.concat(ext).filter(r=>r.cLeft>0.01),paid:cyc.concat(ext).filter(r=>r.cLeft<0.01),all:scoped};
-  // نفس ترتيب «التقارير والكشوف»: الفرصة ثم رقم العقد تصاعدي ثم الاسم
-  const _cn=r=>Number(String(r.num).match(/\d+/)?.[0]||999999);
-  const list=lists[view].filter(match).sort((a,b)=>((a.opp==null?99:+a.opp)-(b.opp==null?99:+b.opp))||_cn(a)-_cn(b)||a.client.localeCompare(b.client,"ar"));
+  // نفس ترتيب «التقارير والكشوف»: الفرصة، ثم المرحلة أول، ثم عقود البرنامج برقم العقد
+  const list=lists[view].filter(match).sort((a,b)=>((a.opp==null?99:+a.opp)-(b.opp==null?99:+b.opp))||qltContractOrder(a.c,b.c));
   const amtOf=r=>amts[r.id]!=null?(+amts[r.id]||0):r.cLeft;
   const setAmt=(r,v)=>setAmts(p=>({...p,[r.id]:v}));
   const picked=rows.filter(r=>sel[r.id]&&r.cLeft>0.01);
@@ -14018,8 +14024,7 @@ function InvestorClientsReportPage({contracts,investors,payments,doneIds}){
     const ai=invOrder.has(String(a.investorId))?invOrder.get(String(a.investorId)):9999;
     const bi=invOrder.has(String(b.investorId))?invOrder.get(String(b.investorId)):9999;
     if(ai!==bi)return ai-bi;
-    const an=Number(String(cNum(a)).match(/\d+/)?.[0]||999999),bn=Number(String(cNum(b)).match(/\d+/)?.[0]||999999);
-    return an-bn||String(a.client||"").localeCompare(String(b.client||""),"ar");
+    return qltContractOrder(a,b);
   };
   const active=_arr(contracts).filter(c=>c&&!c.deleted&&!ended(c)).sort(rowSort);
   const groups=invs.map(inv=>({id:String(inv.id),name:invLabel(inv),rows:active.filter(c=>String(c.investorId)===String(inv.id))}));
@@ -14744,8 +14749,8 @@ function InvestorStatement({inv, contracts, investors, payments, txList, setting
   const data=React.useMemo(()=>{
     const mv=qisMovements(inv,contracts,payments,txList,settings);
     const rows=qltBuildRows(contracts,investors,payments,doneIds,cut).filter(r=>String(r.c.investorId)===String(inv.id))
-      // نفس ترتيب «التقارير والكشوف ← طباعة الزبائن»: رقم العقد تصاعدي ثم الاسم
-      .sort((a,b)=>{const n=x=>Number(String(reportContractNumber(x.c)).match(/\d+/)?.[0]||999999);return n(a)-n(b)||String(a.c.client||"").localeCompare(String(b.c.client||""),"ar");});
+      // نفس ترتيب «التقارير والكشوف»: المرحلة أول ثم عقود البرنامج، كل وحدة برقم العقد
+      .sort((a,b)=>qltContractOrder(a.c,b.c));
     const rem=rows.reduce((s,r)=>s+r.remaining,0), late=rows.reduce((s,r)=>s+r.late,0), lateN=rows.filter(r=>r.late>0).length;
     const seg=(from,to)=>{const L=mv.list.filter(m=>m.date>=from&&(!to||m.date<=to));const sum=k=>L.filter(m=>m.kind===k).reduce((s,m)=>s+m.amount,0);
       const open=(+inv.capital||0)+mv.list.filter(m=>m.date<from).reduce((s,m)=>s+m.amount,0);
@@ -18663,7 +18668,7 @@ body{background-image:radial-gradient(circle at 8% 5%,rgba(226,188,104,.18),tran
 .qimat-top-hero .qimat-hero-tab{color:#fff!important;font-weight:900!important;text-shadow:0 1px 10px rgba(0,0,0,.32)!important}
 .qimat-top-hero .qimat-hero-tab::after{color:#fff!important;opacity:1!important}
 .qimat-top-hero .qimat-hero-tab.active::after{color:#fff!important}
-.qimat-hero-tab.collection::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23e8c55d' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13.5 3.2 6.2 13.6h4.9l-.8 7.2 7.5-10.5h-5Z'/%3E%3Ccircle cx='12' cy='12' r='1.2' fill='%23e8c55d'/%3E%3C/svg%3E')!important}
+.qimat-hero-tab.collection::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23e8c55d' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13.5 3.2 6.2 13.6h4.9l-.8 7.2 7.5-10.5h-5Z'/%3E%3Ccircle cx='12' cy='12' r='1.2' fill='%23e8c55d'/%3E%3C/svg%3E")!important}
 .qimat-hero-tab.upgrades{display:none!important}
 
 @media(min-width:1000px){
@@ -18710,7 +18715,7 @@ body{background-image:radial-gradient(circle at 8% 5%,rgba(226,188,104,.18),tran
 .q-customer-center-head{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-bottom:13px;padding:20px 24px;border:1px solid rgba(231,192,87,.62);border-radius:20px;background:linear-gradient(112deg,#061827,#0a3150);box-shadow:0 15px 35px rgba(6,27,46,.16);color:#fff}.q-customer-center-copy span{color:#efc969;font-size:11px;font-weight:900}.q-customer-center-copy h2{margin:3px 0!important;color:#fff!important;font-size:27px!important;font-weight:950!important}.q-customer-center-copy p{margin:0;color:#cad6df;font-size:11px;font-weight:750}.q-customer-center-tabs{display:flex;gap:7px;padding:5px;border:1px solid rgba(238,199,99,.27);border-radius:13px;background:rgba(255,255,255,.06)}.q-customer-center-tabs button{min-width:130px;min-height:42px;border:1px solid transparent;border-radius:9px;background:transparent;color:#fff;font-family:inherit;font-size:13px;font-weight:900;cursor:pointer}.q-customer-center-tabs button.active{border-color:#c88f29;background:linear-gradient(135deg,#efd078,#ca922a);color:#08243d}
 
 /* المستثمرون: ثلاثة في كل صف */
-.q-investors-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important}.q-finance-center .q-contracts-module-head,.q-finance-center .q-contracts-accounts>button:first-child{display:none!important}.q-finance-center .q-contracts-module{background:transparent!important}.q-finance-center .q-contracts-investors{padding-top:2px}
+.q-finance-center .q-contracts-module-head,.q-finance-center .q-contracts-accounts>button:first-child{display:none!important}.q-finance-center .q-contracts-module{background:transparent!important}.q-finance-center .q-contracts-investors{padding-top:2px}
 
 /* عناوين قمة AI ناصعة */
 .qima-ai-os-header,.qima-ai-os-header *{text-rendering:optimizeLegibility}.qima-ai-os-header .qima-ai-nav-tab:not(.is-active),.qima-ai-os-header .qima-ai-nav-tab:not(.is-active) *,.qima-ai-os-header .qima-ai-brand-context{color:#fff!important;opacity:1!important}.qima-ai-os-header .qima-ai-nav-tab:not(.is-active) svg{stroke:#fff!important;opacity:1!important}.qima-ai-os-header .qima-ai-brand-title{color:#fff!important}.qima-ai-os-header .qima-ai-brand-ai{color:#fff!important}
@@ -18721,9 +18726,9 @@ body{background-image:radial-gradient(circle at 8% 5%,rgba(226,188,104,.18),tran
  .qimat-top-hero .qimat-hero-live-controls{top:9px!important;left:9px!important;right:auto!important;z-index:80!important;transform:scale(.78)!important;transform-origin:top left!important}
  .qimat-top-hero .qimat-hero-tab{position:absolute!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:7px!important;width:22%!important;height:65px!important;padding:5px!important;border:1px solid rgba(232,197,93,.17)!important;border-radius:12px!important;background:rgba(255,255,255,.025)!important;font-size:12px!important}.qimat-top-hero .qimat-hero-tab::before{position:static!important;display:block!important;width:25px!important;height:25px!important;transform:none!important;background-repeat:no-repeat!important;background-position:center!important;background-size:contain!important}.qimat-top-hero .qimat-hero-tab::after{position:static!important;content:attr(data-label)!important;transform:none!important;white-space:nowrap!important}
  .qimat-hero-tab.home{right:2%!important;left:auto!important;top:76px!important}.qimat-hero-tab.contracts{right:26.5%!important;left:auto!important;top:76px!important}.qimat-hero-tab.collection{right:51%!important;left:auto!important;top:76px!important}.qimat-hero-tab.portfolio{right:75.5%!important;left:auto!important;top:76px!important}.qimat-hero-tab.visits{right:14.25%!important;left:auto!important;top:153px!important}.qimat-hero-tab.ai{right:39%!important;left:auto!important;top:153px!important}.qimat-hero-tab.settings{right:63.75%!important;left:auto!important;top:153px!important}
- .q-module-hero{min-height:105px;padding:18px}.q-module-copy p{font-size:10px}.q-module-badge{min-width:72px;min-height:62px}.q-module-tabs{grid-template-columns:repeat(2,minmax(0,1fr));padding:8px}.q-module-content{padding:8px;border-radius:17px}.q-investors-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}.q-report-tools{grid-template-columns:1fr 1fr}.q-report-search{grid-column:1/-1}.q-print-button{grid-column:1/-1}.q-customer-center-head{display:block;padding:17px}.q-customer-center-tabs{margin-top:13px}.q-customer-center-tabs button{flex:1;min-width:0}.q-new-contract-settlement{grid-template-columns:1fr!important}.q-inner-switch{justify-content:flex-start}
+ .q-module-hero{min-height:105px;padding:18px}.q-module-copy p{font-size:10px}.q-module-badge{min-width:72px;min-height:62px}.q-module-tabs{grid-template-columns:repeat(2,minmax(0,1fr));padding:8px}.q-module-content{padding:8px;border-radius:17px}.q-report-tools{grid-template-columns:1fr 1fr}.q-report-search{grid-column:1/-1}.q-print-button{grid-column:1/-1}.q-customer-center-head{display:block;padding:17px}.q-customer-center-tabs{margin-top:13px}.q-customer-center-tabs button{flex:1;min-width:0}.q-new-contract-settlement{grid-template-columns:1fr!important}.q-inner-switch{justify-content:flex-start}
 }
-@media(max-width:620px){.q-module-hero{display:block;min-height:82px;padding:14px 16px}.q-module-copy h1{font-size:22px!important}.q-module-copy p{display:none}.q-module-badge{display:none}.q-module-tabs{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:7px}.q-module-tabs button{grid-template-columns:31px 1fr!important;min-height:56px!important;padding:8px 9px!important}.q-module-tabs button i{width:31px;height:31px;border-radius:9px;font-size:16px}.q-module-tabs button span{font-size:12px}.q-module-tabs button small{display:none}.q-investors-grid{grid-template-columns:1fr!important}.q-report-tools{grid-template-columns:1fr}.q-report-search,.q-print-button{grid-column:auto}.q-report-kpis{grid-template-columns:1fr}.q-customer-center-tabs{display:grid;grid-template-columns:1fr 1fr}.q-print-brand{display:block}.q-print-brand>*{display:block;margin:3px 0!important}}
+@media(max-width:620px){.q-module-hero{display:block;min-height:82px;padding:14px 16px}.q-module-copy h1{font-size:22px!important}.q-module-copy p{display:none}.q-module-badge{display:none}.q-module-tabs{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:7px}.q-module-tabs button{grid-template-columns:31px 1fr!important;min-height:56px!important;padding:8px 9px!important}.q-module-tabs button i{width:31px;height:31px;border-radius:9px;font-size:16px}.q-module-tabs button span{font-size:12px}.q-module-tabs button small{display:none}.q-report-tools{grid-template-columns:1fr}.q-report-search,.q-print-button{grid-column:auto}.q-report-kpis{grid-template-columns:1fr}.q-customer-center-tabs{display:grid;grid-template-columns:1fr 1fr}.q-print-brand{display:block}.q-print-brand>*{display:block;margin:3px 0!important}}
 @media print{.q-module-hero,.q-module-tabs,.q-inner-switch,.q-report-tools,.q-customer-center-head{display:none!important}.q-module-content,.q-report-print-surface{padding:0!important;border:0!important;box-shadow:none!important;background:#fff!important}.q-report-table-wrap{border:0!important}.q-report-table-wrap table{min-width:0!important;font-size:9px!important}.q-print-brand{background:#fff!important;color:#000!important;border-bottom:2px solid #000!important}.q-print-brand *{color:#000!important}}
 </style>
 <style id="qima-clean-interface-v24">
