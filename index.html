@@ -14460,7 +14460,13 @@ const qltLoadPdfLib=()=>{
 };
 // ننتظر الصور (الشعار) تجهز قبل تصوير الكشف، وإلا يطلع الملف بدون شعار
 const qltImgsReady=el=>el?Promise.all([...el.querySelectorAll("img")].map(i=>i.complete&&i.naturalWidth?0:(i.decode?i.decode().catch(()=>0):new Promise(r=>{i.onload=i.onerror=r;})))):Promise.resolve();
-const qltPdfOpts=fileName=>({margin:[8,8,10,8],filename:fileName,image:{type:"jpeg",quality:0.96},html2canvas:{scale:2,useCORS:true,backgroundColor:"#ffffff"},jsPDF:{unit:"mm",format:"a4",orientation:"portrait"},pagebreak:{mode:["css","legacy"],avoid:["tr",".qst-ch"]}});
+// كل عقد في الكشف يبدأ بورقة جديدة: نصور كل ورقة لحالها ونضيفها كصفحة مستقلة
+const qltSheetPdf=(lib,el,opts)=>{const pgs=el?el.querySelectorAll(".qst-pg"):[];if(pgs.length<2)return lib().set(opts).from(el).outputPdf("blob");
+  const one=k=>{const c=el.cloneNode(true);c.querySelectorAll(".qst-gap").forEach(x=>x.remove());c.querySelectorAll(".qst-break").forEach(x=>x.classList.remove("qst-break"));c.querySelectorAll(".qst-pg").forEach((x,i)=>{if(i!==k)x.remove();});return c;};
+  let w=lib().set(opts).from(one(0)).toPdf();
+  for(let k=1;k<pgs.length;k++){w=w.get("pdf").then(p=>{p.addPage();}).from(one(k)).toContainer().toCanvas().toPdf();}
+  return w.outputPdf("blob");};
+const qltPdfOpts=fileName=>({margin:[8,5,10,5],filename:fileName,image:{type:"jpeg",quality:0.96},html2canvas:{scale:2,useCORS:true,backgroundColor:"#ffffff",windowWidth:900},jsPDF:{unit:"mm",format:"a4",orientation:"portrait"},pagebreak:{mode:["css","legacy"],avoid:["tr",".qst-ch"]}});
 const QCF2_CSS=`.qcf2{font-family:"IBM Plex Sans Arabic",Tajawal,Arial,sans-serif;color:#14213a}
 .qlt.qcf2{max-width:1240px}
 .qcf2 *{letter-spacing:0}
@@ -14539,7 +14545,7 @@ function ClientStatementPage({contracts, allContracts, investors, payments, done
     let live=true;setPdfReady(null);
     const t=setTimeout(async()=>{
       try{const lib=await qltLoadPdfLib();await qltImgsReady(sheetRef.current);if(!live||!sheetRef.current)return;
-        const blob=await lib().set(qltPdfOpts(pdfName(selKey))).from(sheetRef.current).outputPdf("blob");
+        const blob=await qltSheetPdf(lib,sheetRef.current,qltPdfOpts(pdfName(selKey)));
         if(live)setPdfReady({key:selKey,blob});}catch(e){}
     },500);
     return ()=>{live=false;clearTimeout(t);};
@@ -14554,7 +14560,7 @@ function ClientStatementPage({contracts, allContracts, investors, payments, done
     const fileName="كشف_"+sel.name.replace(/[\\/:*?"<>|]/g,"").replace(/\s+/g,"_")+".pdf";
     const stOf=i=>i.un<0.01?[i.extra>0.01?"مسدد +"+NUM(i.extra)+" زيادة":"مسدد","p"]:i.date<=cut?[i.paid>0?"جزئي — لم يسدد "+NUM(i.un):"لم يسدد","l"]:i.date<=curEnd?[i.paid>0?"مسدد جزئياً":"الدورة الحالية","u"]:[i.paid>0?"مسدد جزئياً":"قادم","u"];
     const readyBlob=pdfReady&&pdfReady.key===sel.key?pdfReady.blob:null;
-    const makeBlob=async()=>{if(readyBlob)return readyBlob;const lib=await qltLoadPdfLib();await qltImgsReady(sheetRef.current);return lib().set(qltPdfOpts(fileName)).from(sheetRef.current).outputPdf("blob");};
+    const makeBlob=async()=>{if(readyBlob)return readyBlob;const lib=await qltLoadPdfLib();await qltImgsReady(sheetRef.current);return qltSheetPdf(lib,sheetRef.current,qltPdfOpts(fileName));};
     const printFallback=()=>{const w=window.open("","_blank");if(!w){say("المتصفح منع فتح النافذة","warn");return;}w.document.write("<!DOCTYPE html><html dir='rtl' lang='ar'><head><meta charset='utf-8'><title>"+fileName.replace(".pdf","")+"</title><style>"+QST_CSS+"body{margin:0;padding:10px;background:#fff}</style></head><body>"+sheetRef.current.outerHTML+"</body></html>");w.document.close();setTimeout(()=>{try{w.focus();w.print();}catch(e){}},400);};
     const download=blob=>{const u=URL.createObjectURL(blob);const a=document.createElement("a");a.href=u;a.download=fileName;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);};
     const savePdf=async()=>{if(busy)return;setBusy("pdf");try{download(await makeBlob());}catch(e){printFallback();}finally{setBusy("");}};
