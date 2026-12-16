@@ -6340,6 +6340,7 @@ function qp2Engine({contracts,investors,payments,doneIds,settings,txList,cycleDa
   // أقساط الدورة الحالية والتوقع للدورات الجاية (العقود القائمة)
   const fut={};let curRec=0;
   rows.forEach(r=>r.inst.forEach(i=>{if(i.cyc>cut){fut[i.cyc]=(fut[i.cyc]||0)+i.amt;if(i.cyc===curEnd)curRec+=i.paid;}}));
+  let credit=0,creditN=0;rows.forEach(r=>{const d=r.inst.filter(i=>i.cyc<=cut).reduce((s2,i)=>s2+i.amt,0);const x=r.paid-d;if(x>0.001){credit+=x;creditN++;}});
   const forecast=[];for(let k=0;k<6;k++){const e=qltAddMonths(curEnd,k);forecast.push({end:e,v:fut[e]||0});}
   // رصيد كل فرصة (نفس معادلة الجرد ولوحة المدير)
   const byOpp={};
@@ -6371,7 +6372,7 @@ function qp2Engine({contracts,investors,payments,doneIds,settings,txList,cycleDa
     return {ym,end,n:nc.length,mig,isMig:nc.length>0&&mig/nc.length>0.5,profit,due:a.due,col:a.col,cash:cashBy[end]||0,isCur:end===curEnd,isFuture:end>curEnd};
   });
   return {cut,curEnd,today,allC,oppById,paysBy,byCyc,byCycOpp,cashBy,rows,late,lateN:lateRows.length,aging,remaining,
-    cur:{due:fut[curEnd]||0,rec:curRec,newN:allC.filter(c=>c.date&&fiscalYM(c.date,_cd)===qp2YmOfEnd(curEnd)).length},
+    credit,creditN,cur:{due:fut[curEnd]||0,rec:curRec,newN:allC.filter(c=>c.date&&fiscalYM(c.date,_cd)===qp2YmOfEnd(curEnd)).length},
     forecast,opps,mine,inv,sumMine:sumO(mine),sumInv:sumO(inv),top10,top10p:qp2Pct(top10,remaining),topOne:cl[0]||0,trend,last,lastOpp,months};
 }
 
@@ -6552,7 +6553,8 @@ function QP2Indicators({E,onOpen,onClose,onUndo,onPrint,monthClose}){
       </div>
     </div>
     <div className="qp2-g qp2-g4">
-      <div className="qp2-card"><div className="qp2-t"><span>أقساط الدورة الحالية</span><i className="qp2-badge" style={{fontStyle:"normal"}}>تنسجل يوم 20</i></div><div className="qp2-v gd">{qp2Money(E.cur.due)}</div><div className="qp2-s">المسجل منها {qp2Money(E.cur.rec)} · ما تنحسب متأخرة قبل الإقفال</div></div>
+      <div className="qp2-card"><div className="qp2-t"><span>أقساط الدورة الحالية</span><i className="qp2-badge" style={{fontStyle:"normal"}}>تنسجل يوم 20</i></div><div className="qp2-v gd">{qp2Money(E.cur.due)}</div><div className="qp2-s">المسجل هالدورة {qp2Money(E.cur.rec)} · يتسجل يوم 20 مع الرواتب، وما يعتبر متأخر قبلها</div>
+        {E.credit>0&&<div style={{marginTop:10,padding:"8px 10px",borderRadius:10,background:"#e7f6ec",border:"1px solid #bfe5cc"}}><div style={{fontWeight:900,color:"#147a43",fontSize:18}}>{qp2Money(E.credit)}</div><div className="qp2-s" style={{margin:0}}>رصيد مقدم عند {E.creditN} عميل · سددوا زيادة، فما ينحسب عليهم متأخر</div></div>}</div>
       <div className="qp2-card"><div className="qp2-t"><span>المتأخر لين {qp2DM(E.cut)}</span></div><div className="qp2-v r">{qp2Money(E.late)}</div><div className="qp2-s">{E.lateN} عقد · التفاصيل في العقود ← المتأخرات</div></div>
       <div className="qp2-card"><div className="qp2-t"><span>سداد أقساط آخر دورة</span></div><div className={"qp2-v "+qp2Tone(lastP)}>{lastP==null?"—":lastP+"%"}</div><div className="qp2-s">{qp2Money(E.last.col)} من {qp2Money(E.last.due)} · دورة {qp2Range(E.cut)}</div></div>
       <div className="qp2-card"><div className="qp2-t"><span>المتبقي على العملاء</span></div><div className="qp2-v">{qp2Money(E.remaining)}</div><div className="qp2-s">العقود القائمة بس</div></div>
@@ -6641,7 +6643,7 @@ function QP2CloseSheet({E,plan,onCancel,onConfirm}){
   const [ck,setCk]=React.useState({});
   const items=[
     ["backup","نسخة احتياطية اليوم",""],
-    ["salary","إدخال أقساط الرواتب","أقساط الدورة "+qp2Money(E.cur.due)+" · المسجل منها "+qp2Money(E.cur.rec)],
+    ["salary","إدخال أقساط الرواتب","أقساط الدورة "+qp2Money(E.cur.due)+" · المسجل هالدورة "+qp2Money(E.cur.rec)],
     ["jard","الجرد واعتماده","من تبويب الجرد ← اعتماد الجرد"],
     ["bank","مطابقة البنك","الراجحي الرئيسي + الأوامر المستديمة + الأهلي"],
     ["late","مراجعة المتأخرين ووعود السداد","العقود ← المتأخرات"]
@@ -7063,7 +7065,7 @@ function DashboardKpiDetails({mode,onClose,targetRows,manualRows,candidates=[],o
   );
 }
 
-function Dashboard({contracts,onUpdateContract,investors,settings,setInvestors,daily,setDaily,dailyOpen,setDailyOpen,toast,setPage,payments,zakatTx,setZakatTx,loans,setLoans,setPrivateAccMode,doneIds,txList}) {
+function Dashboard({contracts,onUpdateContract,onFixFirstInst,investors,settings,setInvestors,daily,setDaily,dailyOpen,setDailyOpen,toast,setPage,payments,zakatTx,setZakatTx,loans,setLoans,setPrivateAccMode,doneIds,txList}) {
   const [detail,setDetail] = useState(null); // {title, color, rows, mode}
   // الدورة المالية: من يوم cycleDay إلى اليوم اللي قبله من الشهر التالي
   const _cd = settings.cycleDay||21;
@@ -7155,6 +7157,10 @@ function Dashboard({contracts,onUpdateContract,investors,settings,setInvestors,d
     return (diffDays>=0 && diffDays<=7) ? {c, days:diffDays, inst} : null;
   }).filter(Boolean).sort((a,b)=>a.days-b.days);
 
+  const _junFix = [["1784053264543","845"],["1784053264550","855"],["1784067523007","638"],["1784127758168","858",-2],["1784127758169","859"],["1784127758170","872"],["1784127758172","876"],["1784127758174","879"],["1784127758177","882"],["1784147773581","961"],["1784147997248","730"]]
+    .map(([id,no,sh])=>{const c=_arr(contracts).find(x=>String(x.id)===id&&!x.deleted);if(!c)return null;const from=String(c.firstInst||"");
+      if(no==="858"&&from==="2026-06-27")return {c,no,from,to:"2026-05-27"};
+      if(from!=="2026-07-27"&&from!=="2026-08-01")return null;return {c,no,from,to:qltAddMonths(from,sh||-1)};}).filter(Boolean);
   // ═══ أقساط الشهر / المنجز — دورة مالية مضبوطة من الإعدادات ═══
   const _cyDates = getCycleDates(_cd);
   const cycleFrom = _cyDates.from;
@@ -7197,16 +7203,21 @@ function Dashboard({contracts,onUpdateContract,investors,settings,setInvestors,d
     if(rem<=0) return null;
     if(c.contractType==="defer") return null; // المؤجل ما له قسط شهري
     if(c.status==="done"||c.done||(doneIds||[]).includes(c.id)) return null; // العقود المنتهية
-    const dueDate=_dueInsideCycle(c.firstInst);
-    if(c.firstInst&&!dueDate) return null; // لا يوجد موعد قسط داخل الدورة الحالية
-    const due=Math.min(inst,rem);
+    // نفس حساب المحفظة الشهرية: جدول العقد بقاعدة «كل قسط بشهره»، والقسط اللي جدوله خلص يبقى في المتأخرات مو هنا
+    if(!c.firstInst) return null;
+    const _cycEnd=qltCycEnd(cycleToStr);
+    const _sch=qltSchedule(c,_arr(payments).filter(p=>String(p.contractId)===String(c.id))).filter(i=>i.cyc===_cycEnd);
+    if(!_sch.length) return null;
+    const dueDate=_parseHomeDate(_sch[0].date);
+    const due=_sch.reduce((s2,i)=>s2+i.amt,0);
+    const _schPaid=_sch.reduce((s2,i)=>s2+i.paid,0);
     const cyclePayments=(payments||[]).filter(p=>{
       if(String(p.contractId)!==String(c.id)) return false;
       const pd=_parseHomeDate(p.date);
       return pd&&pd>=cycleFrom&&pd<=cycleTo;
     }).sort((a,b)=>String(a.date||"").localeCompare(String(b.date||"")));
     const paidInCycle=cyclePayments.reduce((s,p)=>s+(+p.amount||0),0);
-    const paidApplied=Math.min(due,paidInCycle);
+    const paidApplied=Math.min(due,_schPaid);
     const remainingDue=Math.max(0,due-paidApplied);
     const isDueNow=!!dueDate&&dueDate<=_todayHome;
     const isUpcoming=!!dueDate&&dueDate>_todayHome;
@@ -7273,6 +7284,14 @@ function Dashboard({contracts,onUpdateContract,investors,settings,setInvestors,d
 
   return (
     <div className="qimat-home-v5 qimat-home-v6" style={{position:"relative"}}>
+      {onFixFirstInst && _junFix.length>0 && <div style={{background:"#fff8e8",border:"1.5px solid #c8922a",borderRadius:14,padding:"12px 16px",margin:"0 0 14px",display:"flex",gap:12,alignItems:"center",justifyContent:"space-between",flexWrap:"wrap"}}>
+        <div style={{fontWeight:800,color:"#14213a",fontSize:14.5}}><span style={{color:"#c8922a"}}>◆</span> تصحيح أول قسط لـ {_junFix.length} عقود: فيه سداد لقسط قبل أول قسط بالجدول (قسط يونيو أو متأخر قديم)، فأول قسط ينقدم شهر. المتبقي ما يتغير.</div>
+        <button type="button" onClick={()=>{
+          const msg="تقديم أول قسط شهر لهالعقود:\n\n"+_junFix.map(x=>"#"+x.no+" "+x.c.client+": "+x.from+" ← "+x.to).join("\n")+"\n\nموافق؟";
+          if(!window.confirm(msg)) return;
+          const f={};_junFix.forEach(x=>{f[String(x.c.id)]={from:x.from,to:x.to};});onFixFirstInst(f);toast&&toast("تم تصحيح "+_junFix.length+" عقود");
+        }} style={{padding:"9px 16px",border:0,borderRadius:10,background:"linear-gradient(140deg,#e9c675,#c8922a)",color:"#0b1d2d",fontWeight:900,fontFamily:"inherit",cursor:"pointer"}}>تطبيق التصحيح</button>
+      </div>}
       {/* منطقة مخفية — نقرتين على الزاوية العلوية اليسرى */}
       <div onDoubleClick={()=>{setPrivPinShow(true);setPrivPin("");setPrivPinErr(false);}}
         style={{position:"absolute",top:0,left:0,width:40,height:40,zIndex:50}}/>
@@ -13095,10 +13114,9 @@ function QclPaySheet({r,cut,curEnd,today,onClose,onSave}){
   const [err,setErr]=React.useState("");
   const amount=+amt||0;
   const date=dk==="close"?curEnd:dk==="today"?today:od;
-  // نحاكي وين بينزل المبلغ: قسط دورة تاريخ السداد أولاً، والزيادة على أقدم شهر ما انسدد
+  // نحاكي وين بينزل المبلغ: كله على قسط دورة تاريخ السداد (كل سداد في شهره)
   let left=amount;const ce=qltCycEnd(date);const sim=r.inst.map(i=>({...i,take:0}));
-  sim.forEach(i=>{if(left<=0.001||i.cyc!==ce)return;const t=Math.min(i.un,left);i.take+=t;left-=t;});
-  sim.forEach(i=>{if(left<=0.001)return;const t=Math.max(0,Math.min(i.un-i.take,left));i.take+=t;left-=t;});
+  sim.forEach(i=>{if(left<=0.001||i.cyc!==ce)return;i.take+=left;left=0;}); // السداد كله يبقى في شهره
   const firstUn=sim.findIndex(i=>i.un>0.001);
   const shown=sim.filter((i,k)=>k>=Math.max(0,firstUn-1)&&(k<=firstUn+1||i.take>0)).slice(0,6);
   const after=Math.max(0,r.remaining-amount);
@@ -13116,7 +13134,7 @@ function QclPaySheet({r,cut,curEnd,today,onClose,onSave}){
     <div className="qcl-opts"><button type="button" className={!finish?"on":""} onClick={()=>setFinish(false)}>قسط عادي</button><button type="button" className={finish?"on red":""} onClick={()=>setFinish(true)}>سداد وإنهاء</button></div>
     {finish&&<div className="qcl-wr">بينسجل للمستثمر {NUM(amount)} فقط، وينقفل العقد{after>0?"، والمتبقي "+NUM(after)+" ينقفل بدون ما ينضاف لحساب المستثمر":""}.</div>}
     <table className="qcl-mt"><thead><tr><th>القسط</th><th>التاريخ</th><th>الحالة</th></tr></thead><tbody>
-      {shown.map(i=><tr key={i.no}><td>{NUM(i.amt)}</td><td>{sm(i.date)}</td><td className={i.un<0.01?"g":i.take>0?"gold":i.date<=cut?"r":""}>{i.un<0.01?"مسدد":i.take>0?(i.take>=i.un-0.01?"هذا السداد":"هذا السداد (جزء "+NUM(i.take)+")"):i.date<=cut?"متأخر":"قادم"}</td></tr>)}
+      {shown.map(i=><tr key={i.no}><td>{NUM(i.amt)}</td><td>{sm(i.date)}</td><td className={i.un<0.01?"g":i.take>0?"gold":i.date<=cut?"r":""}>{i.un<0.01?"مسدد":i.take>0?(i.take>=i.un-0.01?(i.take>i.un+0.01?"هذا السداد +"+NUM(i.take-i.un)+" زيادة":"هذا السداد"):"هذا السداد (جزء "+NUM(i.take)+")"):i.date<=cut?"متأخر":"قادم"}</td></tr>)}
     </tbody></table>
     {r.pays.length>0&&<div className="qcl-hist">آخر سداد: {NUM(r.pays[r.pays.length-1].amount)} بتاريخ {qltShowDate(r.pays[r.pays.length-1].date)} · المسدد {NUM(r.paid)} من {NUM(r.total)}</div>}
     {err&&<div className="qcl-wr">{err}</div>}
@@ -13984,14 +14002,13 @@ const qltSchedule=(c,pl)=>{
   if(!(total>0)||!c.firstInst)return inst;
   const n=Math.ceil(total/ia-1e-9);
   for(let k=0;k<n;k++){const amt=Math.min(ia,total-ia*k);const date=qltAddMonths(c.firstInst,k);inst.push({no:k+1,date,cyc:qltCycEnd(date),amt,paid:0,un:amt,pd:""});}
-  const rest=[];
+  // قاعدة عبدالله (15/12/2026): كل سداد يبقى في شهره بمبلغه كامل، ما تنتقل الزيادة لشهر ثاني.
+  // الشهر اللي ما دخل فيه شي يطلع «لم يسدد»، والمتأخر يُحسب على الإجمالي (المستحق − كل المسدد) في qltBuildRows.
   _arr(pl).slice().sort((a,b)=>String(a.date||"").localeCompare(String(b.date||""))).forEach(p=>{
-    let a=+p.amount||0;const d=String(p.date||"").slice(0,10), ce=qltCycEnd(d);
-    if(ce)inst.forEach(i=>{if(a<=0.001||i.cyc!==ce)return;const t=Math.min(a,i.amt-i.paid);if(t>0){i.paid+=t;a-=t;i.pd=d;}});
-    if(a>0.001)rest.push({a,d});
+    const a=+p.amount||0;const d=String(p.date||"").slice(0,10), ce=qltCycEnd(d);if(!ce||a<=0)return;
+    const i=inst.find(x=>x.cyc===ce);if(i){i.paid+=a;i.pd=d;}
   });
-  rest.forEach(x=>{let a=x.a;inst.forEach(i=>{if(a<=0.001)return;const t=Math.min(a,i.amt-i.paid);if(t>0.001){i.paid+=t;a-=t;i.pd=x.d;}});});
-  inst.forEach(i=>{i.un=Math.max(0,i.amt-i.paid);});
+  inst.forEach(i=>{i.un=Math.max(0,i.amt-i.paid);i.extra=Math.max(0,i.paid-i.amt);});
   return inst;
 };
 // يبني صف لكل عقد قائم: جدول الأقساط والمسدد والمتأخر حتى تاريخ القطع
@@ -14016,8 +14033,7 @@ const qltBuildRows=(contracts,investors,payments,doneIds,cut)=>{
     // المتأخر على الإجمالي: (الأقساط اللي حلت لين تاريخ القطع) − كل الواصل. والأشهر = الأشهر اللي مكتوب قدامها «لم يسدد»
     const dueToCut=inst.filter(i=>i.date&&i.date<=cut).reduce((s,i)=>s+i.amt,0);
     const late=Math.max(0,dueToCut-paid);
-    const lateInst=inst.filter(i=>i.date&&i.date<=cut&&i.un>0.001);
-    rows.push({c,id,opp:o,client:String(c.client||"").trim(),key:qltNorm(c.client),num:reportContractNumber(c),total,ia,paid,remaining:Math.max(0,total-paid),late:late>0.001?late:0,months:lateInst.length,inst,pays:pl,lastPay:pl.length?pl[pl.length-1]:null,phone:qltPhone(c),idNum:String(c.idNum||"")});
+    rows.push({c,id,opp:o,client:String(c.client||"").trim(),key:qltNorm(c.client),num:reportContractNumber(c),total,ia,paid,remaining:Math.max(0,total-paid),late:late>0.001?late:0,months:late>0.001?Math.ceil(late/(ia||late)-1e-9):0,inst,pays:pl,lastPay:pl.length?pl[pl.length-1]:null,phone:qltPhone(c),idNum:String(c.idNum||"")});
   });
   return rows;
 };
@@ -14227,7 +14243,7 @@ function ClientStatementPage({contracts, investors, payments, doneIds, initialKe
     const idMasked=idn.length>6?idn.slice(0,3)+"••••"+idn.slice(-3):(idn||"—");
     const allPays=rs.flatMap(r=>r.pays.map(p=>({p,r}))).sort((a,b)=>String(b.p.date||"").localeCompare(String(a.p.date||"")));
     const fileName="كشف_"+sel.name.replace(/[\\/:*?"<>|]/g,"").replace(/\s+/g,"_")+".pdf";
-    const stOf=i=>i.un<0.01?["مسدد","p"]:i.date<=cut?[i.paid>0?"جزئي — لم يسدد "+NUM(i.un):"لم يسدد","l"]:i.date<=curEnd?[i.paid>0?"مسدد جزئياً":"الدورة الحالية","u"]:[i.paid>0?"مسدد جزئياً":"قادم","u"];
+    const stOf=i=>i.un<0.01?[i.extra>0.01?"مسدد +"+NUM(i.extra)+" زيادة":"مسدد","p"]:i.date<=cut?[i.paid>0?"جزئي — لم يسدد "+NUM(i.un):"لم يسدد","l"]:i.date<=curEnd?[i.paid>0?"مسدد جزئياً":"الدورة الحالية","u"]:[i.paid>0?"مسدد جزئياً":"قادم","u"];
     const readyBlob=pdfReady&&pdfReady.key===sel.key?pdfReady.blob:null;
     const makeBlob=async()=>{if(readyBlob)return readyBlob;const lib=await qltLoadPdfLib();return lib().set(qltPdfOpts(fileName)).from(sheetRef.current).outputPdf("blob");};
     const printFallback=()=>{const w=window.open("","_blank");if(!w){say("المتصفح منع فتح النافذة","warn");return;}w.document.write("<!DOCTYPE html><html dir='rtl' lang='ar'><head><meta charset='utf-8'><title>"+fileName.replace(".pdf","")+"</title><style>"+QST_CSS+"body{margin:0;padding:10px;background:#fff}</style></head><body>"+sheetRef.current.outerHTML+"</body></html>");w.document.close();setTimeout(()=>{try{w.focus();w.print();}catch(e){}},400);};
@@ -15324,6 +15340,8 @@ function App() {
   };
 
   const saveNewContract = c=>{setContracts(p=>[...p,c]);addPastClientFromContract(c);logAct("إضافة","عقد",("#"+c.num+" — "+c.client));};
+  // تصحيح لمرة وحدة (15/12/2026 بموافقة عبدالله): سداد يوم الترحيل هو قسط يونيو، فأول قسط ينقدم شهر
+  const fixMigratedFirstInst = fixes=>{setContracts(p=>p.map(c=>{const f=fixes[String(c.id)];return f&&c.firstInst===f.from?{...c,firstInst:f.to}:c;}));logAct("تعديل","عقود","تقديم أول قسط شهر لـ "+Object.keys(fixes).length+" عقود");};
   const updateContract = updated=>{setContracts(p=>p.map(c=>c.id===updated.id?updated:c));logAct("تعديل","عقد",("#"+updated.num+" — "+updated.client));};
   const deleteContract = id=>{const c=contracts.find(x=>x.id===id);setContracts(p=>p.map(x=>x.id===id?{...x,deleted:true}:x));logAct("حذف","عقد",(c?("#"+c.num+" — "+c.client):""));};
   const restoreContract = id=>{const c=contracts.find(x=>x.id===id);const _td=todayLocal();setContracts(p=>p.map(x=>x.id===id?{...x,deleted:false,date:_td}:x));logAct("استرجاع","عقد",(c?("#"+c.num+" — "+c.client+" — بتاريخ اليوم"):""));};
@@ -15382,7 +15400,7 @@ function App() {
 
       <main className="q-main" data-fz={fontScale!==1?"1":undefined} style={fontScale!==1?{...styles.main,zoom:fontScale,"--qfz":fontScale}:styles.main}>
         {/* المتعثرون يكتفى ببطاقتهم وتفاصيلهم داخل الرئيسية */}
-        {page==="dashboard" && <Dashboard contracts={publicAllContracts} onUpdateContract={updateContract} investors={publicInvestors} settings={settings} setInvestors={setPublicInvestors} daily={daily} setDaily={setDaily} dailyOpen={dailyOpen} setDailyOpen={setDailyOpen} toast={toast} setPage={setPage} payments={publicPayments} zakatTx={publicZakatTx} setZakatTx={setPublicZakatTx} loans={loans} setLoans={setLoans} setPrivateAccMode={setPrivateAccMode} doneIds={doneIds} txList={publicInvTxList}/>} 
+        {page==="dashboard" && <Dashboard contracts={publicAllContracts} onUpdateContract={updateContract} onFixFirstInst={fixMigratedFirstInst} investors={publicInvestors} settings={settings} setInvestors={setPublicInvestors} daily={daily} setDaily={setDaily} dailyOpen={dailyOpen} setDailyOpen={setDailyOpen} toast={toast} setPage={setPage} payments={publicPayments} zakatTx={publicZakatTx} setZakatTx={setPublicZakatTx} loans={loans} setLoans={setLoans} setPrivateAccMode={setPrivateAccMode} doneIds={doneIds} txList={publicInvTxList}/>} 
         {page==="search" && <SearchPage contracts={publicContracts} investors={publicInvestors} settings={settings} payments={publicPayments} setPayments={setPublicPayments} toast={toast} setPage={setPage}/>} 
         {page==="qimaai" && <div style={{position:"fixed",top:0,left:0,right:0,bottom:0,zIndex:999,background:"#f4f4f6",overflowY:"auto"}}><QimaAI contracts={allVisibleContracts} investors={publicInvestors} payments={publicPayments} setPayments={setPublicPayments} settings={settings} doneIds={doneIds} markDone={markDone} daily={daily} setDaily={setDaily} loans={loans} zakatTx={publicZakatTx} pending={pending} bankTx={bankTx} invTxList={publicInvTxList} monthClose={monthClose} dailyOpen={dailyOpen} toast={toast} logAct={logAct} sourcePage={aiReturnPage} onOpenPage={target=>setPage(target)} goBack={()=>setPage(aiReturnPage||"dashboard")}/></div>}
         {page==="customers" && <UpgradesPage key={"customers-"+customersEntry} customerOnly initialCustomerTab={customersEntry} contracts={publicContracts} allContracts={allVisibleContracts} investors={publicInvestors} payments={publicPayments} activity={publicActivity} settings={settings} toast={toast} setPage={setPage} doneIds={doneIds} pastClients={pastClients} setPastClients={setPastClients} pastClientsReady={pastClientsReady} collectionFollowups={publicCollectionFollowups} setCollectionFollowups={setPublicCollectionFollowups} logAct={logAct} hiddenClientMatcher={isOwnerOnlyPastClient}/>} 
