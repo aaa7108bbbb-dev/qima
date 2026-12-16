@@ -6324,9 +6324,10 @@ function qp2Engine({contracts,investors,payments,doneIds,settings,txList,cycleDa
   const paysBy={};_arr(payments).forEach(p=>{if(!p)return;const k=String(p.contractId);(paysBy[k]=paysBy[k]||[]).push(p);});
   // جدول كل عقد غير محذوف: المستحق والمسدد لكل دورة
   const byCyc={}, byCycOpp={};
+  const _doneSet=new Set(_arr(doneIds).map(String));
   allC.forEach(c=>{const o=oppById[String(c.investorId)];if(o==null||o===0||!c.firstInst||!(+c.totalInst>0))return;
-    qltSchedule(c,paysBy[String(c.id)]).forEach(i=>{if(!i.cyc)return;const a=byCyc[i.cyc]=byCyc[i.cyc]||{due:0,col:0};a.due+=i.amt;a.col+=i.paid;
-      const m=byCycOpp[i.cyc]=byCycOpp[i.cyc]||{};const b=m[o]=m[o]||{due:0,col:0};b.due+=i.amt;b.col+=i.paid;});});
+    qltScheduleDue(c,paysBy[String(c.id)],_doneSet).forEach(i=>{if(!i.cyc)return;const pc=Math.min(i.paid,i.amt);const a=byCyc[i.cyc]=byCyc[i.cyc]||{due:0,col:0};a.due+=i.amt;a.col+=pc;
+      const m=byCycOpp[i.cyc]=byCycOpp[i.cyc]||{};const b=m[o]=m[o]||{due:0,col:0};b.due+=i.amt;b.col+=pc;});});
   // المبالغ اللي دخلت فعلاً في كل دورة (تشمل سداد متأخرات قديمة)
   const cashBy={};const cidOk=new Set(allC.filter(c=>{const o=oppById[String(c.investorId)];return o!=null&&o!==0;}).map(c=>String(c.id)));
   _arr(payments).forEach(p=>{if(!p||!cidOk.has(String(p.contractId)))return;const e=qltCycEnd(p.date);if(e)cashBy[e]=(cashBy[e]||0)+(+p.amount||0);});
@@ -12994,7 +12995,7 @@ function ApprovedTodayFollowup({contracts,investors,payments,doneIds,toast,logAc
 }
 
 // ═══════════ التحصيل المالي المعتمد: السداد للعقد المختار فقط ═══════════
-function ApprovedFinancialCollection({contracts,investors,payments,setPayments,toast,logAct,doneIds,markDone,onOpenLate}){
+function ApprovedFinancialCollection({contracts,investors,payments,setPayments,toast,logAct,doneIds,markDone,onOpenLate,allContracts}){
   const cut=qltCut(), curEnd=qltAddMonths(cut,1), cycFrom=cut.slice(0,8)+"21", today=todayLocal();
   const prevFrom=qltAddMonths(cut,-1).slice(0,8)+"21";
   const [opp,setOpp]=React.useState("all");
@@ -13016,11 +13017,11 @@ function ApprovedFinancialCollection({contracts,investors,payments,setPayments,t
   const prev=React.useMemo(()=>{
     const paysBy={};_arr(payments).forEach(p=>{if(!p)return;const k=String(p.contractId);(paysBy[k]=paysBy[k]||[]).push(p);});
     const oppById={};_arr(investors).forEach(i=>{oppById[String(i.id)]=opportunityNumber(i);});
-    let due=0,col=0;
-    _arr(contracts).forEach(c=>{if(!c||c.deleted||!c.firstInst)return;const co=oppById[String(c.investorId)];if(co===0)return;if(opp!=="all"&&String(co==null?"?":co)!==opp)return;const total=+c.totalInst||0,ia=(+c.instAmt||0)||total;if(!(total>0))return;
-      qltSchedule(c,paysBy[String(c.id)]).forEach(i=>{if(i.date>=prevFrom&&i.date<=cut){due+=i.amt;col+=i.paid;}});});
+    let due=0,col=0;const _dS=new Set(_arr(doneIds).map(String));
+    _arr(allContracts||contracts).forEach(c=>{if(!c||c.deleted||!c.firstInst)return;const co=oppById[String(c.investorId)];if(co===0)return;if(opp!=="all"&&String(co==null?"?":co)!==opp)return;const total=+c.totalInst||0,ia=(+c.instAmt||0)||total;if(!(total>0))return;
+      qltScheduleDue(c,paysBy[String(c.id)],_dS).forEach(i=>{if(i.date>=prevFrom&&i.date<=cut){due+=i.amt;col+=Math.min(i.paid,i.amt);}});});
     return {due,col,pct:due?Math.round(col/due*100):0};
-  },[contracts,investors,payments,cut,opp]);
+  },[contracts,allContracts,investors,payments,doneIds,cut,opp]);
   const oppKeys=[...new Set(rows.map(r=>r.opp==null?"?":String(r.opp)))].sort((a,b)=>(+a||99)-(+b||99));
   const inOpp=r=>opp==="all"||String(r.opp==null?"?":r.opp)===opp;
   const scoped=rows.filter(inOpp);
@@ -14012,6 +14013,14 @@ const qltSchedule=(c,pl)=>{
   return inst;
 };
 // يبني صف لكل عقد قائم: جدول الأقساط والمسدد والمتأخر حتى تاريخ القطع
+// جدول العقد لحساب «مستحق الدورة»: العقد المنتهي (مقفل / سداد وإنهاء / مسدد كامل) ما يُحسب عليه قسط بعد دورة آخر سداد له
+const qltScheduleDue=(c,pl,doneSet)=>{
+  const L=_arr(pl);const pd=L.reduce((s,p)=>s+(+(p&&p.amount)||0),0);
+  const fin=(doneSet&&doneSet.has(String(c.id)))||c.done||c.status==="done"||pd>=(+c.totalInst||0)-0.01||L.some(p=>p&&/سداد وإنهاء|تصفية/.test(String(p.note||"")));
+  const inst=qltSchedule(c,L);if(!fin)return inst;
+  const lastCyc=L.reduce((m,p)=>{const e=p&&qltCycEnd(p.date);return e&&e>m?e:m;},"");
+  return inst.filter(i=>i.cyc&&i.cyc<=lastCyc);
+};
 const qltBuildRows=(contracts,investors,payments,doneIds,cut)=>{
   const doneSet=new Set(_arr(doneIds).map(String));
   const oppById={};_arr(investors).forEach(i=>{oppById[String(i.id)]=opportunityNumber(i);});
@@ -14424,8 +14433,9 @@ function ManagerBoard({contracts, investors, payments, doneIds, settings, txList
     // تحصيل الدورة المقفلة: كل العقود غير المحذوفة (حتى اللي انتهت بعدها) — قسط حل داخل الدورة وكم انسدد منه
     const oppById={};_arr(investors).forEach(i=>{oppById[String(i.id)]=opportunityNumber(i);});
     const paysBy={};payList.forEach(p=>{if(!p)return;const k=String(p.contractId);(paysBy[k]=paysBy[k]||[]).push(p);});
+    const _dS=new Set(_arr(doneIds).map(String));
     allC.forEach(c=>{const o=oppById[String(c.investorId)];if(o==null||!out[o]||!c.firstInst)return;const total=+c.totalInst||0,ia=(+c.instAmt||0)||total;if(!(total>0))return;
-      qltSchedule(c,paysBy[String(c.id)]).forEach(i=>{if(i.date>=cycStart&&i.date<=cut){out[o].due+=i.amt;out[o].col+=i.paid;}});});
+      qltScheduleDue(c,paysBy[String(c.id)],_dS).forEach(i=>{if(i.date>=cycStart&&i.date<=cut){out[o].due+=i.amt;out[o].col+=Math.min(i.paid,i.amt);}});});
     return Object.values(out).filter(x=>x.n>0||Math.abs(x.bal)>=1).sort((a,b)=>a.o-b.o);
   },[contracts,investors,payments,doneIds,settings,txList,cut,cycStart]);
   const sum=L=>L.reduce((t,x)=>({bal:t.bal+x.bal,rem:t.rem+x.rem,late:t.late+x.late,n:t.n+x.n,due:t.due+x.due,col:t.col+x.col}),{bal:0,rem:0,late:0,n:0,due:0,col:0});
@@ -15357,7 +15367,7 @@ function App() {
   />;
 
   const financeFollowup=<ApprovedTodayFollowup contracts={publicContracts} investors={publicInvestors} payments={publicPayments} doneIds={doneIds} toast={toast} logAct={logAct} collectionFollowups={publicCollectionFollowups} setCollectionFollowups={setPublicCollectionFollowups}/>;
-  const financeCollection=<ApprovedFinancialCollection contracts={publicContracts} investors={publicInvestors} payments={publicPayments} setPayments={setPublicPayments} toast={toast} logAct={logAct} doneIds={doneIds} markDone={markDone} onOpenLate={()=>setPage("followup")}/>;
+  const financeCollection=<ApprovedFinancialCollection contracts={publicContracts} investors={publicInvestors} payments={publicPayments} setPayments={setPublicPayments} toast={toast} logAct={logAct} doneIds={doneIds} markDone={markDone} allContracts={publicAllContracts} onOpenLate={()=>setPage("followup")}/>;
 
   const portfolioView=<MonthlyPortfolio contracts={publicContracts} allContracts={publicAllContracts} accountPayments={publicAccountPayments} investors={publicInvestors} settings={settings} payments={publicPayments} monthClose={monthClose} setMonthClose={setMonthClose} toast={toast} daily={daily} dailyOpen={dailyOpen} setDailyOpen={setDailyOpen} JardComp={<JardPage contracts={publicContracts} goodsContracts={publicAllContracts} goodsAllContracts={contracts.filter(c=>!c.deleted)} allInvestorsForGoods={investors} investors={publicInvestors} settings={settings} txList={publicInvTxList} loans={loans} zakatTx={publicZakatTx} pending={pending} payments={publicAccountPayments} gsWrite={gsWrite} daily={daily} dailyOpen={dailyOpen} bankTx={bankTx}/>} BankComp={<BankPage bankTx={bankTx} setBankTx={setBankTx} toast={toast} contracts={publicContracts} investors={publicInvestors} payments={publicPayments} setPayments={setPublicPayments} doneIds={doneIds} daily={daily} setDaily={setDaily} logAct={logAct} loans={loans} setLoans={setLoans} setTxList={setPublicInvTxList} gsWrite={gsWrite}/>} CashComp={<CashFlowPage contracts={publicContracts} goodsContracts={publicAllContracts} investors={publicInvestors} settings={settings} payments={publicPayments} daily={daily} dailyOpen={dailyOpen} txList={publicInvTxList} loans={loans} zakatTx={publicZakatTx} pending={pending} bankTx={bankTx}/>} doneIds={doneIds} txList={publicInvTxList}/>;
   const financeHub=<FinanceCenter key={"finance-"+financeEntry} initialTab={financeEntry} onTabChange={setFinanceEntry}
