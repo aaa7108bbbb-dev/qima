@@ -6371,7 +6371,7 @@ function qp2Engine({contracts,investors,payments,doneIds,settings,txList,cycleDa
     const a=end===curEnd?{due:fut[curEnd]||0,col:curRec}:(byCyc[end]||{due:0,col:0});
     return {ym,end,n:nc.length,mig,isMig:nc.length>0&&mig/nc.length>0.5,profit,due:a.due,col:a.col,cash:cashBy[end]||0,isCur:end===curEnd,isFuture:end>curEnd};
   });
-  return {cut,curEnd,today,allC,oppById,paysBy,byCyc,byCycOpp,cashBy,rows,late,lateN:lateRows.length,aging,remaining,
+  return {doneIds,cut,curEnd,today,allC,oppById,paysBy,byCyc,byCycOpp,cashBy,rows,late,lateN:lateRows.length,aging,remaining,
     credit,creditN,cur:{due:fut[curEnd]||0,rec:curRec,newN:allC.filter(c=>c.date&&fiscalYM(c.date,_cd)===qp2YmOfEnd(curEnd)).length},
     forecast,opps,mine,inv,sumMine:sumO(mine),sumInv:sumO(inv),top10,top10p:qp2Pct(top10,remaining),topOne:cl[0]||0,trend,last,lastOpp,months};
 }
@@ -6449,6 +6449,22 @@ const QP2_CSS=`
 @media(max-width:900px){.qp2-g4{grid-template-columns:1fr 1fr}.qp2-g3,.qp2-g2{grid-template-columns:1fr}.qp2-g3>:first-child{grid-column:auto}.qp2-v{font-size:23px}.qp2-hd h2{font-size:19px}.qp2-t2 button{font-size:14px;padding:11px 4px}.qp2-gt th,.qp2-gt td{font-size:13px;padding:6px 5px!important}}
 @media(max-width:520px){.qp2-g4{grid-template-columns:1fr}.qp2-boxes{gap:5px}.qp2-box b{font-size:16px}}
 @media print{.qp2-t2,.qp2-act,.qp2-noprint{display:none!important}}
+
+.qp2-tr .qp2-box small{display:block}.qp2-tr .qp2-box b{font-size:26px;margin:3px 0}
+.qp2-trbox{border:1px solid #e6dcc6;border-radius:14px;padding:12px;min-width:0}
+.qp2-wf{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px dashed #e3d8c2;font-weight:800;font-size:14.5px}
+.qp2-wf small{display:block;font-size:12px;color:#6b7280;font-weight:600}.qp2-wf b{font-size:18px;white-space:nowrap}
+.qp2-wf.n{background:#0b2138;color:#fff;border-radius:10px;border:0;margin:4px 0}.qp2-wf.n b{color:#e9c675}
+.qp2-wf.g b{color:#147a43}.qp2-wf.r b{color:#b42318}.qp2-wf.gd b{color:#a8740f}
+.qp2-trb{display:flex;align-items:flex-end;justify-content:space-around;height:235px;gap:6px}
+.qp2-trb .st{display:flex;flex-direction:column;align-items:center}
+.qp2-trb .st i{display:block;width:42px}.qp2-trb .st i.bs{background:#0b2138;border-radius:0 0 6px 6px}.qp2-trb .st i.o{background:#d9a640;border-radius:6px 6px 0 0}
+.qp2-trb .cur .st i.bs{background:#c8922a}
+.qp2-trb b{display:block;font-size:13px;font-weight:900;margin-bottom:4px;text-align:center}.qp2-trb small{display:block;text-align:center;font-weight:800;font-size:12.5px;color:#4b5563;margin-top:3px}
+.qp2-trl{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;font-size:12.5px;font-weight:800;color:#4b5563;margin-top:8px}.qp2-trl i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-left:5px;vertical-align:-1px}
+.qp2-gt tr.cur td{background:#fbf6ea}
+.qp2-trn{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}.qp2-trn div b{display:block;margin-bottom:4px}.qp2-trn span{display:block;font-size:13px;font-weight:700;padding:2px 0;white-space:normal}
+@media(max-width:620px){.qp2-trb .st i{width:28px}.qp2-trb b{font-size:11px}}
 `;
 
 function MonthlyPortfolio({contracts, allContracts, investors, settings, payments, accountPayments, monthClose, setMonthClose, JardComp, toast, BankComp, daily, dailyOpen, setDailyOpen, doneIds, txList}) {
@@ -6534,6 +6550,74 @@ function MonthlyPortfolio({contracts, allContracts, investors, settings, payment
   );
 }
 
+// ═══ اتجاه أقساط الدورات: كل دورة مقارنة باللي قبلها (16/12/2026) ═══
+// المستحق لكل عقد في كل دورة = qltScheduleDue (العقد المنتهي ما يُحسب بعد آخر سداد). الدورة الحالية = العقود القائمة (نفس رقم «أقساط الدورة الحالية»).
+// الدفعة المؤجلة = عقد مؤجل أو قسطه = إجماليه (تنزل مرة وحدة)، وتنعرض لحالها. «الأساسي» = المجموع − الدفعات المؤجلة.
+function qp2TrendData(E,n){
+  const ds=new Set(_arr(E.doneIds).map(String));
+  const per={},meta={};
+  E.allC.forEach(c=>{const o=E.oppById[String(c.investorId)];if(o==null||o===0||!c.firstInst||!(+c.totalInst>0))return;
+    meta[c.id]={one:c.contractType==="defer"||(+c.instAmt||0)>=(+c.totalInst)-0.01,num:reportContractNumber(c),client:String(c.client||"").trim()};
+    qltScheduleDue(c,E.paysBy[String(c.id)],ds).forEach(i=>{if(!i.cyc||i.cyc>=E.curEnd)return;const m=per[i.cyc]=per[i.cyc]||{};m[c.id]=(m[c.id]||0)+i.amt;});});
+  const cur={};E.rows.forEach(r=>r.inst.forEach(i=>{if(i.cyc===E.curEnd)cur[r.c.id]=(cur[r.c.id]||0)+i.amt;}));per[E.curEnd]=cur;
+  const ends=[];for(let k=n;k>=0;k--)ends.push(qltAddMonths(E.curEnd,-k));
+  const sum=m=>Object.values(m||{}).reduce((s,v)=>s+v,0);
+  const oneOf=m=>Object.entries(m||{}).reduce((s,[id,v])=>s+(meta[id]&&meta[id].one?v:0),0);
+  const out=[];
+  ends.forEach((e,i)=>{const B=per[e]||{},tot=sum(B),one=oneOf(B);const x={end:e,tot,one,base:tot-one,isCur:e===E.curEnd};
+    if(i>0){const A=per[ends[i-1]]||{};x.diff=tot-sum(A);x.baseDiff=x.base-(sum(A)-oneOf(A));
+      const r={nw:0,nwL:[],fin:0,finL:[],oneD:0,oneL:[],chg:0,chgL:[]};
+      new Set([...Object.keys(A),...Object.keys(B)]).forEach(id=>{const a=A[id]||0,b=B[id]||0;if(Math.abs(a-b)<0.01)return;const m=meta[id]||{};const L={num:m.num,client:m.client,v:b-a};
+        if(m.one){r.oneD+=b-a;r.oneL.push(L);}else if(!a){r.nw+=b;r.nwL.push(L);}else if(!b){r.fin+=b-a;r.finL.push(L);}else{r.chg+=b-a;r.chgL.push(L);}});
+      ["nwL","finL","oneL","chgL"].forEach(k=>r[k].sort((p,q)=>Math.abs(q.v)-Math.abs(p.v)));Object.assign(x,r);}
+    out.push(x);});
+  return out.slice(1);
+}
+
+function QP2Trend({E}){
+  const D=React.useMemo(()=>qp2TrendData(E,5),[E]);
+  const [open,setOpen]=useState(null);
+  if(!D.length)return null;
+  const c=D[D.length-1],p=D.length>1?D[D.length-2]:null;
+  const sg=v=><bdi dir="ltr">{(v>0?"+":v<0?"−":"")+Math.abs(Math.round(v||0)).toLocaleString("en-US")}</bdi>;
+  const tone=v=>v>0?"g":v<0?"r":"";
+  const mx=Math.max(1,...D.map(x=>x.tot));
+  const first=(L)=>L.length?L.slice(0,2).map(x=>x.client.split(" ")[0]+(x.num?" #"+x.num:"")).join("، "):"";
+  const steps=[
+    {t:"الدورة الماضية",v:p?p.tot:0,k:"n"},
+    {t:"عقود جديدة · "+c.nwL.length+" عقد",s:"أول قسط لها هالدورة",v:c.nw,k:"g",sign:1},
+    {t:"عقود خلصت · "+c.finL.length+" عقد",s:"انتهت أو جددت بعقد أكبر",v:c.fin,k:"r",sign:1},
+    ...(c.chg?[{t:c.chg<0?"أقساط أقل (آخر قسط)":"أقساط تغيرت",s:first(c.chgL),v:c.chg,k:tone(c.chg),sign:1}]:[]),
+    ...(c.oneD?[{t:"دفعات مؤجلة ما تتكرر",s:first(c.oneL),v:c.oneD,k:"gd",sign:1}]:[]),
+    {t:"الدورة الحالية",v:c.tot,k:"n"}];
+  const Names=({x})=>{const G=[["عقود جديدة",x.nwL],["عقود خلصت",x.finL],["أقساط تغيرت",x.chgL],["دفعات مؤجلة",x.oneL]].filter(g=>g[1].length);
+    return <div className="qp2-trn">{G.map(([h,L])=><div key={h}><b>{h} ({L.length})</b>{L.map((y,i)=><span key={i}>{y.client}{y.num?" #"+y.num:""} <bdi dir="ltr" className={tone(y.v)}>{(y.v>0?"+":"−")+Math.abs(Math.round(y.v)).toLocaleString("en-US")}</bdi></span>)}</div>)}</div>;};
+  return <div className="qp2-card qp2-tr" style={{marginBottom:14,borderTop:"4px solid #c8922a"}}>
+    <div className="qp2-t"><span>اتجاه أقساط الدورات</span><b>كل دورة مقارنة بالدورة اللي قبلها</b></div>
+    <div className="qp2-g qp2-g3" style={{marginBottom:14}}>
+      <div className="qp2-box"><small>أقساط الدورة الحالية</small><b>{qp2Money(c.tot)}</b><small>الماضية {p?qp2Money(p.tot):"—"}</small></div>
+      <div className="qp2-box"><small>التغير عن الدورة الماضية</small><b className={tone(c.diff)}>{sg(c.diff)}</b><small>{c.oneD?("فيها دفعات مؤجلة "+qp2Money(Math.abs(c.oneD))+" ما تتكرر"):"بدون دفعات مؤجلة"}</small></div>
+      <div className="qp2-box"><small>الأساسي بدون الدفعات المؤجلة</small><b className={tone(c.baseDiff)}>{sg(c.baseDiff)} {c.baseDiff>0?"▲":c.baseDiff<0?"▼":""}</b><small>من {p?qp2Money(p.base):"—"} إلى {qp2Money(c.base)} · هذا اتجاهك الحقيقي</small></div>
+    </div>
+    <div className="qp2-g qp2-g2" style={{marginBottom:14}}>
+      <div className="qp2-trbox"><div className="qp2-k" style={{marginBottom:8}}>من وين جا الفرق هالدورة</div>
+        {steps.map((s,i)=><div key={i} className={"qp2-wf "+s.k}><span>{s.t}{s.s?<small>{s.s}</small>:null}</span><b>{s.sign?sg(s.v):qp2Money(s.v)}</b></div>)}</div>
+      <div className="qp2-trbox"><div className="qp2-k" style={{marginBottom:8}}>آخر {D.length} دورات</div>
+        <div className="qp2-trb">{D.map(x=><div key={x.end} className={x.isCur?"cur":""}><b>{qp2Money(x.tot)}</b><div className="st">{x.one>0&&<i className="o" style={{height:Math.max(3,Math.round(x.one/mx*170))+"px"}}/>}<i className="bs" style={{height:Math.round(x.base/mx*170)+"px"}}/></div><small>{qp2DM(x.end)}</small></div>)}</div>
+        <div className="qp2-trl"><span><i style={{background:"#0b2138"}}/>الأقساط الشهرية</span><span><i style={{background:"#d9a640"}}/>دفعات مؤجلة (مرة وحدة)</span><span><i style={{background:"#c8922a"}}/>الدورة الحالية</span></div></div>
+    </div>
+    <div className="qp2-tw"><table className="qp2-gt"><thead><tr><th>الدورة</th><th>المجموع</th><th>التغير</th><th>عقود جديدة</th><th>عقود خلصت</th><th>دفعات مؤجلة</th><th>الأساسي</th><th>تغير الأساسي</th></tr></thead><tbody>
+      {D.slice(1).map(x=><React.Fragment key={x.end}><tr className={"click"+(x.isCur?" cur":"")} onClick={()=>setOpen(open===x.end?null:x.end)}>
+        <td><b>{qp2MLabel(qp2YmOfEnd(x.end))}</b>{x.isCur?<span className="qp2-st o" style={{marginInlineStart:6}}>الحالية</span>:null}<small style={{display:"block",color:"#6b7280",fontSize:12}}>{qp2Range(x.end)}</small></td>
+        <td><b>{qp2Money(x.tot)}</b></td><td><b className={tone(x.diff)}>{sg(x.diff)}</b></td>
+        <td><span className="g">{sg(x.nw)}</span> <small>({x.nwL.length})</small></td><td><span className="r">{sg(x.fin)}</span> <small>({x.finL.length})</small></td>
+        <td><span className="gd">{x.one?qp2Money(x.one):"—"}</span></td><td><b>{qp2Money(x.base)}</b></td><td><b className={tone(x.baseDiff)}>{sg(x.baseDiff)}</b></td></tr>
+        {open===x.end&&<tr><td colSpan={8} style={{textAlign:"right"}}><Names x={x}/></td></tr>}</React.Fragment>)}
+    </tbody></table></div>
+    <div className="qp2-note">«الأساسي» = أقساط الدورة بدون الدفعات المؤجلة اللي تنزل مرة وحدة. إذا الأساسي يزيد كل دورة، يعني محفظتك تكبر. اضغط على أي دورة يفتح أسماء العقود.</div>
+  </div>;
+}
+
 function QP2Indicators({E,onOpen,onClose,onUndo,onPrint,monthClose}){
   const daysLeft=Math.max(0,Math.round((new Date(E.curEnd+"T00:00:00")-new Date(E.today+"T00:00:00"))/86400000));
   const lastP=qp2Pct(E.last.col,E.last.due);
@@ -6559,6 +6643,7 @@ function QP2Indicators({E,onOpen,onClose,onUndo,onPrint,monthClose}){
       <div className="qp2-card"><div className="qp2-t"><span>سداد أقساط آخر دورة</span></div><div className={"qp2-v "+qp2Tone(lastP)}>{lastP==null?"—":lastP+"%"}</div><div className="qp2-s">{qp2Money(E.last.col)} من {qp2Money(E.last.due)} · دورة {qp2Range(E.cut)}</div></div>
       <div className="qp2-card"><div className="qp2-t"><span>المتبقي على العملاء</span></div><div className="qp2-v">{qp2Money(E.remaining)}</div><div className="qp2-s">العقود القائمة بس</div></div>
     </div>
+    <QP2Trend E={E}/>
     <div className="qp2-g qp2-g4">
       <div className="qp2-card" style={{gridColumn:"span 2"}}><div className="qp2-t"><span>أعمار المتأخر</span></div>
         <div className="qp2-boxes"><div className="qp2-box"><b>{qp2Money(E.aging.a1.v)}</b><small>قسط واحد · {E.aging.a1.n} عقد</small></div><div className="qp2-box"><b>{qp2Money(E.aging.a2.v)}</b><small>قسطين · {E.aging.a2.n} عقد</small></div><div className="qp2-box red"><b className="r">{qp2Money(E.aging.a3.v)}</b><small>3 وأكثر · {E.aging.a3.n} عقد</small></div></div></div>
