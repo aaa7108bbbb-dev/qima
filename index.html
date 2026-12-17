@@ -9513,7 +9513,7 @@ function PrivateNotes({toast, gsWrite, saveLS, loadLS}){
 }
 
 // ═══ صفحة الزبائن ═══
-function PastClientsPage({toast, pastClients, setPastClients, contracts, dataReady=true, hiddenClientMatcher=null}){
+function PastClientsPage({toast, pastClients, setPastClients, contracts, dataReady=true, hiddenClientMatcher=null, embedded=false, statusOf=null, onOpen=null}){
   const allClients = pastClients || [];
   const clients = hiddenClientMatcher ? allClients.filter(c=>!hiddenClientMatcher(c)) : allClients;
   const [search, setSearch] = useState("");
@@ -9727,17 +9727,23 @@ function PastClientsPage({toast, pastClients, setPastClients, contracts, dataRea
     });
   },[clients]);
 
+  // داخل «ملف العميل ← جميع الزبائن» (17/12/2026): ملخص + بحث فوق، وأدوات الإضافة تنزل تحت القائمة
+  const stCount=React.useMemo(()=>{const o={a:0,d:0,z:0};if(statusOf)clients.forEach(c=>{o[statusOf(c).st]++;});return o;},[clients,statusOf]);
   return (
-    <div style={{maxWidth:1100,margin:"0 auto"}}>
+    <div style={embedded?{display:"flex",flexDirection:"column"}:{maxWidth:1100,margin:"0 auto"}}>
+      {embedded ? <div style={{order:1}}>
+        {statusOf && <div className="qpc-sum"><div><small>جميع الزبائن</small><b>{dataReady?clients.length:"…"}</b></div><div className="a"><small>عندهم عقد قائم</small><b>{stCount.a}</b></div><div className="d"><small>عقودهم منتهية</small><b>{stCount.d}</b></div><div className="z"><small>بدون عقد</small><b>{stCount.z}</b></div></div>}
+        <div className="qpc-tools"><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="⌕ ابحث بالاسم أو الجوال"/>{clients.length>0&&<button type="button" onClick={exportCSV}>تصدير القائمة</button>}</div>
+      </div> :
       <div style={{fontSize:22,fontWeight:900,color:C.gold,marginBottom:16,display:"flex",alignItems:"center",gap:10}}>
         📇 الزبائن
         <span style={{fontSize:13,fontWeight:600,color:"#64748b"}}>{dataReady?(clients.length+" زبون"):"جارٍ التحميل…"}</span>
-      </div>
+      </div>}
 
       {/* ═══ إضافة زبائن (قابل للطي) ═══ */}
-      <div style={{...styles.panel}}>
+      <div style={{...styles.panel,...(embedded?{order:5,marginTop:12}:{})}}>
         <div style={{...styles.panelHdr,cursor:"pointer"}} onClick={()=>setAddOpen(!addOpen)}>
-          <h3 style={{margin:0,fontSize:15,fontWeight:700}}>➕ إضافة زبائن وأدوات القائمة</h3>
+          <h3 style={{margin:0,fontSize:15,fontWeight:700}}>{embedded?<><span style={{color:C.gold,fontSize:11}}>◆ </span>إضافة زبائن وأدوات القائمة</>:"➕ إضافة زبائن وأدوات القائمة"}</h3>
           <span style={{fontSize:13,fontWeight:800,color:C.gold}}>{addOpen?"إخفاء ▲":"إظهار ▼"}</span>
         </div>
         <div style={{padding:"14px 18px",display:addOpen?"block":"none"}}>
@@ -9821,7 +9827,7 @@ function PastClientsPage({toast, pastClients, setPastClients, contracts, dataRea
             <div style={{marginTop:16,paddingTop:14,borderTop:"1px solid "+C.border}}>
               <div style={{fontSize:13,fontWeight:800,color:C.ink2,marginBottom:10}}>أدوات القائمة</div>
               <div style={{display:"flex",gap:10,flexWrap:"wrap",alignItems:"center"}}>
-                <input style={{...styles.input,maxWidth:280}} placeholder="🔍 بحث بالاسم أو الجوال" value={search} onChange={e=>setSearch(e.target.value)}/>
+                {!embedded&&<input style={{...styles.input,maxWidth:280}} placeholder="🔍 بحث بالاسم أو الجوال" value={search} onChange={e=>setSearch(e.target.value)}/>}
                 <button style={styles.btn("#fff",C.ink2)} onClick={()=>setShowMsg(!showMsg)}>✏️ تعديل رسالة واتساب</button>
                 <button style={styles.btn("#fff",C.ink2)} onClick={exportCSV}>📥 تصدير CSV</button>
                 <button disabled={deleteBusy} style={{...styles.btn(C.redLt,C.red),opacity:deleteBusy?0.5:1}} onClick={clearAll}>🗑 حذف الكل</button>
@@ -9839,7 +9845,7 @@ function PastClientsPage({toast, pastClients, setPastClients, contracts, dataRea
 
       {/* ═══ معاينة قبل الحفظ ═══ */}
       {previewRows.length>0 && (
-        <div style={{...styles.panel, border:"2px solid "+C.gold}}>
+        <div style={{...styles.panel, border:"2px solid "+C.gold,...(embedded?{order:6}:{})}}>
           <div style={styles.panelHdr}>
             <h3 style={{margin:0,fontSize:15,fontWeight:700}}>🔍 معاينة — {previewRows.filter(r=>r.include).length} من {previewRows.length} محدد</h3>
             <div style={{display:"flex",gap:8}}>
@@ -9865,7 +9871,7 @@ function PastClientsPage({toast, pastClients, setPastClients, contracts, dataRea
 
       {clients.length>0 && <>
         {/* ═══ القائمة ═══ */}
-        <div style={styles.panel}>
+        <div style={{...styles.panel,...(embedded?{order:2,borderTop:"4px solid "+C.gold}:{})}}>
           <div style={{...styles.panelHdr,gap:12,flexWrap:"wrap",position:"sticky",top:0,zIndex:4}}>
             <label style={{display:"flex",alignItems:"center",gap:9,cursor:filtered.length?"pointer":"default",fontWeight:850,color:C.ink}}>
               <input type="checkbox" checked={allFilteredSelected} disabled={!filtered.length} onChange={toggleFiltered} style={{width:19,height:19,accentColor:C.gold,cursor:"pointer"}}/>
@@ -9880,7 +9886,7 @@ function PastClientsPage({toast, pastClients, setPastClients, contracts, dataRea
           {filtered.length===0 ? (
             <div style={{padding:40,textAlign:"center",color:"#64748b"}}>لا توجد نتائج مطابقة</div>
           ) : filtered.map(c=>(
-            <div key={clientKey(c)} style={{padding:"12px 18px",borderBottom:"1px solid "+C.border,display:"flex",alignItems:"center",gap:12,background:selectedIds.has(clientKey(c))?"#fff8e7":"#fff"}}>
+            <div key={clientKey(c)} className={embedded?"qpc-row":undefined} style={{padding:"12px 18px",borderBottom:"1px solid "+C.border,display:"flex",alignItems:"center",gap:12,background:selectedIds.has(clientKey(c))?"#fff8e7":"#fff"}}>
               <input type="checkbox" aria-label={"تحديد "+(c.name||"الزبون")} checked={selectedIds.has(clientKey(c))} onChange={()=>toggleClient(c.id)} style={{width:19,height:19,accentColor:C.gold,cursor:"pointer",flexShrink:0}}/>
               {editId===c.id ? (
                 <>
@@ -9895,9 +9901,17 @@ function PastClientsPage({toast, pastClients, setPastClients, contracts, dataRea
                     <div style={{fontWeight:800,fontSize:16,color:C.ink}}>{c.name || "— بدون اسم —"}</div>
                     <div style={{fontFamily:"monospace",fontSize:14,color:"#64748b"}}>{c.phone || "— بدون رقم —"}</div>
                   </div>
+                  {embedded ? (()=>{const st=statusOf?statusOf(c):{st:"z"};return <div className="qpc-ac">
+                    {statusOf&&<span className={"qpc-bd "+st.st}>{st.st==="a"?"عميل قائم":st.st==="d"?"عقوده منتهية":"زبون"}</span>}
+                    {st.st!=="z"&&onOpen&&<button type="button" className="qpc-op" onClick={()=>onOpen(st)}>فتح الملف ‹</button>}
+                    {c.phone&&<button type="button" className="qpc-wa" onClick={()=>sendWA(c.phone)}>واتساب</button>}
+                    <button type="button" className="qpc-sm" onClick={()=>startEdit(c)}>تعديل</button>
+                    <button type="button" className="qpc-sm del" onClick={()=>{if(window.confirm("حذف "+(c.name||"هذا الزبون")+"؟"))del(c.id);}}>حذف</button>
+                  </div>;})() : <>
                   {c.phone && <button style={{...styles.btn("#25D366"),fontSize:13,padding:"6px 12px"}} onClick={()=>sendWA(c.phone)}>💬 واتساب</button>}
                   <button style={{...styles.btn("#e5e7eb",C.ink),fontSize:13,padding:"6px 10px"}} onClick={()=>startEdit(c)}>✏️</button>
                   <button style={{...styles.btn(C.redLt,C.red),fontSize:13,padding:"6px 10px"}} onClick={()=>{if(window.confirm("حذف "+(c.name||"هذا الزبون")+"؟"))del(c.id);}}>🗑</button>
+                  </>}
                 </>
               )}
             </div>
@@ -9906,10 +9920,10 @@ function PastClientsPage({toast, pastClients, setPastClients, contracts, dataRea
       </>}
 
       {!dataReady && clients.length===0 && previewRows.length===0 && (
-        <div style={{...styles.panel,padding:40,textAlign:"center",color:C.ink,fontWeight:850}}>جارٍ تحميل قائمة الزبائن المحفوظة…</div>
+        <div style={{...styles.panel,order:3,padding:40,textAlign:"center",color:C.ink,fontWeight:850}}>جارٍ تحميل قائمة الزبائن المحفوظة…</div>
       )}
       {dataReady && clients.length===0 && previewRows.length===0 && (
-        <div style={{...styles.panel,padding:40,textAlign:"center",color:"#64748b"}}>لا يوجد زبائن بعد — أضف يدوياً أو الصق قائمة أو ارفع ملف من الأعلى</div>
+        <div style={{...styles.panel,order:3,padding:40,textAlign:"center",color:"#64748b"}}>لا يوجد زبائن بعد — أضف يدوياً أو الصق قائمة أو ارفع ملف من الأعلى</div>
       )}
     </div>
   );
@@ -13849,10 +13863,6 @@ function UpgradesPage({contracts, allContracts, investors, payments, activity, s
         React.createElement("h2",null,"مركز العملاء"),
         React.createElement("p",null,"ملف موحد لكل عميل، مع سجل الزبائن والبيانات المرجعية في مكان واحد.")
       ),
-      React.createElement("div",{className:"q-customer-center-tabs"},
-        React.createElement("button",{className:tab==="stmt"?"active":"",onClick:()=>{setTab("stmt");setStmtContract(null);}},"ملفات العملاء"),
-        React.createElement("button",{className:tab==="customers"?"active":"",onClick:()=>setTab("customers")},"الزبائن")
-      )
     ),
     !customerOnly && tab!=="command" && React.createElement("div",{className:"q-upgrades-shell",style:{...styles.panel,paddingBottom:0}},
       React.createElement("div",{className:"q-upgrades-head",style:{...styles.panelHdr,textAlign:"center"}},
@@ -13898,12 +13908,12 @@ function UpgradesPage({contracts, allContracts, investors, payments, activity, s
     ),
 
     // ═══ TAB 2: الزبائن — نُقلت كاملة من الشريط الرئيسي ═══
-    tab==="customers" && <div className="qima-upgrades-customers">
+    tab==="customers" && !customerOnly && <div className="qima-upgrades-customers">
       <PastClientsPage toast={toast} pastClients={pastClients} setPastClients={setPastClients} contracts={allContracts||contracts} dataReady={pastClientsReady} hiddenClientMatcher={hiddenClientMatcher}/>
     </div>,
 
     // ═══ صفحة العملاء الرئيسية: ملف العميل الشامل ═══
-    tab==="stmt" && customerOnly && <div><style>{QLT_CSS}</style><style>{QLT_FOLLOW_CSS}</style><ClientStatementPage contracts={contracts} allContracts={allContracts} investors={investors} payments={payments} doneIds={doneIds} toast={toast} collectionFollowups={collectionFollowups} setCollectionFollowups={setCollectionFollowups} logAct={logAct} crumb="العملاء" onEditData={setPage?()=>setPage("contracts"):null}/></div>,
+    customerOnly && <div><style>{QLT_CSS}</style><style>{QLT_FOLLOW_CSS}</style><ClientStatementPage contracts={contracts} allContracts={allContracts} investors={investors} payments={payments} doneIds={doneIds} toast={toast} collectionFollowups={collectionFollowups} setCollectionFollowups={setCollectionFollowups} logAct={logAct} crumb="العملاء" pastClients={pastClients} setPastClients={setPastClients} pastClientsReady={pastClientsReady} hiddenClientMatcher={hiddenClientMatcher} initialMode={initialCustomerTab==="customers"?"all":"act"} onEditData={setPage?()=>setPage("contracts"):null}/></div>,
     tab==="stmt" && !customerOnly && <div className="qcf-page">
       {stmtContract ? renderCustomerProfile(stmtContract) : <div className="qcf-directory">
         {!customerOnly && <section className="qcf-directory-hero">
@@ -14563,8 +14573,10 @@ const QCF2_CSS=`.qcf2{font-family:"IBM Plex Sans Arabic",Tajawal,Arial,sans-seri
 .qcf2-strip{grid-template-columns:repeat(2,minmax(0,1fr))}.qcf2-strip div:first-child{grid-column:span 2}.qcf2-strip div+div{border-right:0}.qcf2-strip div{border-top:1px solid rgba(233,198,117,.25)}.qcf2-strip div:first-child{border-top:0}.qcf2-strip b{font-size:21px}
 .qcf2-acts{width:100%;display:grid;grid-template-columns:1fr 1fr}.qcf2-b{padding:9px 6px;font-size:13px}.qcf2-paper{padding:8px}.qcf2-seg button{padding:7px 10px;font-size:13px}}
 `;
-function ClientStatementPage({contracts, allContracts, investors, payments, doneIds, initialKey, toast, collectionFollowups, setCollectionFollowups, logAct, onEditData, crumb}){
-  const [mode,setMode]=React.useState("act"); // act = القائم (الافتراضي) · done = المنتهي
+function ClientStatementPage({contracts, allContracts, investors, payments, doneIds, initialKey, toast, collectionFollowups, setCollectionFollowups, logAct, onEditData, crumb, pastClients, setPastClients, pastClientsReady=true, hiddenClientMatcher=null, initialMode="act"}){
+  const [mode,setMode]=React.useState(initialMode); // act = القائم (الافتراضي) · done = المنتهي · all = جميع الزبائن (17/12/2026)
+  const [fromAll,setFromAll]=React.useState(false);
+  const hasAll=!!setPastClients;
   const [search,setSearch]=React.useState("");
   const [selKey,setSelKey]=React.useState(initialKey||null);
   const [busy,setBusy]=React.useState("");
@@ -14572,6 +14584,15 @@ function ClientStatementPage({contracts, allContracts, investors, payments, done
   const sheetRef=React.useRef(null);
   React.useEffect(()=>{if(initialKey)setSelKey(initialKey);},[initialKey]);
   const cut=qltCut(), curEnd=qltAddMonths(cut,1), today=todayLocal();
+  // جميع الزبائن: حالة كل زبون من عقوده (بالجوال آخر 9 أرقام، وإلا بالاسم)
+  const allStatus=React.useMemo(()=>{
+    if(mode!=="all")return null;
+    const ph=x=>{const d=String(x||"").replace(/\D/g,"");return d.length>=9?d.slice(-9):"";};
+    const mk=(rs,st)=>{const byP={},byN={};rs.forEach(r=>{const o={st,key:r.key};const p=ph(r.phone);if(p&&!byP[p])byP[p]=o;if(r.key&&!byN[r.key])byN[r.key]=o;});return {byP,byN};};
+    const A=mk(qltBuildRows(contracts,investors,payments,doneIds,cut),"a"), D=mk(qltBuildDoneRows(allContracts||contracts,investors,payments,doneIds),"d");
+    return c=>{const p=ph(c.phone),n=qltNorm(c.name||"");return (p&&(A.byP[p]||D.byP[p]))||(n&&(A.byN[n]||D.byN[n]))||{st:"z"};};
+  },[mode,contracts,allContracts,investors,payments,doneIds,cut]);
+  const openFromAll=st=>{setMode(st.st==="a"?"act":"done");setSelKey(st.key);setFromAll(true);if(window.scrollTo)window.scrollTo(0,0);};
   const rows=React.useMemo(()=>mode==="done"?qltBuildDoneRows(allContracts||contracts,investors,payments,doneIds):qltBuildRows(contracts,investors,payments,doneIds,cut),[mode,contracts,allContracts,investors,payments,doneIds,cut]);
   const clients=React.useMemo(()=>{
     const by={};rows.forEach(r=>{(by[r.key]=by[r.key]||[]).push(r);});
@@ -14641,7 +14662,7 @@ function ClientStatementPage({contracts, allContracts, investors, payments, done
     const waC=()=>{if(!ph){say("لا يوجد رقم جوال مسجل","warn");return;}window.open("https://wa.me/"+qltWa(ph),"_blank");};
     return <div className="qlt qcf2">
       <style>{QCF2_CSS}</style>
-      <div className="qcf2-bar"><button type="button" className="qcf2-back" onClick={()=>setSelKey(null)}>‹ رجوع للبحث</button><span>ملف العميل</span></div>
+      <div className="qcf2-bar"><button type="button" className="qcf2-back" onClick={()=>{setSelKey(null);if(fromAll){setMode("all");setFromAll(false);}}}>{fromAll?"‹ رجوع لجميع الزبائن":"‹ رجوع للبحث"}</button><span>ملف العميل</span></div>
       <section className="qcf2-hero"><div className="qcf2-hrow">
         <div className="qcf2-id"><div className="qcf2-mono">{initials||"ع"}</div><div><small>ملف العميل · مؤسسة قمة الفرصة التجارية</small><h2>{sel.name}</h2>
           <div className="qcf2-meta"><span>الهوية <b><bdi>{idFull||"—"}</bdi></b></span><span>الجوال <b><bdi>{ph||"—"}</bdi></b></span><span>{cntL} · {oppsL}</span>{firstD&&<span>عميل من {firstD.slice(5,7)}/{firstD.slice(0,4)}</span>}</div></div></div>
@@ -14721,7 +14742,8 @@ function ClientStatementPage({contracts, allContracts, investors, payments, done
   return <div className="qlt">
     <div className="qlt-hd"><small>{crumb||"العقود"} · ملف العميل</small><h2>ملف العميل</h2><p>ابحث بالاسم أو الجوال أو رقم العقد، واضغط على العميل يفتح ملفه وكشف حسابه.</p></div>
     <style>{QCF2_CSS}</style>
-    <div className="qcf2-mode"><button type="button" className={mode==="act"?"on":""} onClick={()=>setMode("act")}>القائم</button><button type="button" className={mode==="done"?"on":""} onClick={()=>setMode("done")}>المنتهي</button></div>
+    <div className="qcf2-mode"><button type="button" className={mode==="act"?"on":""} onClick={()=>setMode("act")}>القائم</button><button type="button" className={mode==="done"?"on":""} onClick={()=>setMode("done")}>المنتهي</button>{hasAll&&<button type="button" className={mode==="all"?"on":""} onClick={()=>setMode("all")}>جميع الزبائن{pastClientsReady&&pastClients?<i>{_arr(pastClients).filter(c=>!(hiddenClientMatcher&&hiddenClientMatcher(c))).length}</i>:null}</button>}</div>
+    {mode==="all"&&hasAll ? <div style={{marginTop:14}}><style>{QPC_CSS}</style><PastClientsPage embedded statusOf={allStatus} onOpen={openFromAll} toast={toast} pastClients={pastClients} setPastClients={setPastClients} contracts={allContracts||contracts} dataReady={pastClientsReady} hiddenClientMatcher={hiddenClientMatcher}/></div> : <>
     <div className="qlt-tools" style={{marginTop:12}}><input value={search} onChange={e=>setSearch(e.target.value)} placeholder={mode==="done"?"⌕ ابحث في العقود المنتهية: الاسم أو الجوال أو رقم العقد":"⌕ الاسم أو الجوال أو رقم العقد"} autoFocus/></div>
     <div className="qlt-mini" style={{margin:"0 4px 8px"}}>{found.length} عميل{found.length>60?" · اكتب جزء من الاسم عشان تضيق النتائج":""}</div>
     {found.slice(0,60).map(x=><button type="button" className="qlt-card" key={x.key} onClick={()=>{setSelKey(x.key);window.scrollTo&&window.scrollTo(0,0);}}>
@@ -14729,8 +14751,16 @@ function ClientStatementPage({contracts, allContracts, investors, payments, done
       <div className="qlt-row qlt-mini"><span>{x.rs.length===1?"عقد واحد":x.rs.length===2?"عقدين":x.rs.length+" عقود"}{x.phone?" · جوال "+x.phone:""} · {mode==="done"?"منتهي · المسدد "+NUM(x.rs.reduce((t,r)=>t+r.paid,0)):"المتبقي "+NUM(x.remaining)}</span>{x.late>0&&<span style={{color:"#c74848",fontWeight:800}}>متأخر {NUM(x.late)}</span>}</div>
     </button>)}
     {!found.length&&<div className="qlt-empty">ما لقيت عميل بهذا البحث</div>}
+    </>}
   </div>;
 }
+const QPC_CSS=`.qcf2-mode button i{font-style:normal;font-size:12.5px;color:#7a6a4a;margin-right:6px;font-weight:800}.qcf2-mode button.on i{color:#e9c675}
+.qpc-sum{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:#d9cdb5;border:1px solid #d9cdb5;border-radius:14px;overflow:hidden;margin-bottom:12px}.qpc-sum div{background:#fff;padding:12px 8px;text-align:center}.qpc-sum small{display:block;font-weight:800;color:#4b5563;font-size:13px}.qpc-sum b{font-size:24px;font-weight:900;color:#0b2138}.qpc-sum .a b{color:#a8740f}.qpc-sum .d b{color:#147a43}.qpc-sum .z b{color:#475569}
+.qpc-tools{display:flex;gap:10px;align-items:center;margin-bottom:10px}.qpc-tools input{flex:1;min-width:0;background:#fff;border:1.5px solid #d9cdb5;border-radius:12px;padding:11px 14px;font:inherit;font-weight:700;font-size:15px;color:#14213a}.qpc-tools button{all:unset;cursor:pointer;border:1.5px solid #0b2138;border-radius:11px;padding:10px 14px;font-weight:900;font-size:14px;background:#fff;color:#0b2138;white-space:nowrap;font-family:inherit}
+.qpc-ac{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}.qpc-ac button{all:unset;cursor:pointer;font-family:inherit}
+.qpc-bd{border-radius:99px;padding:4px 12px;font-size:12.5px;font-weight:900;white-space:nowrap}.qpc-bd.a{background:#fff4d6;color:#8a5a00}.qpc-bd.d{background:#e7f6ec;color:#147a43}.qpc-bd.z{background:#eef0f3;color:#4b5563}
+.qpc-ac .qpc-op{color:#a8740f;font-weight:900;font-size:13.5px;padding:6px 8px}.qpc-ac .qpc-wa{background:#147a43;color:#fff;border-radius:9px;padding:6px 12px;font-weight:900;font-size:13px}.qpc-ac .qpc-sm{border:1px solid #d9cdb5;border-radius:9px;padding:6px 10px;font-weight:800;font-size:12.5px;color:#374151;background:#fff}.qpc-ac .qpc-sm.del{color:#b42318;border-color:#f3c7c3}
+@media(max-width:600px){.qcf2-mode{display:flex;width:100%}.qcf2-mode button{flex:1;text-align:center;padding:9px 4px}.qcf2-mode button i{display:block;margin:0}.qpc-sum{grid-template-columns:repeat(2,1fr)}.qpc-sum b{font-size:20px}.qpc-row{flex-wrap:wrap;padding:10px 12px!important;gap:8px!important}.qpc-row>div:not(.qpc-ac){flex:1 1 55%!important}.qpc-row .qpc-ac{width:100%;justify-content:flex-start;padding-right:31px}}`;
 
 // ═══ رأس الكشوف الرسمي (16/12/2026 اعتمده عبدالله): المؤسسة ورقمها وجوالها يمين، الشعار بالوسط، اسم الكشف يسار ═══
 const Q_LOGO="data:image/png;base64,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";
@@ -15065,7 +15095,504 @@ const QIS_CSS=QLH_CSS+`
 .q-account-investor-tabs>button.qac-card.active .qac-st{background:#e0b85c;color:#0b2138;border-color:#e0b85c}
 `;
 
-function ContractsCenter({manageComp,newComp,goodsComp,reportsComp,contracts,allContracts,investors,payments,doneIds,toast,collectionFollowups,setCollectionFollowups,logAct,initialTab="manage"}){
+// ═══ التقارير الشهرية (17/12/2026): تنبني تلقائياً يوم 21 للدورة المقفلة وتنحفظ ثابتة في الأرشيف ═══
+// كل الحساب «كما في يوم 20»: السدادات والحركات والعقود اللي تاريخها بعد يوم القطع ما تدخل،
+// عشان التقرير يطلع نفس الأرقام حتى لو انبنى يوم 22 أو 25.
+// الصفحة لإيميل عبدالله بس. الكود منشور على GitHub، فنحط بصمة الإيميل (SHA-256) بدل الإيميل نفسه.
+// الحماية الحقيقية للبيانات في قواعد Firebase (مجموعة qima_owner)، وهذا بس يخفي التبويب.
+const QMR_OWNER_HASH="1ad4b5773dcdb36fa8f095ca1f6e0e20f0ebc15a6ca46adf4a3c04b2106a4e07";
+const QMR_MINE=[1,2,4,7,8,9,11];
+const QMR_VER=1;
+const qmrHash=async s=>{try{const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("");}catch(e){return "";}};
+const qmrCheckOwner=async()=>{try{const u=window._fbAuth&&window._fbAuth.currentUser;if(!u||!u.email)return false;return (await qmrHash(String(u.email).trim().toLowerCase()))===QMR_OWNER_HASH;}catch(e){return false;}};
+// يرجّع true إذا الداخل هو عبدالله، ويتابع تغيّر الدخول والخروج
+function useQmrOwner(){
+  const [own,setOwn]=React.useState(false);
+  React.useEffect(()=>{let alive=true,unsub=null,tries=0,tm=null;
+    const check=()=>qmrCheckOwner().then(v=>{if(alive)setOwn(v);});
+    const hook=()=>{if(!alive)return;if(window._fbAuth&&window._fbAuth.onAuthStateChanged){unsub=window._fbAuth.onAuthStateChanged(()=>check());check();}else if(tries++<60){tm=setTimeout(hook,500);}};
+    hook();return ()=>{alive=false;if(tm)clearTimeout(tm);if(typeof unsub==="function")unsub();};},[]);
+  return own;
+}
+// التخزين الخاص: مجموعة qima_owner في Firestore — ما تروح لـ Google Sheets ولا للنسخة الاحتياطية ولا لـ localStorage
+const qmrCol=()=>{if(!(window._fbReady&&window._fbDB))throw new Error("Firebase غير جاهز");return window._fbDB.collection("qima_owner");};
+const qmrWaitFb=async(ms=15000)=>{const t=Date.now();while(!(window._fbReady&&window._fbDB)&&Date.now()-t<ms)await new Promise(r=>setTimeout(r,200));};
+const qmrRead=async doc=>{const s=await qmrCol().doc(doc).get();if(!s.exists)return null;const d=s.data();return d&&d.payload?JSON.parse(d.payload):null;};
+const qmrWrite=async(doc,data)=>{await qmrCol().doc(doc).set({payload:JSON.stringify(data),updatedAt:new Date().toISOString()});};
+const qmrReadArchive=async()=>{const q=await qmrCol().get();const out={};q.forEach(d=>{if(d.id.indexOf("mr_")===0){try{const x=JSON.parse(d.data().payload);if(x&&x.key)out[x.key]=x;}catch(e){}}});return out;};
+// يوم القطع للدورة المقفلة الأخيرة حسب تاريخ معيّن (الدورة من 21 إلى 20)
+const qmrCutFor=ymd=>{const p=String(ymd||"").slice(0,10).split("-").map(Number);if(p.length<3||!p[0])return "";return p[2]>=21?qltYmd(p[0],p[1],20):qltAddMonths(qltYmd(p[0],p[1],20),-1);};
+const qmrKey=cut=>String(cut||"").slice(0,7); // "2026-11" = الدورة اللي تنتهي 20/11
+const qmrStart=cut=>qltAddMonths(cut,-1).slice(0,8)+"21";
+const QMR_MONTHS=["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
+const qmrCycleName=cut=>{const p=String(cut||"").split("-").map(Number);return p.length>=2&&p[1]?("دورة "+QMR_MONTHS[p[1]-1]+" "+p[0]):"—";};
+const qmrDM=s=>{const p=String(s||"").slice(0,10).split("-");return p.length===3?p[2]+"/"+p[1]:"—";};
+
+function qmrBuild({contracts,investors,payments,doneIds,settings,txList,cut}){
+  const upto=d=>{const s=String(d||"").slice(0,10);return !s||s<=cut;};
+  const C=_arr(contracts).filter(c=>c&&!c.deleted&&upto(c.date));
+  const P=_arr(payments).filter(p=>p&&upto(p.date));
+  const oppById={};_arr(investors).forEach(i=>{oppById[String(i.id)]=opportunityNumber(i);});
+  const rows=qltBuildRows(C,investors,P,doneIds,cut).filter(r=>r.opp!=null&&isFinite(r.opp)&&r.opp!==0);
+
+  // ◆ الرصيد لكل فرصة: نفس معادلة الجرد ولوحة المدير، كما في يوم القطع
+  const bal={};
+  _arr(investors).forEach(inv=>{
+    const o=opportunityNumber(inv);if(o==null||!isFinite(o)||o===0)return;
+    const id=String(inv.id);
+    const my=C.filter(c=>String(c.investorId)===id);const ids=new Set(my.map(c=>String(c.id)));
+    const ded=my.filter(c=>!c.isOldContract&&c.contractType!=="migrated"&&!c.excludeFromStatement).reduce((s,c)=>{const r=calcC(c,settings||{});return s+(+c.amount||0)+(+r.acc||0)+(+r.inst||0)+(+r.admin||0);},0);
+    const paid=P.filter(p=>ids.has(String(p.contractId))||(p.postToInvestor===true&&String(p.investorId)===id)).reduce((s,p)=>s+(+p.amount||0),0);
+    const man=_arr(txList&&txList[inv.id]).filter(t=>upto(t&&t.date)).reduce((s,t)=>s+(+t.amount||0),0);
+    bal[o]=(bal[o]||0)+(+inv.capital||0)+paid+man-ded;
+  });
+
+  // ◆ لكل فرصة: التعثر والمتبقي
+  const opps={};const O=o=>opps[o]=opps[o]||{o,n:0,nlate:0,n3:0,due:0,late:0,rem:0,bal:Math.round(bal[o]||0),flow:[0,0,0,0,0,0],pn:0,pcash:0,ptot:0,ppaid:0,preal:0,mn:0,mrem:0};
+  Object.keys(bal).forEach(o=>O(+o));
+  const cycEnds=[1,2,3,4,5,6].map(k=>qltAddMonths(cut,k));
+  rows.forEach(r=>{
+    const x=O(r.opp);
+    x.n++;x.rem+=r.remaining;x.late+=r.late;if(r.late>0)x.nlate++;if(r.months>=3)x.n3++;
+    x.due+=_arr(r.inst).filter(i=>i.date&&i.date<=cut).reduce((s,i)=>s+i.amt,0);
+    _arr(r.inst).forEach(i=>{const k=cycEnds.indexOf(i.cyc);if(k>=0)x.flow[k]+=i.un;});
+    const c=r.c,amt=+c.amount||0;
+    if(amt>0&&c.contractType!=="migrated"&&!c.isOldContract){x.pn++;x.pcash+=amt;x.ptot+=r.total;x.ppaid+=r.paid;if(r.total>0)x.preal+=r.paid*(r.total-amt)/r.total;}
+    else{x.mn++;x.mrem+=r.remaining;}
+  });
+
+  // ◆ قائمة المتأخرين: العقود القائمة بس، الأكثر أشهر ثم الأكبر مبلغ
+  const late=rows.filter(r=>r.late>0).sort((a,b)=>b.months-a.months||b.late-a.late).map(r=>({
+    client:r.client,num:String(r.num),mig:r.c.contractType==="migrated",opp:r.opp,months:r.months,late:Math.round(r.late),
+    last:r.lastPay?String(r.lastPay.date||"").slice(0,10):""}));
+
+  const list=Object.values(opps).filter(x=>x.n>0||Math.abs(x.bal)>=1||QMR_MINE.includes(x.o)).sort((a,b)=>a.o-b.o)
+    .map(x=>({...x,due:Math.round(x.due),late:Math.round(x.late),rem:Math.round(x.rem),flow:x.flow.map(Math.round),pcash:Math.round(x.pcash),ptot:Math.round(x.ptot),ppaid:Math.round(x.ppaid),preal:Math.round(x.preal),mrem:Math.round(x.mrem)}));
+  return {v:QMR_VER,key:qmrKey(cut),cut,start:qmrStart(cut),builtAt:new Date().toISOString(),cycEnds,opps:list,late,activeN:rows.length};
+}
+const qmrSum=(L,f)=>L.reduce((s,x)=>s+(+f(x)||0),0);
+const qmrGroups=snap=>{const L=_arr(snap&&snap.opps);return {mine:L.filter(x=>QMR_MINE.includes(x.o)),inv:L.filter(x=>!QMR_MINE.includes(x.o))};};
+
+// ◆ الأقساط الورقية (خارج البرنامج) — تنحسب لأي دورة من بياناتها، فتتحدث تلقائياً متى ما عبّاها
+// paper = {contracts:[{id,client,type:"monthly"|"defer",cash,total,inst,first}], pays:[{id,cid,date,amount}]}
+const qmrPaperSched=c=>{const tot=+c.total||0;if(!(tot>0)||!c.first)return [];if(c.type==="defer")return [{date:c.first,amt:tot}];
+  const ia=(+c.inst||0)||tot,n=Math.ceil(tot/ia-1e-9),out=[];for(let k=0;k<n;k++)out.push({date:qltAddMonths(c.first,k),amt:Math.min(ia,tot-ia*k)});return out;};
+const qmrPaperCalc=(paper,cut)=>{
+  const P=_arr(paper&&paper.pays).filter(p=>p&&String(p.date||"").slice(0,10)<=cut);
+  const rows=_arr(paper&&paper.contracts).filter(c=>c&&!c.deleted).map(c=>{
+    const pl=P.filter(p=>String(p.cid)===String(c.id));const paid=pl.reduce((s,p)=>s+(+p.amount||0),0);
+    const sch=qmrPaperSched(c);const due=sch.filter(i=>i.date<=cut).reduce((s,i)=>s+i.amt,0);
+    const cycPaid={};pl.forEach(p=>{const e=qltCycEnd(p.date);cycPaid[e]=(cycPaid[e]||0)+(+p.amount||0);});
+    const chips=sch.filter(i=>i.date<=cut).map(i=>({lbl:(+i.date.slice(5,7))+"/"+i.date.slice(2,4),ok:(cycPaid[qltCycEnd(i.date)]||0)>0}));
+    return {c,paid,rem:Math.max(0,(+c.total||0)-paid),late:Math.max(0,due-paid),chips,started:sch.length&&sch[0].date<=cut,
+      flow:i=>sch.filter(s=>qltCycEnd(s.date)===i).reduce((a,s)=>a+s.amt,0)};
+  });
+  return {rows,total:qmrSum(rows,r=>+r.c.total||0),cash:qmrSum(rows,r=>+r.c.cash||0),paid:qmrSum(rows,r=>r.paid),rem:qmrSum(rows,r=>r.rem),late:qmrSum(rows,r=>r.late)};
+};
+// ◆ أرصدة البنك يوم 20 مقابل الجرد. bank = {"2026-11":{main,orders,ahli,savedAt}}
+const QMR_ACCTS=[["main","الراجحي — الحساب الرئيسي"],["orders","الراجحي — حساب الأوامر المستديمة"],["ahli","الأهلي"]];
+// الجرد يحفظ رصيد البنوك باسم شهر بداية الدورة (fiscalYM): دورة 21/10 ← 20/11 = "2026-10"
+const qmrJardBank=cut=>{try{const j=JSON.parse(localStorage.getItem("qimma_jard_ov")||"{}")||{};const v=j[qmrStart(cut).slice(0,7)+"_accounts"];return v===undefined||v===null||v===""?null:+v;}catch(e){return null;}};
+// آخر رصيد في كشف مرفوع في «رصيد الحسابات» لين يوم القطع (اقتراح بس)
+const qmrStmtBal=(bankTx,acct,cut)=>{let best=null;_arr(bankTx).forEach(t=>{if((t.acct||"main")!==acct)return;const d=qp2Ymd(t.date);if(!d||d>cut)return;if(!best||d>=best.d)best={d,v:+t.balance||0};});return best;};
+
+// ═══ صفحة «التقارير» (17/12/2026): مكان «العملاء» في الشريط، لإيميل عبدالله بس ═══
+const qmrN=v=>{const n=Math.round(+v||0);return n<0?"\u2212"+Math.abs(n).toLocaleString("en-US"):n.toLocaleString("en-US");};
+const qmrD=v=>{const n=Math.round(+v||0);return n===0?"—":qmrN(n);};
+const qmrPct=(a,b)=>b>0?(100*a/b).toFixed(1)+"%":"—";
+const qmrOppName=o=>"الفرصة "+o+(QLT_OPP_NAMES[o]?" ("+QLT_OPP_NAMES[o]+")":"");
+const qmrNumTxt=r=>r.num+(r.mig?" (قديم)":"");
+const QMR_REPORTS=[
+  {id:"wealth",t:"جدول الثروة",d:"فرصك: المتبقي + الرصيد، والفرق عن الشهر اللي قبله"},
+  {id:"paper",t:"الأقساط الورقية",d:"العقود اللي برا البرنامج ووش انسدد منها"},
+  {id:"late",t:"قائمة المتأخرين",d:"العقود القائمة اللي عليها تأخير"},
+  {id:"bank",t:"البنك مع الجرد",d:"رصيد الكشف يوم 20 مقابل الجرد"},
+  {id:"default",t:"نسبة التعثر",d:"لكل فرصة: كم متأخر من المستحق"},
+  {id:"flow",t:"التدفق النقدي",d:"المتوقع يدخل في الـ 6 دورات الجاية"},
+  {id:"profit",t:"الربحية",d:"ربح العقود الجديدة لكل فرصة"}
+];
+const QMR_AR=["١","٢","٣","٤","٥","٦","٧"];
+
+// ◆ البناء التلقائي: أول ما يفتح عبدالله البرنامج يوم 21 أو بعده ينبني تقرير الدورة المقفلة.
+// وتقرير آخر دورة يتحدث لحاله لين يوم 30 (عشان لو تأخر إدخال سدادات يوم 20)، بعدها ينقفل ثابت.
+const qmrBuildAndSave=async(data,cut)=>{const snap=qmrBuild({...data,cut});await qmrWrite("mr_"+snap.key,snap);return snap;};
+function QmrAuto({data,onBuilt}){
+  React.useEffect(()=>{let alive=true;(async()=>{try{
+    const today=todayLocal(),cut=qmrCutFor(today);if(!cut)return;
+    const old=await qmrRead("mr_"+qmrKey(cut));
+    if(old&&today>cut.slice(0,8)+"30")return;
+    if(!_arr(data.contracts).length)return;
+    const snap=await qmrBuildAndSave(data,cut);if(alive&&onBuilt)onBuilt(snap);
+  }catch(e){console.warn("التقارير الشهرية:",e&&e.message);}})();return ()=>{alive=false;};},[]);
+  return null;
+}
+
+// ◆ الصفحات الرسمية (A4) — كل تقرير يرجّع صفحاته
+function QmrPage({title,lines,children,foot}){
+  return <div className="qst-pg qmr-pg"><QLetterhead title={title} lines={lines}/>{children}
+    <div className="qmr-foot"><span>مؤسسة قمة الفرصة التجارية — التقارير الشهرية</span><span>{foot}</span></div></div>;
+}
+const QmrK=({l,v,s,cls})=><div className={"qmr-k "+(cls||"")}><small>{l}</small><b>{v}</b>{s?<em>{s}</em>:null}</div>;
+const qmrCycLine=snap=>"الدورة من "+qltShowDate(snap.start)+" إلى "+qltShowDate(snap.cut);
+
+function qmrPagesWealth(snap,prev,paper){
+  const g=qmrGroups(snap),pNow=qmrPaperCalc(paper,snap.cut),pPrev=prev?qmrPaperCalc(paper,prev.cut):null;
+  const prevOf=o=>{if(!prev)return null;const x=_arr(prev.opps).find(y=>y.o===o);return x?x.rem+x.bal:0;};
+  const rows=QMR_MINE.map(o=>{const x=g.mine.find(y=>y.o===o)||{o,rem:0,bal:0};return {o,rem:x.rem,bal:x.bal,tot:x.rem+x.bal,prev:prevOf(o)};});
+  const R=qmrSum(rows,x=>x.rem),B=qmrSum(rows,x=>x.bal),T=R+B,hasPaper=_arr(paper&&paper.contracts).length>0;
+  const PT=prev?qmrSum(rows,x=>x.prev||0):null, paperPrev=pPrev?pPrev.rem:null;
+  const W=T+(hasPaper?pNow.rem:0), WP=prev?(PT+(hasPaper?paperPrev:0)):null;
+  const Df=({a,b})=>b==null?<td className="qmr-mut">—</td>:<td className={a-b>0?"qmr-pos":a-b<0?"qmr-neg":""}>{a-b>0?"+":""}{qmrD(a-b)}</td>;
+  const pl=prev?qmrCycleName(prev.cut).replace("دورة ",""):"";
+  return [<QmrPage key="w" title="١) جدول إجمالي الثروة" lines={[qmrCycLine(snap),"كما في يوم "+qltShowDate(snap.cut)]} foot="جدول الثروة">
+    <div className="qmr-ks"><QmrK cls="gold" l="إجمالي الثروة" v={qmrN(W)} s={qmrCycleName(snap.cut)}/><QmrK l="المتبقي على العملاء (فرصك)" v={qmrN(R)} s="الفرص 1، 2، 4، 7، 8، 9، 11"/><QmrK l="أرصدة الفرص" v={qmrN(B)} s="رأس المال − الصرف + السداد"/>
+      <QmrK l="الفرق عن الشهر اللي قبله" v={WP==null?"—":(W-WP>0?"+":"")+qmrN(W-WP)} s={WP==null?"أول شهر بالأرشيف":"عن "+qmrCycleName(prev.cut)} cls={WP==null?"":W-WP>=0?"pos":"neg"}/></div>
+    <h3 className="qmr-h">جدول الثروة</h3>
+    <table className="qmr-t"><thead><tr><th>البند</th><th>المتبقي على العملاء</th><th>الرصيد</th><th>المجموع</th><th>{prev?"مجموع "+pl:"الشهر اللي قبله"}</th><th>الفرق</th></tr></thead><tbody>
+      {rows.map(x=><tr key={x.o}><td className="n">{qmrOppName(x.o)}</td><td>{qmrD(x.rem)}</td><td className={x.bal<0?"qmr-neg":""}>{qmrD(x.bal)}</td><td><b className={x.tot<0?"qmr-neg":""}>{qmrD(x.tot)}</b></td><td>{x.prev==null?"—":qmrD(x.prev)}</td><Df a={x.tot} b={x.prev}/></tr>)}
+      <tr className="sub"><td className="n">مجموع البرنامج</td><td>{qmrN(R)}</td><td>{qmrN(B)}</td><td>{qmrN(T)}</td><td>{PT==null?"—":qmrN(PT)}</td><Df a={T} b={PT}/></tr>
+      <tr><td className="n">الأقساط الورقية (المتبقي)</td><td>{hasPaper?qmrN(pNow.rem):"—"}</td><td>—</td><td><b>{hasPaper?qmrN(pNow.rem):"ناقص"}</b></td><td>{paperPrev==null||!hasPaper?"—":qmrN(paperPrev)}</td>{hasPaper?<Df a={pNow.rem} b={paperPrev}/>:<td>—</td>}</tr>
+      <tr className="tot"><td className="n">إجمالي الثروة</td><td></td><td></td><td>{qmrN(W)}</td><td>{WP==null?"—":qmrN(WP)}</td><td>{WP==null?"—":(W-WP>0?"+":"")+qmrD(W-WP)}</td></tr>
+    </tbody></table>
+    <div className="qmr-note">◆ الجدول لفرصك بس (بدون فرص المستثمرين ومحفظة الأسهم). المجموع = المتبقي على العملاء + الرصيد.<br/>◆ الأرقام كما في يوم {qltShowDate(snap.cut)}: أي سداد أو حركة بعده تدخل في الشهر الجاي. <span className="qmr-pos">أخضر = زيادة</span>، <span className="qmr-neg">أحمر = نقص</span>.{hasPaper?null:<><br/>◆ الأقساط الورقية ما انعبت للحين: الإجمالي يتحدث لحاله أول ما تعبيها.</>}</div>
+  </QmrPage>];
+}
+
+function qmrPagesPaper(snap,paper){
+  const p=qmrPaperCalc(paper,snap.cut);
+  if(!p.rows.length)return [<QmrPage key="p" title="٢) الأقساط الورقية" lines={[qmrCycLine(snap)]} foot="الأقساط الورقية"><div className="qmr-empty">ما انضافت العقود الورقية للحين. تضيفها من خانة «بيانات تعبيها انت» تحت، ويطلع التقرير لحاله.</div></QmrPage>];
+  return [<QmrPage key="p" title="٢) الأقساط الورقية" lines={["خارج البرنامج — حتى "+qltShowDate(snap.cut)]} foot="الأقساط الورقية">
+    <div className="qmr-ks"><QmrK l="إجمالي العقود الورقية" v={qmrN(p.total)} s={p.rows.length+" عملاء"}/><QmrK l="المسدد" v={qmrN(p.paid)}/><QmrK cls="gold" l="المتبقي" v={qmrN(p.rem)} s="يدخل في جدول الثروة"/><QmrK cls={p.late?"neg":""} l="المتأخر" v={qmrN(p.late)} s={"حتى "+qltShowDate(snap.cut)}/></div>
+    <h3 className="qmr-h">ملخص الأقساط الورقية</h3>
+    <table className="qmr-t"><thead><tr><th>العميل</th><th>نقداً</th><th>الإجمالي</th><th>القسط</th><th>البداية</th><th>المسدد</th><th>المتبقي</th><th>المتأخر</th><th>حالة الأشهر</th></tr></thead><tbody>
+      {p.rows.map(r=><tr key={r.c.id}><td className="n">{r.c.client}</td><td>{qmrD(r.c.cash)}</td><td>{qmrN(r.c.total)}</td><td>{r.c.type==="defer"?"مؤجل":qmrN(r.c.inst)}</td><td>{qltShowDate(r.c.first)}</td><td>{qmrD(r.paid)}</td><td><b>{qmrN(r.rem)}</b></td><td className={r.late?"qmr-neg":""}>{qmrD(r.late)}</td>
+        <td className="qmr-chips">{!r.started?<span className="qmr-chip up">لم يبدأ</span>:r.chips.slice(-12).map((c,i)=><span key={i} className={"qmr-chip "+(c.ok?"ok":"no")}>{c.lbl}</span>)}</td></tr>)}
+      <tr className="tot"><td className="n">المجموع</td><td>{qmrN(p.cash)}</td><td>{qmrN(p.total)}</td><td></td><td></td><td>{qmrN(p.paid)}</td><td>{qmrN(p.rem)}</td><td>{qmrN(p.late)}</td><td></td></tr>
+    </tbody></table>
+    <div className="qmr-note">◆ <span className="qmr-chip ok">سدد</span> <span className="qmr-chip no">ما سدد</span> <span className="qmr-chip up">لم يبدأ</span> · كل قسط بشهره، والمتأخر = المستحق لين يوم {qltShowDate(snap.cut)} − كل المسدد.</div>
+  </QmrPage>];
+}
+
+function qmrPagesLate(snap){
+  const L=_arr(snap.late),tot=qmrSum(L,x=>x.late),mine=qmrSum(L.filter(x=>QMR_MINE.includes(x.opp)),x=>x.late),n3=L.filter(x=>x.months>=3).length;
+  const per=26,chunks=[];for(let i=0;i<Math.max(1,L.length);i+=per)chunks.push(L.slice(i,i+per));
+  return chunks.map((ch,k)=><QmrPage key={"l"+k} title="٣) قائمة المتأخرين" lines={["الأقساط المستحقة حتى "+qltShowDate(snap.cut),chunks.length>1?"صفحة "+(k+1)+" من "+chunks.length:""]} foot={"قائمة المتأخرين"+(chunks.length>1?" · "+(k+1)+"/"+chunks.length:"")}>
+    {k===0?<div className="qmr-ks"><QmrK l="عقود عليها تأخير" v={L.length} s={"من "+snap.activeN+" عقد قائم"}/><QmrK cls="neg" l="متأخر 3 أقساط فأكثر" v={n3}/><QmrK cls="neg" l="المبلغ المتأخر" v={qmrN(tot)} s={"حتى "+qltShowDate(snap.cut)}/><QmrK l="منه على فرصك" v={qmrN(mine)} s="والباقي على فرص المستثمرين"/></div>:null}
+    <table className="qmr-t"><thead><tr><th>م</th><th>العميل</th><th>رقم العقد</th><th>الفرصة</th><th>أشهر متأخرة</th><th>المبلغ المتأخر</th><th>آخر سداد</th></tr></thead><tbody>
+      {ch.map((r,i)=><tr key={i} className={r.months>=3?"red":""}><td>{k*per+i+1}</td><td className="n">{r.client}</td><td>{qmrNumTxt(r)}</td><td>{qmrOppName(r.opp)}</td><td><b>{r.months}</b></td><td><b>{qmrN(r.late)}</b></td><td>{r.last?qltShowDate(r.last):"—"}</td></tr>)}
+      {k===chunks.length-1?<tr className="tot"><td colSpan={5} className="n">المجموع ({L.length} عقد)</td><td>{qmrN(tot)}</td><td></td></tr>:null}
+    </tbody></table>
+    {k===chunks.length-1?<div className="qmr-note">◆ العقود القائمة بس. عدد الأشهر = المتأخر ÷ القسط. «(قديم)» = رقمه في البرنامج القديم. الصفوف الحمراء = 3 أشهر فأكثر.</div>:null}
+  </QmrPage>);
+}
+
+function qmrPagesBank(snap,bank){
+  const b=(bank&&bank[snap.key])||{},jard=qmrJardBank(snap.cut);
+  const vals=QMR_ACCTS.map(([k,n])=>({k,n,v:b[k]===undefined||b[k]===""||b[k]===null?null:+b[k]}));
+  const filled=vals.every(x=>x.v!=null),tot=qmrSum(vals,x=>x.v||0),diff=jard==null||!filled?null:tot-jard;
+  return [<QmrPage key="b" title="٤) مطابقة البنك مع الجرد" lines={["رصيد كشف البنك يوم "+qltShowDate(snap.cut),"مقابل رصيد البنوك المعتمد في الجرد"]} foot="البنك مع الجرد">
+    <div className="qmr-ks"><QmrK l="مجموع كشوف البنك" v={filled?qmrN(tot):"ناقص"} s={filled?"الحسابات الثلاثة":"تعبيها من خانة البيانات"}/><QmrK l="البنوك في الجرد" v={jard==null?"ما اعتمد":qmrN(jard)} s={"جرد "+qmrCycleName(snap.cut)}/><QmrK cls={diff==null?"":Math.abs(diff)<1?"pos":"neg"} l="الفرق" v={diff==null?"—":(diff>0?"+":"")+qmrN(diff)} s={diff==null?"يطلع بعد ما تعبي الأرصدة":Math.abs(diff)<1?"مطابق":"يحتاج تفسير"}/></div>
+    <h3 className="qmr-h">رصيد البنك مقابل الجرد</h3>
+    <table className="qmr-t"><thead><tr><th>الحساب</th><th>رصيد الكشف يوم {qltShowDate(snap.cut).slice(0,5)}</th></tr></thead><tbody>
+      {vals.map(x=><tr key={x.k}><td className="n">{x.n}</td><td>{x.v==null?<span className="qmr-mut">ناقص</span>:qmrN(x.v)}</td></tr>)}
+      <tr className="sub"><td className="n">مجموع الكشوف</td><td>{filled?qmrN(tot):"—"}</td></tr>
+      <tr><td className="n">رصيد البنوك في الجرد</td><td>{jard==null?<span className="qmr-mut">ما اعتمد</span>:qmrN(jard)}</td></tr>
+      <tr className="tot"><td className="n">الفرق</td><td>{diff==null?"—":(diff>0?"+":"")+qmrN(diff)}</td></tr>
+    </tbody></table>
+    <div className="qmr-note">◆ الجرد يحفظ رصيد البنوك كرقم واحد، فالمقارنة على المجموع. أي فرق يتفسر من حوالات الدورة.<br/>◆ مطابقة الحوالات وحدة وحدة مع البرنامج تكون من «المالية ← رصيد الحسابات» بعد رفع الكشف.</div>
+  </QmrPage>];
+}
+
+function qmrDefaultTable(list,label){
+  const s=f=>qmrSum(list,f);
+  return {rows:list.map(x=><tr key={x.o}><td className="n">{qmrOppName(x.o)}</td><td>{x.n}</td><td>{x.nlate}</td><td>{qmrPct(x.nlate,x.n)}</td><td>{x.n3}</td><td>{qmrD(x.due)}</td><td>{qmrD(x.late)}</td><td className={x.due>0&&x.late/x.due>=0.3?"qmr-neg":""}><b>{qmrPct(x.late,x.due)}</b></td><td>{qmrD(x.rem)}</td></tr>),
+    sub:<tr className="sub"><td className="n">{label}</td><td>{s(x=>x.n)}</td><td>{s(x=>x.nlate)}</td><td>{qmrPct(s(x=>x.nlate),s(x=>x.n))}</td><td>{s(x=>x.n3)}</td><td>{qmrN(s(x=>x.due))}</td><td>{qmrN(s(x=>x.late))}</td><td><b>{qmrPct(s(x=>x.late),s(x=>x.due))}</b></td><td>{qmrN(s(x=>x.rem))}</td></tr>};
+}
+function qmrPagesDefault(snap){
+  const g=qmrGroups(snap),act=L=>L.filter(x=>x.n>0),all=act(_arr(snap.opps)),s=f=>qmrSum(all,f);
+  const m=qmrDefaultTable(act(g.mine),"مجموع فرص عبدالله"),v=qmrDefaultTable(act(g.inv),"مجموع فرص المستثمرين");
+  const pm=qmrSum(act(g.mine),x=>x.late)/Math.max(1,qmrSum(act(g.mine),x=>x.due)),pv=qmrSum(act(g.inv),x=>x.late)/Math.max(1,qmrSum(act(g.inv),x=>x.due));
+  return [<QmrPage key="d" title="٥) ملخص ونسبة التعثر" lines={["السداد المسجل حتى "+qltShowDate(snap.cut)]} foot="نسبة التعثر">
+    <div className="qmr-ks"><QmrK l="العقود القائمة" v={s(x=>x.n)} s={qmrSum(act(g.mine),x=>x.n)+" لك — "+qmrSum(act(g.inv),x=>x.n)+" للمستثمرين"}/><QmrK cls="neg" l="نسبة المبلغ المتأخر" v={qmrPct(s(x=>x.late),s(x=>x.due))} s={"فرصك "+(pm*100).toFixed(1)+"% — المستثمرين "+(pv*100).toFixed(1)+"%"}/><QmrK cls="neg" l="المبلغ المتأخر" v={qmrN(s(x=>x.late))}/><QmrK cls="gold" l="المتبقي على العملاء" v={qmrN(s(x=>x.rem))} s="كل الفرص"/></div>
+    <h3 className="qmr-h">نسبة التعثر لكل فرصة</h3>
+    <table className="qmr-t sm"><thead><tr><th>الفرصة</th><th>العقود القائمة</th><th>عليها تأخير</th><th>نسبة العقود المتأخرة</th><th>متأخر 3 أقساط فأكثر</th><th>المستحق حتى {qltShowDate(snap.cut).slice(0,5)}</th><th>المبلغ المتأخر</th><th>نسبة المبلغ المتأخر</th><th>المتبقي</th></tr></thead><tbody>
+      {m.rows}{m.sub}{v.rows}{v.sub}
+      <tr className="tot"><td className="n">الإجمالي</td><td>{s(x=>x.n)}</td><td>{s(x=>x.nlate)}</td><td>{qmrPct(s(x=>x.nlate),s(x=>x.n))}</td><td>{s(x=>x.n3)}</td><td>{qmrN(s(x=>x.due))}</td><td>{qmrN(s(x=>x.late))}</td><td>{qmrPct(s(x=>x.late),s(x=>x.due))}</td><td>{qmrN(s(x=>x.rem))}</td></tr>
+    </tbody></table>
+    <div className="qmr-note">◆ الأحمر = فرصة نسبة المتأخر فيها 30% فأكثر من المستحق. المستحق = الأقساط اللي حلت لين {qltShowDate(snap.cut)} على العقود القائمة.</div>
+  </QmrPage>];
+}
+
+function qmrPagesFlow(snap,paper){
+  const g=qmrGroups(snap),act=L=>L.filter(x=>x.n>0),E=_arr(snap.cycEnds),pc=qmrPaperCalc(paper,snap.cut),hasP=pc.rows.length>0;
+  const paperFlow=E.map(e=>qmrSum(pc.rows,r=>{const paidAfter=0;return Math.max(0,r.flow(e)-paidAfter);}));
+  const col=(L,k)=>qmrSum(L,x=>x.flow[k]);
+  const mineF=E.map((e,k)=>col(act(g.mine),k)),invF=E.map((e,k)=>col(act(g.inv),k)),tot=E.map((e,k)=>mineF[k]+invF[k]+(hasP?paperFlow[k]:0));
+  const mx=Math.max(1,...tot);
+  const Row=({x})=><tr><td className="n">{qmrOppName(x.o)}</td>{x.flow.map((v,k)=><td key={k}>{qmrD(v)}</td>)}<td><b>{qmrD(qmrSum(x.flow,v=>v))}</b></td><td>{qmrD(x.late)}</td></tr>;
+  const Sub=({L,label})=><tr className="sub"><td className="n">{label}</td>{E.map((e,k)=><td key={k}>{qmrN(col(L,k))}</td>)}<td>{qmrN(E.reduce((a,e,k)=>a+col(L,k),0))}</td><td>{qmrN(qmrSum(L,x=>x.late))}</td></tr>;
+  return [<QmrPage key="f" title="٦) التدفق النقدي المتوقع" lines={["6 دورات من "+qltShowDate(qltAddMonths(snap.cut,0).slice(0,8)+"21")+" إلى "+qltShowDate(E[5])]} foot="التدفق النقدي">
+    <h3 className="qmr-h">التحصيل المتوقع لكل دورة (21 ← 20)</h3>
+    <div className="qmr-bars">{E.map((e,k)=><div key={k} className="qmr-bar"><span className="qmr-bv">{qmrN(tot[k])}</span>
+      <div className="qmr-stack" style={{height:Math.round(150*tot[k]/mx)+"px"}}>{hasP&&paperFlow[k]>0?<i className="pp" style={{flex:paperFlow[k]}}></i>:null}<i className="iv" style={{flex:invF[k]||0.0001}}></i><i className="mn" style={{flex:mineF[k]||0.0001}}></i></div>
+      <span className="qmr-bl">{qmrDM(qltAddMonths(e,-1).slice(0,8)+"21")} ← {qmrDM(e)}</span></div>)}</div>
+    <div className="qmr-leg"><i className="mn"></i>فرصك <i className="iv"></i>فرص المستثمرين {hasP?<><i className="pp"></i>الأقساط الورقية</>:null}</div>
+    <h3 className="qmr-h">التفصيل حسب الفرصة (الدورة تنتهي في)</h3>
+    <table className="qmr-t sm"><thead><tr><th>الفرصة</th>{E.map(e=><th key={e}>{qltShowDate(e)}</th>)}<th>مجموع 6 دورات</th><th>متأخرات حتى {qltShowDate(snap.cut).slice(0,5)}</th></tr></thead><tbody>
+      {act(g.mine).map(x=><Row key={x.o} x={x}/>)}<Sub L={act(g.mine)} label="مجموع فرص عبدالله"/>
+      {act(g.inv).map(x=><Row key={x.o} x={x}/>)}<Sub L={act(g.inv)} label="مجموع فرص المستثمرين"/>
+      <tr className="tot"><td className="n">إجمالي البرنامج</td>{E.map((e,k)=><td key={k}>{qmrN(mineF[k]+invF[k])}</td>)}<td>{qmrN(E.reduce((a,e,k)=>a+mineF[k]+invF[k],0))}</td><td>{qmrN(qmrSum(_arr(snap.opps),x=>x.late))}</td></tr>
+      {hasP?<tr className="gold"><td className="n">الأقساط الورقية</td>{paperFlow.map((v,k)=><td key={k}>{qmrD(v)}</td>)}<td>{qmrN(qmrSum(paperFlow,v=>v))}</td><td>{qmrD(pc.late)}</td></tr>:null}
+    </tbody></table>
+    <div className="qmr-note">◆ المبالغ = الأقساط المجدولة على العقود القائمة. التحصيل الفعلي عادة أقل بسبب التأخير.<br/>◆ كل شهر تقارن المتوقع للدورة اللي خلصت مع اللي انحصل فعلاً.</div>
+  </QmrPage>];
+}
+
+function qmrPagesProfit(snap){
+  const g=qmrGroups(snap),all=_arr(snap.opps).filter(x=>x.n>0),s=(L,f)=>qmrSum(L,f);
+  const prof=x=>x.ptot-x.pcash;
+  const Row=({x})=><tr><td className="n">{qmrOppName(x.o)}</td><td>{x.pn}</td><td>{qmrD(x.pcash)}</td><td>{qmrD(x.ptot)}</td><td><b>{qmrD(prof(x))}</b></td><td>{qmrPct(prof(x),x.pcash)}</td><td>{qmrD(x.preal)}</td><td>{qmrD(prof(x)-x.preal)}</td><td>{x.mn}</td><td>{qmrD(x.mrem)}</td></tr>;
+  const Sub=({L,label,cls})=><tr className={cls||"sub"}><td className="n">{label}</td><td>{s(L,x=>x.pn)}</td><td>{qmrN(s(L,x=>x.pcash))}</td><td>{qmrN(s(L,x=>x.ptot))}</td><td>{qmrN(s(L,prof))}</td><td>{qmrPct(s(L,prof),s(L,x=>x.pcash))}</td><td>{qmrN(s(L,x=>x.preal))}</td><td>{qmrN(s(L,prof)-s(L,x=>x.preal))}</td><td>{s(L,x=>x.mn)}</td><td>{qmrN(s(L,x=>x.mrem))}</td></tr>;
+  const mine=g.mine.filter(x=>x.n>0),inv=g.inv.filter(x=>x.n>0);
+  return [<QmrPage key="pr" title="٧) الربحية حسب الفرصة" lines={["العقود الجديدة اللي لها مبلغ نقدي مسجل","حتى "+qltShowDate(snap.cut)]} foot="الربحية">
+    <div className="qmr-ks"><QmrK cls="gold" l="ربح العقود الجديدة القائمة" v={qmrN(s(all,prof))} s={s(all,x=>x.pn)+" عقد"}/><QmrK l="هامش الربح على النقد" v={qmrPct(s(all,prof),s(all,x=>x.pcash))} s={"فرصك "+qmrPct(s(mine,prof),s(mine,x=>x.pcash))+" — المستثمرين "+qmrPct(s(inv,prof),s(inv,x=>x.pcash))}/><QmrK l={"ربح محقق حتى "+qltShowDate(snap.cut).slice(0,5)} v={qmrN(s(all,x=>x.preal))} s="بنسبة المحصّل"/><QmrK l="ربح باقي يتحصّل" v={qmrN(s(all,prof)-s(all,x=>x.preal))}/></div>
+    <h3 className="qmr-h">الربحية حسب الفرصة</h3>
+    <table className="qmr-t sm"><thead><tr><th>الفرصة</th><th>عقود جديدة</th><th>المبلغ النقدي</th><th>إجمالي الأقساط</th><th>الربح</th><th>الهامش</th><th>ربح محقق</th><th>ربح باقي</th><th>عقود مرحّلة</th><th>متبقي المرحّلة</th></tr></thead><tbody>
+      {mine.map(x=><Row key={x.o} x={x}/>)}<Sub L={mine} label="مجموع فرص عبدالله"/>
+      {inv.map(x=><Row key={x.o} x={x}/>)}<Sub L={inv} label="مجموع فرص المستثمرين"/>
+      <Sub L={all} label="الإجمالي" cls="tot"/>
+    </tbody></table>
+    <div className="qmr-note">◆ الربح = إجمالي الأقساط − المبلغ النقدي، قبل نسبة الرئيس التنفيذي (20%) وقبل حصة المستثمر.<br/>◆ «ربح محقق» = المحصّل × نسبة الربح في العقد. العقود المرحّلة من البرنامج القديم ما لها مبلغ نقدي، فموضحة بعمود لحالها.</div>
+  </QmrPage>];
+}
+const qmrPagesFor=(id,ctx)=>{const {snap,prev,paper,bank}=ctx;
+  return id==="wealth"?qmrPagesWealth(snap,prev,paper):id==="paper"?qmrPagesPaper(snap,paper):id==="late"?qmrPagesLate(snap):id==="bank"?qmrPagesBank(snap,bank):id==="default"?qmrPagesDefault(snap):id==="flow"?qmrPagesFlow(snap,paper):qmrPagesProfit(snap);};
+
+// ◆ عرض التقرير (فوق الصفحة) + PDF + طباعة
+function QmrViewer({ids,ctx,title,onClose,auto}){
+  const ref=React.useRef(null);const [busy,setBusy]=React.useState("");
+  const fileName="تقارير_"+ctx.snap.key+(ids.length===1?"_"+ids[0]:"")+".pdf";
+  const pdf=async()=>{setBusy("pdf");try{const lib=await qltLoadPdfLib();await qltImgsReady(ref.current);const blob=await qltSheetPdf(lib,ref.current,qltPdfOpts(fileName));
+    const u=URL.createObjectURL(blob);const a=document.createElement("a");a.href=u;a.download=fileName;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);}catch(e){alert("تعذر تجهيز الملف، جرّب مرة ثانية");}setBusy("");};
+  const print=()=>{document.body.classList.add("qmr-printing");setTimeout(()=>{window.print();setTimeout(()=>document.body.classList.remove("qmr-printing"),500);},150);};
+  React.useEffect(()=>{const k=e=>{if(e.key==="Escape")onClose();};document.addEventListener("keydown",k);const ov=document.body.style.overflow;document.body.style.overflow="hidden";
+    if(auto==="pdf")setTimeout(pdf,400);if(auto==="print")setTimeout(print,400);
+    return ()=>{document.removeEventListener("keydown",k);document.body.style.overflow=ov;};},[]);
+  const view=<div className="qmr-ov" dir="rtl"><style>{QST_CSS}</style><style>{QMR_CSS}</style>
+    <div className="qmr-ovbar"><button type="button" className="qmr-b o" onClick={onClose}>› رجوع</button><b>{title}</b>
+      <span><button type="button" className="qmr-b p" disabled={!!busy} onClick={pdf}>{busy==="pdf"?"يجهز الملف...":"PDF"}</button><button type="button" className="qmr-b o" onClick={print}>طباعة</button></span></div>
+    <div className="qmr-sheets qst-sheet" ref={ref}>{ids.map(id=><React.Fragment key={id}>{qmrPagesFor(id,ctx)}</React.Fragment>)}</div>
+  </div>;
+  return (window.ReactDOM&&ReactDOM.createPortal)?ReactDOM.createPortal(view,document.body):view;
+}
+
+// ◆ خانة الأقساط الورقية: تعليم مين سدد في الدورة + إضافة عقد + استيراد
+function QmrPaperBox({paper,setPaper,cycEnd,toast}){
+  const P=paper||{contracts:[],pays:[]};
+  const live=qmrPaperCalc(P,"9999-12-31").rows.filter(r=>r.rem>0||_arr(P.pays).some(p=>String(p.cid)===String(r.c.id)&&qltCycEnd(p.date)===cycEnd));
+  const cur=cid=>_arr(P.pays).filter(p=>String(p.cid)===String(cid)&&qltCycEnd(p.date)===cycEnd).reduce((s,p)=>s+(+p.amount||0),0);
+  const [ed,setEd]=React.useState({});const [add,setAdd]=React.useState(null);const [saving,setSaving]=React.useState(false);
+  React.useEffect(()=>setEd({}),[cycEnd]);
+  const val=r=>ed[r.c.id]!==undefined?ed[r.c.id]:{on:cur(r.c.id)>0,amt:cur(r.c.id)||(r.c.type==="defer"?r.rem:Math.min(+r.c.inst||0,r.rem))};
+  const set=(r,patch)=>setEd(e=>({...e,[r.c.id]:{...val(r),...patch}}));
+  const save=async(next)=>{setSaving(true);try{await qmrWrite("paper",next);setPaper(next);setEd({});toast&&toast("انحفظت الأقساط الورقية");}catch(e){alert("ما انحفظ: "+(e&&e.message||"تأكد من الإنترنت"));}setSaving(false);};
+  const saveMonth=()=>{let pays=_arr(P.pays).slice();Object.keys(ed).forEach(cid=>{const v=ed[cid];pays=pays.filter(p=>!(String(p.cid)===String(cid)&&qltCycEnd(p.date)===cycEnd));
+    if(v.on&&(+v.amt||0)>0)pays.push({id:"pp"+Date.now()+"_"+cid,cid,date:cycEnd,amount:+v.amt});});save({...P,pays});};
+  const addC=()=>{const a=add||{};if(!String(a.client||"").trim()||!(+a.total>0)||!a.first){alert("عبّ الاسم والإجمالي وتاريخ أول قسط");return;}
+    save({...P,contracts:[..._arr(P.contracts),{id:"pc"+Date.now(),client:String(a.client).trim(),type:a.type==="defer"?"defer":"monthly",cash:+a.cash||0,total:+a.total,inst:a.type==="defer"?+a.total:(+a.inst||+a.total),first:a.first}]});setAdd(null);};
+  const imp=e=>{const f=e.target.files&&e.target.files[0];e.target.value="";if(!f)return;f.text().then(t=>{const j=JSON.parse(t);if(!j||j.kind!=="qima-paper"||!Array.isArray(j.contracts))throw new Error("bad");
+    if(_arr(P.contracts).length&&!window.confirm("فيه عقود ورقية محفوظة. تستبدلها بالملف؟"))return;save({contracts:j.contracts,pays:_arr(j.pays)});}).catch(()=>alert("الملف مو ملف الأقساط الورقية"));};
+  const sumAmt=live.reduce((s,r)=>{const v=val(r);return s+(v.on?(+v.amt||0):0);},0);
+  return <div className="qmr-box"><h3>الأقساط الورقية · {qmrCycleName(cycEnd)}</h3><p>تعلّم مين سدد في هالدورة، والمبلغ يتعبى لحاله وتقدر تغيره. السداد ينحفظ بتاريخ {qltShowDate(cycEnd)}.</p>
+    {!_arr(P.contracts).length?<div className="qmr-empty">ما فيه عقود ورقية للحين. استورد الملف الجاهز أو أضف عقد.</div>:
+    <div className="qmr-tw"><table className="qmr-t in"><thead><tr><th>العميل</th><th>القسط</th><th>المتبقي</th><th>سدد هالدورة</th><th>المبلغ</th></tr></thead><tbody>
+      {live.map(r=>{const v=val(r);return <tr key={r.c.id}><td className="n">{r.c.client}</td><td>{r.c.type==="defer"?"مؤجل "+qmrN(r.c.total):qmrN(r.c.inst)}</td><td>{qmrN(r.rem)}</td>
+        <td><input type="checkbox" checked={!!v.on} onChange={e=>set(r,{on:e.target.checked})}/></td><td><input className="qmr-in" type="number" inputMode="decimal" value={v.on?v.amt:""} disabled={!v.on} onChange={e=>set(r,{amt:e.target.value})}/></td></tr>;})}
+      <tr className="sub"><td className="n">المجموع</td><td></td><td>{qmrN(qmrSum(live,r=>r.rem))}</td><td></td><td>{qmrN(sumAmt)}</td></tr></tbody></table></div>}
+    <div className="qmr-acts"><button type="button" className="qmr-b g" disabled={saving||!Object.keys(ed).length} onClick={saveMonth}>{saving?"يحفظ...":"حفظ"}</button>
+      <button type="button" className="qmr-b o" onClick={()=>setAdd(add?null:{type:"monthly"})}>+ عقد ورقي جديد</button>
+      <label className="qmr-b o">استيراد من ملف<input type="file" accept=".json,application/json" style={{display:"none"}} onChange={imp}/></label></div>
+    {add?<div className="qmr-add"><input className="qmr-in w" placeholder="اسم العميل" value={add.client||""} onChange={e=>setAdd({...add,client:e.target.value})}/>
+      <select className="qmr-in" value={add.type} onChange={e=>setAdd({...add,type:e.target.value})}><option value="monthly">شهري</option><option value="defer">مؤجل (دفعة وحدة)</option></select>
+      <input className="qmr-in" type="number" placeholder="المبلغ نقداً" value={add.cash||""} onChange={e=>setAdd({...add,cash:e.target.value})}/>
+      <input className="qmr-in" type="number" placeholder="الإجمالي" value={add.total||""} onChange={e=>setAdd({...add,total:e.target.value})}/>
+      {add.type!=="defer"?<input className="qmr-in" type="number" placeholder="القسط" value={add.inst||""} onChange={e=>setAdd({...add,inst:e.target.value})}/>:null}
+      <label className="qmr-lb">{add.type==="defer"?"تاريخ الحلول":"أول قسط"} <input className="qmr-in" type="date" value={add.first||""} onChange={e=>setAdd({...add,first:e.target.value})}/></label>
+      <button type="button" className="qmr-b g" onClick={addC}>إضافة</button></div>:null}
+  </div>;
+}
+
+// ◆ خانة أرصدة البنك يوم 20
+function QmrBankBox({bank,setBank,cycEnd,bankTx,toast}){
+  const key=qmrKey(cycEnd),cur=(bank&&bank[key])||{};
+  const [v,setV]=React.useState(cur);const [saving,setSaving]=React.useState(false);
+  React.useEffect(()=>setV((bank&&bank[key])||{}),[key,bank]);
+  const jard=qmrJardBank(cycEnd);
+  const num=k=>v[k]===undefined||v[k]===""||v[k]===null?null:+v[k];
+  const all=QMR_ACCTS.every(([k])=>num(k)!=null),tot=qmrSum(QMR_ACCTS,([k])=>num(k)||0);
+  const save=async()=>{setSaving(true);const o={};QMR_ACCTS.forEach(([k])=>{if(num(k)!=null)o[k]=num(k);});const next={...(bank||{}),[key]:{...o,savedAt:new Date().toISOString()}};
+    try{await qmrWrite("bank",next);setBank(next);toast&&toast("انحفظت أرصدة البنك");}catch(e){alert("ما انحفظ: "+(e&&e.message||"تأكد من الإنترنت"));}setSaving(false);};
+  return <div className="qmr-box"><h3>أرصدة البنك يوم {qltShowDate(cycEnd).slice(0,5)} · {qmrCycleName(cycEnd)}</h3><p>تكتب رصيد كل حساب من كشف البنك يوم 20، والبرنامج يقارن المجموع بالجرد ويطلع الفرق.</p>
+    <div className="qmr-tw"><table className="qmr-t in"><thead><tr><th>الحساب</th><th>رصيد الكشف يوم 20</th></tr></thead><tbody>
+      {QMR_ACCTS.map(([k,n])=>{const sug=qmrStmtBal(bankTx,k,cycEnd);return <tr key={k}><td className="n">{n}</td><td><input className="qmr-in" type="number" inputMode="decimal" value={v[k]===undefined||v[k]===null?"":v[k]} onChange={e=>setV({...v,[k]:e.target.value})}/>
+        {sug&&num(k)==null?<button type="button" className="qmr-sug" onClick={()=>setV({...v,[k]:sug.v})}>من الكشف المرفوع {qmrN(sug.v)} ({qmrDM(sug.d)})</button>:null}</td></tr>;})}
+      <tr className="sub"><td className="n">المجموع</td><td>{all?qmrN(tot):"—"}</td></tr>
+      <tr><td className="n">البنوك في الجرد</td><td>{jard==null?"ما اعتمد للحين":qmrN(jard)}</td></tr>
+      <tr className="sub"><td className="n">الفرق</td><td className={all&&jard!=null?(Math.abs(tot-jard)<1?"qmr-pos":"qmr-neg"):""}>{all&&jard!=null?(tot-jard>0?"+":"")+qmrN(tot-jard):"—"}</td></tr></tbody></table></div>
+    <div className="qmr-acts"><button type="button" className="qmr-b g" disabled={saving} onClick={save}>{saving?"يحفظ...":"حفظ"}</button></div>
+  </div>;
+}
+
+function MonthlyReportsPage({contracts,investors,payments,doneIds,settings,txList,bankTx,toast,lastBuilt}){
+  const [arch,setArch]=React.useState(null);const [paper,setPaper]=React.useState(null);const [bank,setBank]=React.useState(null);
+  const [err,setErr]=React.useState("");const [sel,setSel]=React.useState(null);const [view,setView]=React.useState(null);const [busy,setBusy]=React.useState(false);
+  const today=todayLocal(),lastCut=qmrCutFor(today),nextCut=qltAddMonths(lastCut,1);
+  const load=React.useCallback(async()=>{try{await qmrWaitFb();const [a,p,b]=await Promise.all([qmrReadArchive(),qmrRead("paper"),qmrRead("bank")]);setArch(a);setPaper(p||{contracts:[],pays:[]});setBank(b||{});setErr("");}
+    catch(e){setErr(e&&e.code==="permission-denied"?"ما عندك صلاحية على التقارير.":"تعذر تحميل التقارير: "+(e&&e.message||""));}},[]);
+  React.useEffect(()=>{load();},[load,lastBuilt]);
+  const keys=arch?Object.keys(arch).sort().reverse():[];
+  const cur=sel&&arch&&arch[sel]?sel:keys[0];const snap=cur?arch[cur]:null;
+  const prevKey=snap?qmrKey(qltAddMonths(snap.cut,-1)):null,prev=prevKey&&arch?arch[prevKey]||null:null;
+  const ctx=snap?{snap,prev,paper,bank}:null;
+  const d=+today.slice(8,10),entryEnd=(d>=21&&d<=25)?lastCut:nextCut;
+  const [boxEnd,setBoxEnd]=React.useState(null);const bEnd=boxEnd||entryEnd;
+  const buildNow=async()=>{setBusy(true);try{const s=await qmrBuildAndSave({contracts,investors,payments,doneIds,settings,txList},lastCut);setArch(a=>({...(a||{}),[s.key]:s}));setSel(s.key);toast&&toast("انبنت تقارير "+qmrCycleName(lastCut));}catch(e){alert("تعذر البناء: "+(e&&e.message||""));}setBusy(false);};
+  const paperOk=_arr(paper&&paper.contracts).length>0,bankOk=!!(snap&&bank&&bank[snap.key]&&QMR_ACCTS.every(([k])=>bank[snap.key][k]!=null));
+  const status=id=>id==="paper"?(paperOk?["جاهز",""]:["ناقص: العقود الورقية","w"]):id==="bank"?(bankOk?["جاهز",""]:["ناقص: أرصدة الكشف","w"]):["جاهز",""];
+  const kpi=id=>{if(!snap)return ["",""];const all=_arr(snap.opps);
+    if(id==="wealth"){const m=all.filter(x=>QMR_MINE.includes(x.o));return ["إجمالي الثروة",qmrN(qmrSum(m,x=>x.rem+x.bal)+(paperOk?qmrPaperCalc(paper,snap.cut).rem:0))];}
+    if(id==="paper")return ["المتبقي",paperOk?qmrN(qmrPaperCalc(paper,snap.cut).rem):"—"];
+    if(id==="late")return ["المتأخر",qmrN(qmrSum(_arr(snap.late),x=>x.late))];
+    if(id==="bank"){const b=bank&&bank[snap.key],j=qmrJardBank(snap.cut);if(!bankOk)return ["الفرق","تكتب الأرصدة"];const t=qmrSum(QMR_ACCTS,([k])=>+b[k]||0);return ["الفرق",j==null?"الجرد ما اعتمد":(t-j>0?"+":"")+qmrN(t-j)];}
+    if(id==="default"){const a=all.filter(x=>x.n>0);return ["نسبة المتأخر",qmrPct(qmrSum(a,x=>x.late),qmrSum(a,x=>x.due))];}
+    if(id==="flow")return ["أول دورة",qmrN(qmrSum(all,x=>x.flow[0]))];
+    return ["الربح",qmrN(qmrSum(all,x=>x.ptot-x.pcash))];};
+  const locked=snap&&today>snap.cut.slice(0,8)+"30";
+  return <div className="qmr" dir="rtl"><style>{QMR_CSS}</style>
+    <div className="qmr-hero"><small>قمة الفرصة · لك انت بس</small><h1>التقارير الشهرية</h1><p>تطلع لحالها يوم 21 من كل شهر للدورة اللي انقفلت يوم 20.</p></div>
+    {err?<div className="qmr-err">{err}</div>:null}
+    <div className="qmr-sec"><i>1</i>متى تطلع التقارير</div>
+    <div className="qmr-strip"><div className="qmr-st"><b>آخر تقارير: {snap?qmrCycleName(snap.cut)+" ("+qmrDM(snap.start)+" ← "+qltShowDate(snap.cut)+")":"ما انبنت للحين"}</b>
+        <span>{snap?(locked?"طلعت يوم "+qltShowDate(snap.builtAt.slice(0,10))+" · محفوظة وما تتغير":"تتحدث لحالها لين يوم "+qltShowDate(snap.cut.slice(0,8)+"30")+" لو تأخر إدخال سدادات الدورة، بعدها تنقفل ثابتة"):"تنبني أول ما تفتح البرنامج"}</span>
+        {(!arch||!arch[qmrKey(lastCut)])&&arch?<button type="button" className="qmr-b p" disabled={busy} onClick={buildNow}>{busy?"يبني...":"ابنِ تقارير "+qmrCycleName(lastCut)+" الحين"}</button>:null}</div>
+      <div className="qmr-st n"><b>التقارير الجاية: {qmrCycleName(nextCut)} ({qmrDM(qltAddMonths(nextCut,-1).slice(0,8)+"21")} ← {qltShowDate(nextCut)})</b><span>تطلع لحالها يوم {qltShowDate(nextCut.slice(0,8)+"21")} أول ما تفتح البرنامج</span></div></div>
+    <div className="qmr-sec"><i>2</i>الأرشيف<small>كل شهر ينضاف شهر جديد، تضغط عليه وتشوف تقاريره</small></div>
+    <div className="qmr-arch">{!arch?<span className="qmr-mut">يحمّل...</span>:keys.map(k=><button type="button" key={k} className={"qmr-m"+(k===cur?" on":"")} onClick={()=>setSel(k)}><b>{qmrCycleName(arch[k].cut)}</b><small>{qmrDM(arch[k].start)} ← {qmrDM(arch[k].cut)} · 7 تقارير</small></button>)}
+      <div className="qmr-m off"><b>{qmrCycleName(nextCut)}</b><small>تطلع يوم {qmrDM(nextCut.slice(0,8)+"21")}</small></div></div>
+    {snap?<>
+      <div className="qmr-sec"><i>3</i>تقارير الشهر المختار<small>كل تقرير تفتحه أو تطلعه PDF أو تطبعه</small></div>
+      <div className="qmr-top"><h2>تقارير {qmrCycleName(snap.cut)}<small>من {qltShowDate(snap.start)} إلى {qltShowDate(snap.cut)}</small></h2>
+        <div><button type="button" className="qmr-b p" onClick={()=>setView({ids:QMR_REPORTS.map(r=>r.id),auto:"pdf"})}>PDF كل التقارير بملف واحد</button><button type="button" className="qmr-b o" onClick={()=>setView({ids:QMR_REPORTS.map(r=>r.id),auto:"print"})}>طباعة الكل</button></div></div>
+      <div className="qmr-grid">{QMR_REPORTS.map((r,i)=>{const [st,w]=status(r.id),[kl,kv]=kpi(r.id);return <div className="qmr-card" key={r.id}>
+        <div className="qmr-ch"><div><b>{QMR_AR[i]} {r.t}</b><small>{r.d}</small></div><span className={"qmr-bd "+w}>{st}</span></div>
+        <div className="qmr-kv"><span>{kl}</span><b>{kv}</b></div>
+        <div className="qmr-cf"><button type="button" className="qmr-b p" onClick={()=>setView({ids:[r.id]})}>فتح</button><button type="button" className="qmr-b o" onClick={()=>setView({ids:[r.id],auto:"pdf"})}>PDF</button><button type="button" className="qmr-b o" onClick={()=>setView({ids:[r.id],auto:"print"})}>طباعة</button></div></div>;})}
+        <div className="qmr-card note"><span>◆ التقارير ١ إلى ٤ = التقرير الشهري</span><span>◆ التقارير ٥ إلى ٧ = التقرير التحليلي</span><span>◆ «فتح» يعرض التقرير بشكله الرسمي</span></div></div>
+    </>:null}
+    <div className="qmr-sec"><i>4</i>بيانات تعبيها انت<small>لو عبيتها بعد يوم 21 تتحدث التقارير لحالها</small></div>
+    <div className="qmr-seg">{[lastCut,nextCut].map(e=><button type="button" key={e} className={e===bEnd?"on":""} onClick={()=>setBoxEnd(e)}>{qmrCycleName(e)}</button>)}</div>
+    {paper&&bank?<div className="qmr-ins"><QmrPaperBox paper={paper} setPaper={setPaper} cycEnd={bEnd} toast={toast}/><QmrBankBox bank={bank} setBank={setBank} cycEnd={bEnd} bankTx={bankTx} toast={toast}/></div>:<div className="qmr-mut">يحمّل...</div>}
+    {view&&ctx?<QmrViewer ids={view.ids} auto={view.auto} ctx={ctx} title={view.ids.length>1?"كل التقارير · "+qmrCycleName(snap.cut):QMR_REPORTS.find(r=>r.id===view.ids[0]).t+" · "+qmrCycleName(snap.cut)} onClose={()=>setView(null)}/>:null}
+  </div>;
+}
+
+const QMR_CSS=`
+.qmr{font-family:"IBM Plex Sans Arabic",Tajawal,Arial,sans-serif;color:#0b2138;max-width:1240px;margin:0 auto}
+.qmr *,.qmr-ov *{letter-spacing:0!important;box-sizing:border-box}
+.qmr-hero{background:linear-gradient(155deg,#0a1c2e,#10294a 60%,#0a1c2e);color:#fff;border-radius:18px;padding:18px 22px;border:1px solid #c8922a}
+.qmr-hero small{color:#e0b85c;font-weight:800;font-size:13px}.qmr-hero h1{margin:2px 0 4px;font-size:26px;color:#fff;font-weight:900}.qmr-hero p{margin:0;color:#cfd8e2;font-size:14px;font-weight:700}
+.qmr-err{background:#fdecea;border:1px solid #f1b8b2;color:#9b2c22;border-radius:12px;padding:10px 14px;margin-top:12px;font-weight:800}
+.qmr-sec{margin:22px 0 10px;font-size:20px;font-weight:900;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.qmr-sec i{font-style:normal;display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#c8922a;color:#fff;font-size:15px}
+.qmr-sec small{font-size:13.5px;color:#6b7280;font-weight:700}
+.qmr-strip{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.qmr-st{background:#fff;border:1px solid #e4d9c5;border-radius:14px;padding:12px 16px;border-right:5px solid #c8922a;display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+.qmr-st.n{border-right-color:#0b2138}.qmr-st b{font-size:17px}.qmr-st span{font-size:13.5px;color:#6b7280;font-weight:700}
+.qmr-arch{display:flex;gap:10px;flex-wrap:wrap}
+.qmr .qmr-m{all:unset;cursor:pointer;border:1px solid #e7dcc7;background:#fff;border-radius:12px;padding:10px 16px;min-width:200px;font-family:inherit}
+.qmr-m b{font-size:15.5px;display:block}.qmr-m small{font-size:12.5px;color:#6b7280;font-weight:700}
+.qmr .qmr-m.on{background:#0b2138;color:#fff;border-color:#0b2138}.qmr-m.on small{color:#cfd8e2}.qmr-m.off{opacity:.65;cursor:default}
+.qmr-top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:#fff;border:1px solid #e4d9c5;border-radius:14px;padding:12px 16px}
+.qmr-top h2{margin:0;font-size:20px;font-weight:900}.qmr-top h2 small{display:block;font-size:13.5px;color:#6b7280;font-weight:700}
+.qmr .qmr-b,.qmr-ov .qmr-b{all:unset;cursor:pointer;display:inline-block;border-radius:10px;padding:8px 14px;font-weight:800;font-size:14px;margin:2px 3px;border:1px solid #0b2138;font-family:inherit;text-align:center}
+.qmr .qmr-b.p,.qmr-ov .qmr-b.p{background:#0b2138;color:#fff}.qmr .qmr-b.o,.qmr-ov .qmr-b.o{background:#fff;color:#0b2138}.qmr .qmr-b.g{background:#c8922a;border-color:#c8922a;color:#fff}
+.qmr .qmr-b[disabled],.qmr-ov .qmr-b[disabled]{opacity:.5;cursor:default}
+.qmr-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:12px}
+.qmr-card{background:#fff;border:1px solid #e4d9c5;border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.qmr-card.note{background:#fbf8f1;border-style:dashed;justify-content:center;font-size:14px;font-weight:700;color:#6b7280;gap:6px}
+.qmr-ch{display:flex;justify-content:space-between;align-items:flex-start;gap:6px}.qmr-ch b{font-size:16px}.qmr-ch small{display:block;font-size:12.5px;color:#6b7280;font-weight:700}
+.qmr-bd{font-size:12px;font-weight:800;border-radius:6px;padding:3px 8px;background:#e6f2ea;color:#1f7a4a;white-space:nowrap}.qmr-bd.w{background:#fff3d9;color:#9a6b12}
+.qmr-kv{display:flex;justify-content:space-between;align-items:baseline;font-size:13.5px;font-weight:700;color:#6b7280;border-top:1px solid #f0e8d8;padding-top:8px}.qmr-kv b{font-size:20px;color:#0b2138}
+.qmr-cf{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}.qmr-cf .qmr-b{margin:0;padding:7px 4px}
+.qmr-seg{display:inline-flex;background:#fff;border:1px solid #e4d9c5;border-radius:12px;overflow:hidden;margin-bottom:10px}
+.qmr .qmr-seg button{all:unset;cursor:pointer;padding:9px 18px;font-weight:800;font-size:14.5px;color:#6b7280;font-family:inherit}.qmr .qmr-seg button.on{background:#0b2138;color:#fff}
+.qmr-ins{display:grid;grid-template-columns:1.3fr 1fr;gap:12px}
+.qmr-box{background:#fff;border:1px solid #e4d9c5;border-radius:16px;padding:14px}.qmr-box h3{margin:0 0 4px;font-size:17px;font-weight:900}.qmr-box p{margin:0 0 10px;font-size:13px;color:#6b7280;font-weight:700}
+.qmr-tw{overflow-x:auto}
+.qmr-in{border:1.5px solid #c9b48a;border-radius:8px;padding:6px 8px;background:#fffdf8;font-weight:800;font-family:inherit;font-size:14px;width:110px}.qmr-in.w{width:180px}
+.qmr-acts{margin-top:10px;display:flex;flex-wrap:wrap;gap:4px}
+.qmr-add{margin-top:10px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:#fbf8f1;border:1px dashed #d9c9a5;border-radius:12px;padding:10px}
+.qmr-lb{font-size:13px;font-weight:800;color:#6b7280}
+.qmr .qmr-sug{all:unset;cursor:pointer;display:block;font-size:12px;color:#9a6b12;font-weight:800;margin-top:4px;font-family:inherit}
+.qmr-mut{color:#9aa5b1}.qmr-empty{background:#fbf8f1;border:1px dashed #d9c9a5;border-radius:12px;padding:16px;text-align:center;font-weight:800;color:#6b7280}
+.qmr-t{width:100%;border-collapse:collapse;font-size:13px}
+.qmr-t th{background:#0b2138!important;color:#fff!important;font-weight:800!important;padding:7px 5px;text-align:center;border:0!important}
+.qmr-t td{padding:6px 5px;border-bottom:1px solid #e3e8ee;text-align:center}.qmr-t td.n{text-align:right;font-weight:800}
+.qmr-t.in td{border:1px solid #e3e8ee}
+.qmr-t tr.sub td{background:#eaf0f7;font-weight:900}.qmr-t tr.tot td{background:#0b2138;color:#fff;font-weight:900}.qmr-t tr.gold td{background:#fdf3dd;font-weight:800}.qmr-t tr.red td{background:#fdeeed}
+.qmr-t.sm{font-size:11.5px}.qmr-t.sm th{font-size:11px}
+.qmr-neg{color:#b3261e!important}.qmr-pos{color:#1b7a3d!important}
+.qmr-t tr.tot td .qmr-neg,.qmr-t tr.tot td.qmr-neg{color:#ffb4ab!important}
+.qmr-chips{text-align:right!important;max-width:240px}
+.qmr-chip{display:inline-block;padding:1px 5px;border-radius:5px;font-size:10px;font-weight:800;margin:1px}.qmr-chip.ok{background:#dff3e6;color:#1b7a3d}.qmr-chip.no{background:#fbe1df;color:#b3261e}.qmr-chip.up{background:#eef1f5;color:#7a8794}
+/* الصفحات الرسمية */
+.qmr-ov{position:fixed;inset:0;z-index:2147483000;background:#e9e4da;overflow-y:auto;direction:rtl;-webkit-overflow-scrolling:touch;font-family:"IBM Plex Sans Arabic",Tajawal,Arial,sans-serif}
+.qmr-ovbar{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;gap:8px;background:#0b1d2d;color:#fff;padding:10px 14px;border-bottom:1px solid rgba(214,167,62,.4)}
+.qmr-ovbar b{font-size:15px}
+.qmr-sheets{max-width:860px;margin:16px auto;padding:0!important;background:none!important}
+.qmr-pg{background:#fff;padding:18px 20px 14px;margin:0 auto 16px;box-shadow:0 6px 22px rgba(0,0,0,.15);color:#0b2138;position:relative}
+.qmr-pg+.qmr-pg{page-break-before:always;break-before:page}
+.qmr-ks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:4px 0 10px}
+.qmr-k{border:1px solid #dfe5ec;border-radius:10px;padding:8px 10px;background:#f8fafc}.qmr-k small{display:block;font-size:10.5px;color:#5a6b7d;font-weight:700}.qmr-k b{display:block;font-size:19px;font-weight:900;margin-top:2px}.qmr-k em{display:block;font-style:normal;font-size:10px;color:#5a6b7d;font-weight:700}
+.qmr-k.gold{background:#fdf8ec;border-color:#ecd9ac}.qmr-k.neg b{color:#b3261e}.qmr-k.pos b{color:#1b7a3d}
+.qmr-h{font-size:14.5px;margin:12px 0 7px;padding-right:8px;border-right:4px solid #c8922a;font-weight:900}
+.qmr-note{font-size:10.5px;color:#5a6b7d;line-height:1.8;margin-top:8px;font-weight:700}
+.qmr-foot{display:flex;justify-content:space-between;font-size:9.5px;color:#8796a5;border-top:1px solid #e3e8ee;padding-top:4px;margin-top:14px}
+.qmr-bars{display:flex;align-items:flex-end;gap:10px;height:200px;border-bottom:1px solid #c9d2dc;padding:0 4px}
+.qmr-bar{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;height:100%;text-align:center}
+.qmr-bv{font-size:10.5px;font-weight:900;margin-bottom:3px}.qmr-bl{font-size:9.5px;color:#5a6b7d;font-weight:700;margin-top:3px;height:0;overflow:visible;transform:translateY(4px)}
+.qmr-stack{display:flex;flex-direction:column;width:100%}.qmr-stack i,.qmr-leg i{display:block}
+.qmr-stack .mn,.qmr-leg .mn{background:#0b2138}.qmr-stack .iv,.qmr-leg .iv{background:#7f93ab}.qmr-stack .pp,.qmr-leg .pp{background:#b8954a}
+.qmr-leg{font-size:10.5px;color:#5a6b7d;font-weight:700;margin-top:18px;display:flex;align-items:center;gap:4px}.qmr-leg i{width:10px;height:10px;border-radius:2px;display:inline-block;margin:0 8px 0 2px}
+/* حماية الصفحات الرسمية من تنسيقات البرنامج العامة للجداول والعناوين */
+.qmr-sheets .qmr-t{width:100%!important;border-collapse:collapse!important;table-layout:auto!important;margin:0!important;border:0!important;border-radius:0!important;box-shadow:none!important;background:#fff!important}
+.qmr-sheets .qmr-t th{background:#0b2138!important;color:#fff!important;font-size:11px!important;font-weight:800!important;padding:6px 4px!important;border:0!important;text-align:center!important;line-height:1.3!important;white-space:normal!important}
+.qmr-sheets .qmr-t td{font-size:11.5px!important;padding:5px 4px!important;border:0!important;border-bottom:1px solid #e3e8ee!important;background:#fff!important;color:#0b2138!important;text-align:center!important;line-height:1.35!important;font-weight:600!important}
+.qmr-sheets .qmr-t td.n{text-align:right!important;font-weight:800!important}
+.qmr-sheets .qmr-t td b{font-weight:900!important}
+.qmr-sheets .qmr-t tr.sub td{background:#eaf0f7!important;font-weight:900!important}
+.qmr-sheets .qmr-t tr.tot td{background:#0b2138!important;color:#fff!important;font-weight:900!important}
+.qmr-sheets .qmr-t tr.gold td{background:#fdf3dd!important;font-weight:800!important}
+.qmr-sheets .qmr-t tr.red td{background:#fdeeed!important}
+.qmr-sheets .qmr-t td.qmr-neg,.qmr-sheets .qmr-t td .qmr-neg{color:#b3261e!important}.qmr-sheets .qmr-t td.qmr-pos,.qmr-sheets .qmr-t td .qmr-pos{color:#1b7a3d!important}
+.qmr-sheets .qmr-t tr.tot td.qmr-neg,.qmr-sheets .qmr-t tr.tot td .qmr-neg{color:#ffb4ab!important}
+.qmr-sheets .qmr-t.sm th{font-size:10px!important;padding:5px 3px!important}.qmr-sheets .qmr-t.sm td{font-size:10.5px!important;padding:4px 3px!important}
+.qmr-sheets .qmr-t td.qmr-chips{text-align:right!important;max-width:190px;white-space:normal!important}
+.qmr-sheets .qmr-chip{font-size:9px!important;padding:0 4px!important;margin:1px!important}
+.qmr-sheets h3.qmr-h{background:none!important;color:#0b2138!important;font-size:14px!important;margin:12px 0 7px!important;padding:0 8px 0 0!important;border:0!important;border-right:4px solid #c8922a!important;border-radius:0!important;box-shadow:none!important;font-weight:900!important;text-align:right!important}
+.qmr-sheets .qmr-k b{font-size:18px!important}
+.qmr-ov .qmr-sheets{padding-top:4px!important}
+@media(max-width:900px){.qmr-grid{grid-template-columns:1fr 1fr}.qmr-ins,.qmr-strip{grid-template-columns:1fr}}
+@media(max-width:560px){.qmr-grid{grid-template-columns:1fr}.qmr-ks{grid-template-columns:1fr 1fr}.qmr-pg{padding:12px 10px}.qmr-t{font-size:11px}.qmr-t.sm{font-size:9.5px}}
+@media print{body.qmr-printing>*:not(.qmr-ov){display:none!important}body.qmr-printing .qmr-ov{position:static;overflow:visible;background:#fff}body.qmr-printing .qmr-ovbar{display:none!important}
+ body.qmr-printing .qmr-sheets{margin:0;max-width:none}body.qmr-printing .qmr-pg{box-shadow:none;margin:0;padding:6mm 4mm}@page{size:A4;margin:8mm}
+ body.qmr-printing *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ body.qmr-printing .qmr-ov,body.qmr-printing .qmr-ov *{visibility:visible!important}
+ html:has(body.qmr-printing),body.qmr-printing{height:auto!important;overflow:visible!important}}
+`;
+
+
+function ContractsCenter({manageComp,newComp,goodsComp,reportsComp,contracts,allContracts,investors,payments,doneIds,toast,collectionFollowups,setCollectionFollowups,logAct,initialTab="manage",pastClients,setPastClients,pastClientsReady=true,hiddenClientMatcher=null}){
   const [tab,setTab]=useState(initialTab);
   const [stmtKey,setStmtKey]=useState(null);
   const tabs=[
@@ -15080,7 +15607,7 @@ function ContractsCenter({manageComp,newComp,goodsComp,reportsComp,contracts,all
   const changeTab=id=>{if(id==="stmt")setStmtKey(null);setTab(id);};
   return <QimaModuleShell className="q-contracts-center" eyebrow="قمة الفرصة · دورة العقد" title="مركز العقود" description="من إنشاء العقد إلى المتابعة والتقارير، في مسار واحد واضح." badge="360°" tabs={tabs} active={tab} onChange={changeTab}>
     <style>{QLT_CSS}</style><style>{QLT_FOLLOW_CSS}</style>
-    {tab==="manage"?manageComp:tab==="new"?newComp:tab==="goods"?goodsComp:tab==="late"?<LateInstallmentsPage contracts={contracts} investors={investors} payments={payments} doneIds={doneIds} onOpenStatement={openStatement} collectionFollowups={collectionFollowups} setCollectionFollowups={setCollectionFollowups} logAct={logAct} toast={toast}/>:tab==="stmt"?<ClientStatementPage key={stmtKey||"search"} contracts={contracts} allContracts={allContracts} investors={investors} payments={payments} doneIds={doneIds} initialKey={stmtKey} toast={toast} collectionFollowups={collectionFollowups} setCollectionFollowups={setCollectionFollowups} logAct={logAct} onEditData={()=>setTab("manage")}/>:reportsComp}
+    {tab==="manage"?manageComp:tab==="new"?newComp:tab==="goods"?goodsComp:tab==="late"?<LateInstallmentsPage contracts={contracts} investors={investors} payments={payments} doneIds={doneIds} onOpenStatement={openStatement} collectionFollowups={collectionFollowups} setCollectionFollowups={setCollectionFollowups} logAct={logAct} toast={toast}/>:tab==="stmt"?<ClientStatementPage key={stmtKey||"search"} contracts={contracts} allContracts={allContracts} investors={investors} payments={payments} doneIds={doneIds} initialKey={stmtKey} toast={toast} collectionFollowups={collectionFollowups} setCollectionFollowups={setCollectionFollowups} logAct={logAct} onEditData={()=>setTab("manage")} pastClients={pastClients} setPastClients={setPastClients} pastClientsReady={pastClientsReady} hiddenClientMatcher={hiddenClientMatcher}/>:reportsComp}
   </QimaModuleShell>;
 }
 
@@ -15360,12 +15887,13 @@ function App() {
     if(target==="investorsList"){setFinanceEntry("accounts");setPageRaw("portfolio");return;}
     if(target==="goods"){setContractsEntry("goods");setPageRaw("contracts");return;}
     if(target==="overdue"){setPageRaw("dashboard");return;}
-    if(target==="pastclients"){setCustomersEntry("customers");setPageRaw("customers");return;}
+    // «العملاء» صار مكانه «التقارير» (17/12): الزبائن وملفات العملاء داخل العقود ← ملف العميل
+    if(target==="pastclients"){setContractsEntry("stmt");setPageRaw("contracts");return;}
     if(target==="contracts"){setContractsEntry("manage");setPageRaw("contracts");return;}
     if(target==="followup"){setContractsEntry("late");setPageRaw("contracts");return;}
     if(target==="collect"){setFinanceEntry("collection");setPageRaw("portfolio");return;}
     if(target==="portfolio"){setFinanceEntry("collection");setPageRaw("portfolio");return;}
-    if(target==="customers"){setCustomersEntry("stmt");setPageRaw("customers");return;}
+    if(target==="customers"){setContractsEntry("stmt");setPageRaw("contracts");return;}
     setPageRaw(target);
   };
   const [aiReturnPage,setAiReturnPage]=useState("dashboard");
@@ -15377,6 +15905,10 @@ function App() {
   // ═══ Google Sheets backend ═══
   const GS_URL = "https://script.google.com/macros/s/AKfycbyAH-4t0dkfSpJ3Q-0M_j8tXRrZk1bOSilSaMm-8wDA8vrIBEF-K1RNDdGIRD4oWiUAyA/exec";
   const [syncStatus, setSyncStatus] = useState("idle"); // idle | saving | saved | error | loading
+  // التقارير الشهرية: لإيميل عبدالله بس (17/12/2026)
+  const qmrOwner=useQmrOwner();
+  const [qmrReady,setQmrReady]=useState(false);
+  const [qmrBuilt,setQmrBuilt]=useState(0);
 
   // ═══ القراءة: من Firebase أولاً، ثم Google Sheets احتياطاً ═══
   const gsRead = async (sheet) => {
@@ -15873,6 +16405,7 @@ function App() {
       if (nov) { localStorage.setItem("qimma_note_ov", JSON.stringify(nov)); }
       if (cfl) { setCollectionFollowupsRaw(_arr(cfl)); saveLS("qimma_collection_followups", _arr(cfl)); }
       setSyncStatus("idle");
+      setQmrReady(true);
 
       // ═══ مزامنة لحظية: Firestore onSnapshot ═══
       if (window._fbReady && window._fbDB) {
@@ -15970,6 +16503,7 @@ function App() {
     goodsComp={<GoodsPage embedded investors={publicInvestors} contracts={publicAllContracts} toast={toast} gsWrite={gsWrite}/>} 
     reportsComp={<ContractReportsCenter contracts={publicContracts} allContracts={publicAllContracts} investors={publicInvestors} payments={publicPayments} doneIds={doneIds}/>} 
     contracts={publicContracts} allContracts={publicAllContracts} investors={publicInvestors} payments={publicPayments} doneIds={doneIds} toast={toast} collectionFollowups={publicCollectionFollowups} setCollectionFollowups={setPublicCollectionFollowups} logAct={logAct}
+    pastClients={pastClients} setPastClients={setPastClients} pastClientsReady={pastClientsReady} hiddenClientMatcher={isOwnerOnlyPastClient}
   />;
 
   const financeFollowup=<ApprovedTodayFollowup contracts={publicContracts} investors={publicInvestors} payments={publicPayments} doneIds={doneIds} toast={toast} logAct={logAct} collectionFollowups={publicCollectionFollowups} setCollectionFollowups={setPublicCollectionFollowups}/>;
@@ -15995,7 +16529,7 @@ function App() {
           <button type="button" className={page==="dashboard"?"active":""} onClick={()=>setPage("dashboard")}><i><NavIcon id="dashboard" on={page==="dashboard"}/></i><span>الرئيسية</span></button>
           <button type="button" className={page==="contracts"?"active":""} onClick={()=>setPage("contracts")}><i><NavIcon id="contracts" on={page==="contracts"}/></i><span>العقود</span></button>
           <button type="button" className={page==="portfolio"?"active":""} onClick={()=>setPage("portfolio")}><i><NavIcon id="portfolio" on={page==="portfolio"}/></i><span>المالية</span></button>
-          <button type="button" className={page==="customers"?"active":""} onClick={()=>setPage("customers")}><i><NavIcon id="pastclients" on={page==="customers"}/></i><span>العملاء</span></button>
+          {qmrOwner&&<button type="button" className={page==="reports"?"active":""} onClick={()=>setPage("reports")}><i><NavIcon id="portfolio" on={page==="reports"}/></i><span>التقارير</span></button>}
           <button type="button" className={page==="qimaai"?"active":""} onClick={()=>openQimaAI(page)}><i><NavIcon id="qimaai" on={page==="qimaai"}/></i><span>قمة AI</span></button>
           <button type="button" className={page==="settings"?"active":""} onClick={()=>setPage("settings")}><i><NavIcon id="settings" on={page==="settings"}/></i><span>الإعدادات</span></button>
         </nav>
@@ -16020,6 +16554,8 @@ function App() {
         {page==="search" && <SearchPage contracts={publicContracts} investors={publicInvestors} settings={settings} payments={publicPayments} setPayments={setPublicPayments} toast={toast} setPage={setPage}/>} 
         {page==="qimaai" && <div style={{position:"fixed",top:0,left:0,right:0,bottom:0,zIndex:999,background:"#f4f4f6",overflowY:"auto"}}><QimaAI contracts={allVisibleContracts} investors={publicInvestors} payments={publicPayments} setPayments={setPublicPayments} settings={settings} doneIds={doneIds} markDone={markDone} daily={daily} setDaily={setDaily} loans={loans} zakatTx={publicZakatTx} pending={pending} bankTx={bankTx} invTxList={publicInvTxList} monthClose={monthClose} dailyOpen={dailyOpen} toast={toast} logAct={logAct} sourcePage={aiReturnPage} onOpenPage={target=>setPage(target)} goBack={()=>setPage(aiReturnPage||"dashboard")}/></div>}
         {page==="customers" && <UpgradesPage key={"customers-"+customersEntry} customerOnly initialCustomerTab={customersEntry} contracts={publicContracts} allContracts={allVisibleContracts} investors={publicInvestors} payments={publicPayments} activity={publicActivity} settings={settings} toast={toast} setPage={setPage} doneIds={doneIds} pastClients={pastClients} setPastClients={setPastClients} pastClientsReady={pastClientsReady} collectionFollowups={publicCollectionFollowups} setCollectionFollowups={setPublicCollectionFollowups} logAct={logAct} hiddenClientMatcher={isOwnerOnlyPastClient}/>} 
+        {page==="reports" && qmrOwner && <MonthlyReportsPage contracts={publicAllContracts} investors={publicInvestors} payments={publicPayments} doneIds={doneIds} settings={settings} txList={publicInvTxList} bankTx={bankTx} toast={toast} lastBuilt={qmrBuilt}/>}
+        {qmrOwner && qmrReady && <QmrAuto data={{contracts:publicAllContracts,investors:publicInvestors,payments:publicPayments,doneIds,settings,txList:publicInvTxList}} onBuilt={()=>setQmrBuilt(Date.now())}/>}
         {page==="contracts" && contractsHub}
         {page==="portfolio" && financeHub}
         {page==="privateAccounts" && <AccountsPage contracts={activeContracts} investors={investors} setInvestors={setInvestors} settings={settings} txList={invTxList} setTxList={setInvTxList} loans={loans} setLoans={setLoans} zakatTx={zakatTx} setZakatTx={setZakatTx} pending={pending} setPending={setPending} payments={payments} setPayments={setPayments} setContracts={setContracts} toast={toast} goBack={()=>{setPage("dashboard");setPrivateAccMode(false);}} privateAccMode={true} initialSubTab="inv" gsWrite={gsWrite} doneIds={doneIds}/>} 
