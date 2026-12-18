@@ -860,7 +860,9 @@ const dateLocal = dt => {
   return exact?raw:_businessYmd(dt);
 };
 // رمز المستثمر: يُعرض الرمز إن وُجد، وإلا الاسم الكامل
-const invLabel = inv => (inv && inv.code && String(inv.code).trim()) ? String(inv.code).trim() : (inv ? inv.name : "—");
+// بطلبه 18/12: الفرص تنعرض بأرقامها بس («الفرصة 8») بدون أي تعريف مثل الجيب أو المليون
+const invLabel = inv => {if(!inv)return "—";const n=opportunityNumber(inv);if(n!=null&&Number.isFinite(+n))return "الفرصة "+n;return (inv.code&&String(inv.code).trim())?String(inv.code).trim():inv.name;};
+const fundShow = f => String(f==null?"":f).replace(/\s*\([^)]*\)\s*$/,"").trim();
 // قاعدة موحّدة لترتيب الفرص رقمياً في جميع التبويبات.
 // تدعم الأرقام العربية والهندية، وتضع الفرص غير المرقمة بعد الفرص المرقمة.
 const _latinDigits = value => String(value==null?"":value)
@@ -1696,7 +1698,7 @@ function NewContractPage({investors, settings, contracts, onSave, toast, setInvT
         </div>
         <select style={{...styles.select,borderRadius:10,padding:"14px 16px",fontSize:16,fontWeight:700,border:"1px solid #e0d8c6",background:form.investorId?"#fefbf3":"#fff"}} value={form.investorId} onChange={e=>set("investorId",e.target.value)}>
           <option value="">— اختر المستثمر —</option>
-          {sortedInvestors(investors).map(i=><option key={i.id} value={i.id}>{invLabel(i)} ({i.fund})</option>)}
+          {sortedInvestors(investors).map(i=><option key={i.id} value={i.id}>{invLabel(i)}</option>)}
         </select>
       </div>
 
@@ -3390,7 +3392,7 @@ function ContractsPage({contracts,investors,settings,onDelete,onRestore,onUpdate
               <label style={{fontSize:14,fontWeight:700,color:C.ink2,display:"block",marginBottom:4}}>المستثمر (الصندوق)</label>
               <select style={styles.input} value={editForm.investorId||""} onChange={e=>setEditForm(f=>({...f,investorId:e.target.value}))}>
                 <option value="">— اختر المستثمر —</option>
-                {sortedInvestors(investors).map(i=><option key={i.id} value={String(i.id)}>{invLabel(i)} ({i.fund})</option>)}
+                {sortedInvestors(investors).map(i=><option key={i.id} value={String(i.id)}>{invLabel(i)}</option>)}
               </select>
             </div>
             <div style={{gridColumn:"1/-1"}}>
@@ -4310,7 +4312,7 @@ function FundsPanel({investors, contracts, settings, setInvestors, toast}){
                   {fundInvs.map(inv=>(
                     <button key={inv.id} style={{...styles.btnGold(),fontSize:14,padding:"4px 10px"}}
                       onClick={()=>setEditFund({inv,form:{name:inv.name,code:inv.code||"",fund:inv.fund,capital:String(inv.capital)}})}>
-                      {inv.fund}
+                      {invLabel(inv)}
                     </button>
                   ))}
                 </div>
@@ -14248,7 +14250,7 @@ function ContractReportsCenter({contracts,allContracts,investors,payments,doneId
 // ═══ أدوات مشتركة: المتأخرات وكشف العميل — تنحسب مباشرة من البيانات الحية ═══
 // الدورة من 21 إلى 20. المتأخر = قسط حل تاريخه لين 20 من آخر دورة مقفلة وما انسدد كاملاً.
 // أقساط الدورة الحالية ما تنحسب متأخرة لأن سدادات الرواتب تندخل قبل إقفال الدورة.
-const QLT_OPP_NAMES={3:"بدر",4:"القديم",5:"لفاء",6:"حامد",7:"المصاريف",8:"المليون",9:"الجيب",10:"المجموعة",11:"الأسهم",12:"عسل"};
+const QLT_OPP_NAMES={}; // بطلبه 18/12: بدون أسماء للفرص، أرقام بس
 const qltPad=n=>String(n).padStart(2,"0");
 const qltYmd=(y,m,d)=>y+"-"+qltPad(m)+"-"+qltPad(d);
 const qltAddMonths=(s,k)=>{const p=String(s||"").slice(0,10).split("-").map(Number);if(p.length<3||!p[0])return "";let y=p[0],m=p[1]+k;y+=Math.floor((m-1)/12);m=((m-1)%12+12)%12+1;const last=new Date(y,m,0).getDate();return qltYmd(y,m,Math.min(p[2],last));};
@@ -15200,7 +15202,7 @@ const qmrStmtBal=(bankTx,acct,cut)=>{let best=null;_arr(bankTx).forEach(t=>{if((
 const qmrN=v=>{const n=Math.round(+v||0);return n<0?"\u2212"+Math.abs(n).toLocaleString("en-US"):n.toLocaleString("en-US");};
 const qmrD=v=>{const n=Math.round(+v||0);return n===0?"—":qmrN(n);};
 const qmrPct=(a,b)=>b>0?(100*a/b).toFixed(1)+"%":"—";
-const qmrOppName=o=>"الفرصة "+o+(QLT_OPP_NAMES[o]?" ("+QLT_OPP_NAMES[o]+")":"");
+const qmrOppName=o=>"الفرصة "+o; // بطلبه 18/12: الفرص بأرقامها بس، بدون أسماء
 const qmrNumTxt=r=>r.num+(r.mig?" (قديم)":"");
 const QMR_REPORTS=[
   {id:"wealth",t:"جدول الثروة",d:"فرصك: المتبقي + الرصيد، والفرق عن الشهر اللي قبله"},
@@ -15236,26 +15238,37 @@ function QmrPage({title,lines,children,foot}){
 const QmrK=({l,v,s,cls})=><div className={"qmr-k "+(cls||"")}><small>{l}</small><b>{v}</b>{s?<em>{s}</em>:null}</div>;
 const qmrCycLine=snap=>"الدورة من "+qltShowDate(snap.start)+" إلى "+qltShowDate(snap.cut);
 
-function qmrPagesWealth(snap,prev,paper,live){
+// ◆ المحافظ الاستثمارية + السلف اللي على عبدالله للمؤسسة (اختياره 18/12: سلفته بس تنقص من الثروة)
+// extra = {portfolio:رقم, myLoans:[ids]} محفوظ في qima_owner/extra. السلفة لين تاريخ cut: الأصل + الإضافات − السداد (بتواريخها)
+const qmrLoanRem=(l,cut)=>{const d=x=>String(x||"").slice(0,10),ok=x=>!cut||!d(x)||d(x)<=cut;
+  const tot=(ok(l.date)?(+l.amount||0):0)+_arr(l.additions).filter(a=>ok(a.date)).reduce((t,a)=>t+(+a.amount||0),0);
+  const pd=_arr(l.payments).filter(p=>ok(p.date)).reduce((t,p)=>t+(+p.amount||0),0);return Math.max(0,tot-pd);};
+const qmrMyLoanIds=(extra,loans)=>extra&&Array.isArray(extra.myLoans)?extra.myLoans.map(String):_arr(loans).filter(l=>String(l&&l.name||"").replace(/\s+/g," ").trim()==="عبدالله لفاء").map(l=>String(l.id));
+const qmrExtra=(extra,loans,cut)=>{const ids=new Set(qmrMyLoanIds(extra,loans));const L=_arr(loans).filter(l=>l&&ids.has(String(l.id)));
+  const pf=+(extra&&extra.portfolio)||0,ln=L.reduce((t,l)=>t+qmrLoanRem(l,cut),0);return {pf,ln,net:pf-ln,on:pf>0||ln>0};};
+function qmrPagesWealth(snap,prev,paper,live,extra,loans){
+  const xN=qmrExtra(extra,loans,live?null:snap.cut),xP=prev?qmrExtra(extra,loans,prev.cut):null;
   const g=live?{mine:_arr(live.opps).filter(x=>QMR_MINE.includes(x.o))}:qmrGroups(snap),pNow=qmrPaperCalc(paper,snap.cut,!!live),pPrev=prev?qmrPaperCalc(paper,prev.cut):null;
   const prevOf=o=>{if(!prev)return null;const x=_arr(prev.opps).find(y=>y.o===o);return x?x.rem+x.bal:0;};
   const rows=QMR_MINE.map(o=>{const x=g.mine.find(y=>y.o===o)||{o,rem:0,bal:0};return {o,rem:x.rem,bal:x.bal,tot:x.rem+x.bal,prev:prevOf(o)};});
   const R=qmrSum(rows,x=>x.rem),B=qmrSum(rows,x=>x.bal),T=R+B,hasPaper=_arr(paper&&paper.contracts).length>0;
   const PT=prev?qmrSum(rows,x=>x.prev||0):null, paperPrev=pPrev?pPrev.rem:null;
-  const W=T+(hasPaper?pNow.rem:0), WP=prev?(PT+(hasPaper?paperPrev:0)):null;
+  const W=T+(hasPaper?pNow.rem:0)+xN.net, WP=prev?(PT+(hasPaper?paperPrev:0)+xP.net):null;
   const Df=({a,b})=>b==null?<td className="qmr-mut">—</td>:<td className={a-b>0?"qmr-pos":a-b<0?"qmr-neg":""}>{a-b>0?"+":""}{qmrD(a-b)}</td>;
   const pl=prev?qmrCycleName(prev.cut).replace("دورة ",""):"";
   return [<QmrPage key="w" title="١) جدول إجمالي الثروة" lines={[qmrCycLine(snap),live?"الأرصدة والورقية مباشرة من البرنامج · "+qltShowDate(live.today):"كما في يوم "+qltShowDate(snap.cut)]} foot="جدول الثروة">
-    <div className="qmr-ks"><QmrK cls="gold" l="إجمالي الثروة" v={qmrN(W)} s={qmrCycleName(snap.cut)}/><QmrK l="المتبقي على العملاء (فرصك)" v={qmrN(R)} s="الفرص 1، 2، 4، 7، 8، 9، 11"/><QmrK l="أرصدة الفرص" v={qmrN(B)} s="رأس المال − الصرف + السداد"/>
+    <div className="qmr-ks"><QmrK cls="gold" l="إجمالي الثروة" v={qmrN(W)} s={qmrCycleName(snap.cut)}/>{xN.on?<><QmrK l="فرصك (المتبقي + الرصيد)" v={qmrN(T)} s="الفرص 1، 2، 4، 7، 8، 9، 11"/><QmrK l="المحافظ − السلف اللي عليك" v={qmrD(xN.net)} s={qmrN(xN.pf)+" − "+qmrN(xN.ln)}/></>:<><QmrK l="المتبقي على العملاء (فرصك)" v={qmrN(R)} s="الفرص 1، 2، 4، 7، 8، 9، 11"/><QmrK l="أرصدة الفرص" v={qmrN(B)} s="رأس المال − الصرف + السداد"/></>}
       <QmrK l="الفرق عن الشهر اللي قبله" v={WP==null?"—":(W-WP>0?"+":"")+qmrN(W-WP)} s={WP==null?"أول شهر بالأرشيف":"عن "+qmrCycleName(prev.cut)} cls={WP==null?"":W-WP>=0?"pos":"neg"}/></div>
     <h3 className="qmr-h">جدول الثروة</h3>
     <table className="qmr-t"><thead><tr><th>البند</th><th>المتبقي على العملاء</th><th>الرصيد</th><th>المجموع</th><th>{prev?"مجموع "+pl:"الشهر اللي قبله"}</th><th>الفرق</th></tr></thead><tbody>
       {rows.map(x=><tr key={x.o}><td className="n">{qmrOppName(x.o)}</td><td>{qmrD(x.rem)}</td><td className={x.bal<0?"qmr-neg":""}>{qmrD(x.bal)}</td><td><b className={x.tot<0?"qmr-neg":""}>{qmrD(x.tot)}</b></td><td>{x.prev==null?"—":qmrD(x.prev)}</td><Df a={x.tot} b={x.prev}/></tr>)}
       <tr className="sub"><td className="n">مجموع البرنامج</td><td>{qmrN(R)}</td><td>{qmrN(B)}</td><td>{qmrN(T)}</td><td>{PT==null?"—":qmrN(PT)}</td><Df a={T} b={PT}/></tr>
       <tr><td className="n">الأقساط الورقية (المتبقي)</td><td>{hasPaper?qmrN(pNow.rem):"—"}</td><td>—</td><td><b>{hasPaper?qmrN(pNow.rem):"ناقص"}</b></td><td>{paperPrev==null||!hasPaper?"—":qmrN(paperPrev)}</td>{hasPaper?<Df a={pNow.rem} b={paperPrev}/>:<td>—</td>}</tr>
+      {xN.on?<><tr><td className="n">المحافظ الاستثمارية</td><td>—</td><td>{qmrN(xN.pf)}</td><td><b>{qmrN(xN.pf)}</b></td><td>{xP?qmrN(xP.pf):"—"}</td><Df a={xN.pf} b={xP?xP.pf:null}/></tr>
+      <tr><td className="n">السلف المطلوبة للمؤسسة (عليك)</td><td>—</td><td className="qmr-neg">{qmrD(-xN.ln)}</td><td><b className="qmr-neg">{qmrD(-xN.ln)}</b></td><td>{xP?qmrD(-xP.ln):"—"}</td><Df a={-xN.ln} b={xP?-xP.ln:null}/></tr></>:null}
       <tr className="tot"><td className="n">إجمالي الثروة</td><td></td><td></td><td>{qmrN(W)}</td><td>{WP==null?"—":qmrN(WP)}</td><td>{WP==null?"—":(W-WP>0?"+":"")+qmrD(W-WP)}</td></tr>
     </tbody></table>
-    <div className="qmr-note">◆ الجدول لفرصك بس (بدون فرص المستثمرين ومحفظة الأسهم). المجموع = المتبقي على العملاء + الرصيد.<br/>{live?<>◆ أرصدة الفرص والمتبقي والأقساط الورقية مباشرة من البرنامج (كل السدادات والحركات لين اليوم {qltShowDate(live.today)})، والمقارنة مع {prev?qmrCycleName(prev.cut):"الشهر اللي قبله"}.</>:<>◆ الأرقام كما في يوم {qltShowDate(snap.cut)}: أي سداد أو حركة بعده تدخل في الشهر الجاي.</>} <span className="qmr-pos">أخضر = زيادة</span>، <span className="qmr-neg">أحمر = نقص</span>.{hasPaper?null:<><br/>◆ الأقساط الورقية ما انعبت للحين: الإجمالي يتحدث لحاله أول ما تعبيها.</>}</div>
+    <div className="qmr-note">◆ الجدول لفرصك بس (بدون فرص المستثمرين ومحفظة الأسهم). المجموع = المتبقي على العملاء + الرصيد.{xN.on?<><br/>◆ المحافظ الاستثمارية: القيمة اللي كتبتها. السلف: تنسحب من صفحة السلف (السلفة + الإضافات − المسدد) للسلف المعلّم عليها إنها عليك.</>:null}<br/>{live?<>◆ أرصدة الفرص والمتبقي والأقساط الورقية مباشرة من البرنامج (كل السدادات والحركات لين اليوم {qltShowDate(live.today)})، والمقارنة مع {prev?qmrCycleName(prev.cut):"الشهر اللي قبله"}.</>:<>◆ الأرقام كما في يوم {qltShowDate(snap.cut)}: أي سداد أو حركة بعده تدخل في الشهر الجاي.</>} <span className="qmr-pos">أخضر = زيادة</span>، <span className="qmr-neg">أحمر = نقص</span>.{hasPaper?null:<><br/>◆ الأقساط الورقية ما انعبت للحين: الإجمالي يتحدث لحاله أول ما تعبيها.</>}</div>
   </QmrPage>];
 }
 
@@ -15405,7 +15418,7 @@ function qmrPagesTotal(snap,hist){
 }
 const qmrPagesFor=(id,ctx)=>{const {snap,prev,paper,bank}=ctx;
   if(String(id).startsWith("pc:"))return qmrPagesPaperClient(paper,String(id).slice(3));
-  return id==="wealth"?qmrPagesWealth(snap,prev,paper,ctx.live):id==="paper"?qmrPagesPaper(snap,paper,ctx.live):id==="late"?qmrPagesLate(snap):id==="bank"?qmrPagesBank(snap,bank):id==="default"?qmrPagesDefault(snap):id==="flow"?qmrPagesFlow(snap,paper):id==="total"?qmrPagesTotal(snap,ctx.hist):qmrPagesProfit(snap);};
+  return id==="wealth"?qmrPagesWealth(snap,prev,paper,ctx.live,ctx.extra,ctx.loans):id==="paper"?qmrPagesPaper(snap,paper,ctx.live):id==="late"?qmrPagesLate(snap):id==="bank"?qmrPagesBank(snap,bank):id==="default"?qmrPagesDefault(snap):id==="flow"?qmrPagesFlow(snap,paper):id==="total"?qmrPagesTotal(snap,ctx.hist):qmrPagesProfit(snap);};
 
 // ◆ عرض التقرير (فوق الصفحة) + PDF + طباعة
 function QmrViewer({ids,ctx,title,onClose,auto}){
@@ -15530,6 +15543,27 @@ function QmrPaperFiles({paper,setPaper,toast}){
     if(await save({...P,pays},q2.id?"انعدل السداد":"انحفظ السداد"))setPay(null);}
 }
 
+// ◆ خانة المحافظ الاستثمارية والسلف اللي عليك
+function QmrExtraBox({extra,setExtra,loans,toast}){
+  const [pf,setPf]=React.useState(extra.portfolio!=null?String(extra.portfolio):"");const [ids,setIds]=React.useState(()=>qmrMyLoanIds(extra,loans));
+  const [all,setAll]=React.useState(false);const [saving,setSaving]=React.useState(false);
+  const L=_arr(loans).filter(Boolean).map(l=>({l,rem:qmrLoanRem(l,null)})).sort((a,b)=>(ids.includes(String(b.l.id))-ids.includes(String(a.l.id)))||b.rem-a.rem);
+  const shown=all?L:L.filter(x=>ids.includes(String(x.l.id))||L.indexOf(x)<5);
+  const sum=L.filter(x=>ids.includes(String(x.l.id))).reduce((t,x)=>t+x.rem,0);
+  const dirty=String(extra.portfolio??"")!==String(pf===""?"":+pf)||JSON.stringify(qmrMyLoanIds(extra,loans).slice().sort())!==JSON.stringify(ids.slice().sort())||!Array.isArray(extra.myLoans);
+  const save=async()=>{setSaving(true);const next={...extra,portfolio:+pf||0,myLoans:ids,savedAt:new Date().toISOString()};
+    try{await qmrWrite("extra",next);setExtra(next);toast&&toast("انحفظت المحافظ والسلف");}catch(e){alert("ما انحفظ: "+(e&&e.message||"تأكد من الإنترنت"));}setSaving(false);};
+  const tog=id=>setIds(v=>v.includes(id)?v.filter(x=>x!==id):[...v,id]);
+  return <div className="qpf-box qmx"><h3>المحافظ والسلف <span>تدخل في جدول الثروة · خاص فيك</span></h3>
+    <div className="qmx-g"><div><label className="qmx-l">قيمة المحافظ الاستثمارية<input className="qmr-in" type="number" inputMode="decimal" placeholder="مثلاً 1650000" value={pf} onChange={e=>setPf(e.target.value)}/></label>
+      <div className="qmx-sum"><span>المحافظ</span><b>{qmrN(+pf||0)}</b></div><div className="qmx-sum"><span>السلف اللي عليك</span><b className="qmr-neg">{qmrD(-sum)}</b></div><div className="qmx-sum t"><span>تنضاف للثروة</span><b>{qmrD((+pf||0)-sum)}</b></div>
+      <button type="button" className="qmr-b g qpf-big" disabled={saving||!dirty} onClick={save}>{saving?"يحفظ...":"حفظ"}</button></div>
+    <div><div className="qmx-l">السلف اللي عليك (علّم عليها)</div>
+      {shown.map(({l,rem})=>{const on=ids.includes(String(l.id));return <button type="button" key={l.id} className={"qmx-ln"+(on?" on":"")} onClick={()=>tog(String(l.id))}><i>{on?"✓":""}</i><span>{l.name}{l.note?" · "+l.note:""}</span><b>{qmrN(rem)}</b></button>;})}
+      {L.length>shown.length||all?<button type="button" className="qmx-more" onClick={()=>setAll(!all)}>{all?"أقل":"باقي السلف ("+L.length+" سلفة)"}</button>:null}
+      {!L.length?<div className="qmr-mut">ما فيه سلف بالبرنامج.</div>:null}</div></div>
+  </div>;
+}
 // ◆ خانة الأقساط الورقية: تعليم مين سدد في الدورة + إضافة عقد + استيراد
 function QmrPaperBox({paper,setPaper,cycEnd,toast}){
   const P=paper||{contracts:[],pays:[]};
@@ -15587,25 +15621,25 @@ function QmrBankBox({bank,setBank,cycEnd,bankTx,toast}){
   </div>;
 }
 
-function MonthlyReportsPage({contracts,investors,payments,doneIds,settings,txList,bankTx,toast,lastBuilt}){
-  const [arch,setArch]=React.useState(null);const [paper,setPaper]=React.useState(null);const [bank,setBank]=React.useState(null);
+function MonthlyReportsPage({contracts,investors,payments,doneIds,settings,txList,bankTx,toast,lastBuilt,loans}){
+  const [extra,setExtra]=React.useState(null);const [arch,setArch]=React.useState(null);const [paper,setPaper]=React.useState(null);const [bank,setBank]=React.useState(null);
   const [err,setErr]=React.useState("");const [sel,setSel]=React.useState(null);const [view,setView]=React.useState(null);const [busy,setBusy]=React.useState(false);
   const today=todayLocal(),lastCut=qmrCutFor(today),nextCut=qltAddMonths(lastCut,1);
-  const load=React.useCallback(async()=>{try{await qmrWaitFb();const [a,p,b]=await Promise.all([qmrReadArchive(),qmrRead("paper"),qmrRead("bank")]);setArch(a);setPaper(p||{contracts:[],pays:[]});setBank(b||{});setErr("");}
+  const load=React.useCallback(async()=>{try{await qmrWaitFb();const [a,p,b,x]=await Promise.all([qmrReadArchive(),qmrRead("paper"),qmrRead("bank"),qmrRead("extra")]);setExtra(x||{});setArch(a);setPaper(p||{contracts:[],pays:[]});setBank(b||{});setErr("");}
     catch(e){setErr(e&&e.code==="permission-denied"?"ما عندك صلاحية على التقارير.":"تعذر تحميل التقارير: "+(e&&e.message||""));}},[]);
   React.useEffect(()=>{load();},[load,lastBuilt]);
   const keys=arch?Object.keys(arch).sort().reverse():[];
   const cur=sel&&arch&&arch[sel]?sel:keys[0];const snap=cur?arch[cur]:null;
   const prevKey=snap?qmrKey(qltAddMonths(snap.cut,-1)):null,prev=prevKey&&arch?arch[prevKey]||null:null;
   const hist=React.useMemo(()=>{try{return qmrTotalHist({contracts,investors,payments,doneIds,settings,txList},lastCut);}catch(e){console.warn("إجمالي المؤسسة:",e&&e.message);return [];}},[contracts,investors,payments,doneIds,settings,txList,lastCut]);
-  const ctx=snap?{snap,prev,paper,bank,hist}:null;
+  const ctx=snap?{snap,prev,paper,bank,hist,extra,loans}:null;
   const d=+today.slice(8,10),entryEnd=(d>=21&&d<=25)?lastCut:nextCut;
   const [boxEnd,setBoxEnd]=React.useState(null);const bEnd=boxEnd||entryEnd;
   const buildNow=async()=>{setBusy(true);try{const s=await qmrBuildAndSave({contracts,investors,payments,doneIds,settings,txList},lastCut);setArch(a=>({...(a||{}),[s.key]:s}));setSel(s.key);toast&&toast("انبنت تقارير "+qmrCycleName(lastCut));}catch(e){alert("تعذر البناء: "+(e&&e.message||""));}setBusy(false);};
   const paperOk=_arr(paper&&paper.contracts).length>0,bankOk=!!(snap&&bank&&bank[snap.key]&&QMR_ACCTS.every(([k])=>bank[snap.key][k]!=null));
   const status=id=>id==="paper"?(paperOk?["جاهز",""]:["ناقص: العقود الورقية","w"]):id==="bank"?(bankOk?["جاهز",""]:["ناقص: أرصدة الكشف","w"]):["جاهز",""];
   const kpi=id=>{if(!snap)return ["",""];const all=_arr(snap.opps);
-    if(id==="wealth"){const m=(live?live.opps:all).filter(x=>QMR_MINE.includes(x.o));return ["إجمالي الثروة",qmrN(qmrSum(m,x=>x.rem+x.bal)+(paperOk?qmrPaperCalc(paper,snap.cut,!!live).rem:0))];}
+    if(id==="wealth"){const m=(live?live.opps:all).filter(x=>QMR_MINE.includes(x.o));return ["إجمالي الثروة",qmrN(qmrSum(m,x=>x.rem+x.bal)+(paperOk?qmrPaperCalc(paper,snap.cut,!!live).rem:0)+qmrExtra(extra,loans,live?null:snap.cut).net)];}
     if(id==="paper")return ["المتبقي",paperOk?qmrN(qmrPaperCalc(paper,snap.cut,!!live).rem):"—"];
     if(id==="late")return ["المتأخر",qmrN(qmrSum(_arr(snap.late),x=>x.late))];
     if(id==="bank"){const b=bank&&bank[snap.key],j=qmrJardBank(snap.cut);if(!bankOk)return ["الفرق","تكتب الأرصدة"];const t=qmrSum(QMR_ACCTS,([k])=>+b[k]||0);return ["الفرق",j==null?"الجرد ما اعتمد":(t-j>0?"+":"")+qmrN(t-j)];}
@@ -15623,8 +15657,8 @@ function MonthlyReportsPage({contracts,investors,payments,doneIds,settings,txLis
   // آخر شهر: أرصدة الفرص والمتبقي والورقية مباشرة من البرنامج (طلبه 18/12). الأشهر القديمة بالأرشيف تبقى على يوم 20 حقها
   const live=snap&&cur===keys[0]?{today,opps:mgr.map(x=>({o:x.o,bal:x.bal,rem:x.rem}))}:null;
   const hk=(()=>{if(!snap)return null;const all=_arr(snap.opps),m=(live?live.opps:all).filter(x=>QMR_MINE.includes(x.o));
-    const pr=paperOk?qmrPaperCalc(paper,snap.cut,!!live).rem:0,w=qmrSum(m,x=>x.rem+x.bal)+pr;
-    const pw=prev?qmrSum(_arr(prev.opps).filter(x=>QMR_MINE.includes(x.o)),x=>x.rem+x.bal)+(paperOk?qmrPaperCalc(paper,prev.cut).rem:0):null;
+    const pr=paperOk?qmrPaperCalc(paper,snap.cut,!!live).rem:0,w=qmrSum(m,x=>x.rem+x.bal)+pr+qmrExtra(extra,loans,live?null:snap.cut).net;
+    const pw=prev?qmrSum(_arr(prev.opps).filter(x=>QMR_MINE.includes(x.o)),x=>x.rem+x.bal)+(paperOk?qmrPaperCalc(paper,prev.cut).rem:0)+qmrExtra(extra,loans,prev.cut).net:null;
     const h=_arr(hist).find(r=>r.cut===snap.cut);const tot=live?qmrSum(live.opps,x=>(+x.bal||0)+(+x.rem||0)):h?h.tot:qmrSum(all,x=>(+x.bal||0)+(+x.rem||0));
     const late=qmrSum(_arr(snap.late),x=>x.late),due=qmrSum(all.filter(x=>x.n>0),x=>x.due);
     return {tot,totPct:live?"مباشر الحين · كل الفرص: النقد + المتبقي":h&&h.pct!=null?qmrSgP(h.pct)+" عن الشهر اللي قبله":"كل الفرص: النقد + المتبقي",w,wDiff:pw==null?"الفرق يطلع من الشهر الجاي":"عن الشهر اللي قبله "+qmrSgn(w-pw),
@@ -15636,10 +15670,10 @@ function MonthlyReportsPage({contracts,investors,payments,doneIds,settings,txLis
   const Bar=({p})=>p==null?<span className="qmr-mu">—</span>:<span className="qmr-bw"><span className="qmr-bb"><i className={p>=80?"g":p>=60?"a":"r"} style={{width:Math.min(100,p)+"%"}}></i></span><b className={p>=80?"g":p>=60?"a":"r"}>{p}%</b></span>;
   const Grp=({title,list})=>{const t=sumM(list);return <div className="qmr-box"><h3><i className="qmr-dm">◆</i>{title}</h3>
     <div className="qmr-mtw"><table className="qmr-mt"><thead><tr><th>الفرصة</th><th>الرصيد النقدي</th><th>المتبقي على العملاء</th><th>المتأخر</th><th>تحصيل الدورة المقفلة</th><th>العقود</th></tr></thead><tbody>
-      {list.map(x=><tr key={x.o}><td className="n"><i className="qmr-dm">◆</i>الفرصة {x.o} <small>{QLT_OPP_NAMES[x.o]||""}</small></td><td className={x.bal<0?"neg":""}>{money(x.bal)}</td><td>{x.rem?NUM(Math.round(x.rem)):"—"}</td><td className="red">{x.late?NUM(Math.round(x.late)):"—"}</td><td><Bar p={mp(x)}/></td><td>{x.n||"—"}</td></tr>)}
+      {list.map(x=><tr key={x.o}><td className="n"><i className="qmr-dm">◆</i>الفرصة {x.o}</td><td className={x.bal<0?"neg":""}>{money(x.bal)}</td><td>{x.rem?NUM(Math.round(x.rem)):"—"}</td><td className="red">{x.late?NUM(Math.round(x.late)):"—"}</td><td><Bar p={mp(x)}/></td><td>{x.n||"—"}</td></tr>)}
       <tr className="tot"><td className="n">المجموع</td><td className={t.bal<0?"neg":""}>{money(t.bal)}</td><td>{NUM(Math.round(t.rem))}</td><td className="red">{NUM(Math.round(t.late))}</td><td><Bar p={mp(t)}/></td><td>{t.n}</td></tr>
     </tbody></table></div>
-    <div className="qmr-mc">{list.map(x=><div className="qmr-mci" key={x.o}><div className="qmr-r"><b><i className="qmr-dm">◆</i>الفرصة {x.o} <small>{QLT_OPP_NAMES[x.o]||""}</small></b><strong className={x.bal<0?"neg":""}>{money(x.bal)}</strong></div>
+    <div className="qmr-mc">{list.map(x=><div className="qmr-mci" key={x.o}><div className="qmr-r"><b><i className="qmr-dm">◆</i>الفرصة {x.o}</b><strong className={x.bal<0?"neg":""}>{money(x.bal)}</strong></div>
       <div className="qmr-r qmr-mu"><span>متبقي {NUM(Math.round(x.rem))} · {x.n} عقد</span><span className="red">{x.late?"متأخر "+NUM(Math.round(x.late)):"بدون متأخر"}</span></div><Bar p={mp(x)}/></div>)}
       <div className="qmr-mci tot"><div className="qmr-r"><b>المجموع</b><strong className={t.bal<0?"neg":""}>{money(t.bal)}</strong></div><div className="qmr-r qmr-mu"><span>متبقي {NUM(Math.round(t.rem))}</span><span className="red">متأخر {NUM(Math.round(t.late))}</span></div></div></div>
   </div>;};
@@ -15652,7 +15686,7 @@ function MonthlyReportsPage({contracts,investors,payments,doneIds,settings,txLis
       <p>{snap?"دورة "+qmrCycleName(snap.cut)+" · من "+qmrDM(snap.start)+" إلى "+qltShowDate(snap.cut)+" · ":""}الجاية تطلع لحالها يوم {qmrDM(nextCut.slice(0,8)+"21")}</p></div>
       <div className="qmr-cyc">{!arch?<span className="off">يحمّل...</span>:keys.map(k=><button type="button" key={k} className={k===cur?"on":""} onClick={()=>setSel(k)}>{qmrCycleName(arch[k].cut)}</button>)}<span className="off">{qmrCycleName(nextCut)} · يوم {qmrDM(nextCut.slice(0,8)+"21")}</span></div></div>
       {hk?<div className="qmr-kp"><div className="gd"><small>إجمالي المؤسسة</small><b>{qmrN(hk.tot)}</b><em>{hk.totPct}</em></div>
-        <div><small>ثروتك (فرصك + الورقية){live?" · مباشر":""}</small><b>{qmrN(hk.w)}</b><em>{hk.wDiff}</em></div>
+        <div><small>ثروتك{live?" · مباشر":""}</small><b>{qmrN(hk.w)}</b><em>{hk.wDiff}</em></div>
         <div><small>المتأخر حتى {qmrDM(snap.cut)}</small><b>{qmrN(hk.late)}</b><em>{hk.lateTxt}</em></div>
         <div><small>تحصيل الدورة المقفلة</small><b>{colPct==null?"—":colPct+"%"}</b><em>{snapCol?qmrN(snapCol.col)+" من "+qmrN(snapCol.due):""}</em></div></div>
        :<div className="qmr-kp1">{arch?"التقارير ما انبنت للحين":"يحمّل..."}{arch&&!arch[qmrKey(lastCut)]?<button type="button" className="qmr-b g" disabled={busy} onClick={buildNow}>{busy?"يبني...":"ابنِ تقارير "+qmrCycleName(lastCut)+" الحين"}</button>:null}</div>}
@@ -15676,6 +15710,7 @@ function MonthlyReportsPage({contracts,investors,payments,doneIds,settings,txLis
       <div className="qmr-note2" style={{marginTop:0,marginBottom:10}}><i className="qmr-dm">◆</i>لو عبيتها بعد يوم 21 تتحدث التقارير لحالها.</div>
       {paper&&bank?<>
         <QmrPaperFiles paper={paper} setPaper={setPaper} toast={toast}/>
+        {extra?<QmrExtraBox extra={extra} setExtra={setExtra} loans={loans} toast={toast}/>:null}
         <div className="qmr-sec qmr-bsec">أرصدة البنك يوم 20<small>تكتبها من كشف البنك، والبرنامج يقارنها بالجرد</small></div>
         <div className="qmr-seg">{[lastCut,nextCut].map(e=><button type="button" key={e} className={e===bEnd?"on":""} onClick={()=>setBoxEnd(e)}>{qmrCycleName(e)}</button>)}</div>
         <div className="qmr-ins one"><QmrBankBox bank={bank} setBank={setBank} cycEnd={bEnd} bankTx={bankTx} toast={toast}/></div></>:<div className="qmr-mut">يحمّل...</div>}
@@ -15685,6 +15720,13 @@ function MonthlyReportsPage({contracts,investors,payments,doneIds,settings,txLis
 }
 
 const QMR_CSS=`
+.qmx-g{display:grid;grid-template-columns:320px 1fr;gap:18px;align-items:start}.qmx-l{display:block;font-size:13.5px;font-weight:800;color:#6b7280;margin-bottom:6px}.qmr .qmx .qmr-in{display:block;width:100%;margin-top:4px;font-size:17px;padding:10px 12px}
+.qmx-sum{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid #eee5d4;font-weight:800;font-size:14.5px}.qmx-sum.t{border-bottom:0;border-top:2px solid #0b2138;font-size:16px}
+.qmr .qmx-ln{all:unset;cursor:pointer;box-sizing:border-box;display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border:1px solid #eee5d4;border-radius:10px;margin-bottom:6px;font-weight:700;font-size:14px;background:#fff;font-family:inherit}.qmr .qmx-ln.on{border-color:#c8922a;background:#fff7e2}
+.qmx-ln i{width:18px;height:18px;border-radius:5px;border:2px solid #c8b78f;display:grid;place-items:center;font-style:normal;font-size:12px;color:#fff;flex:none}.qmx-ln.on i{background:#c8922a;border-color:#c8922a}.qmx-ln span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qmr .qmx-more{all:unset;cursor:pointer;display:block;text-align:center;width:100%;color:#8a6a22;font-weight:800;font-size:13.5px;padding:4px;font-family:inherit}
+@media(max-width:760px){.qmx-g{grid-template-columns:1fr}}
+
 .qpf{display:flex;flex-direction:column;gap:12px}
 .qpf-top{background:linear-gradient(155deg,#0a1c2e,#10294a 60%,#0a1c2e);border:1px solid #c8922a;border-radius:20px;padding:16px 20px;color:#fff;display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr 1fr;gap:12px;align-items:center}
 .qmr .qpf-top h2{margin:0;font-size:23px;color:#fff;font-weight:900}.qpf-top h2 small{display:block;color:#c9d3dd;font-size:13px;font-weight:700;margin-top:3px}
@@ -16822,7 +16864,7 @@ function App() {
         {page==="search" && <SearchPage contracts={publicContracts} investors={publicInvestors} settings={settings} payments={publicPayments} setPayments={setPublicPayments} toast={toast} setPage={setPage}/>} 
         {page==="qimaai" && <div style={{position:"fixed",top:0,left:0,right:0,bottom:0,zIndex:999,background:"#f4f4f6",overflowY:"auto"}}><QimaAI contracts={allVisibleContracts} investors={publicInvestors} payments={publicPayments} setPayments={setPublicPayments} settings={settings} doneIds={doneIds} markDone={markDone} daily={daily} setDaily={setDaily} loans={loans} zakatTx={publicZakatTx} pending={pending} bankTx={bankTx} invTxList={publicInvTxList} monthClose={monthClose} dailyOpen={dailyOpen} toast={toast} logAct={logAct} sourcePage={aiReturnPage} onOpenPage={target=>setPage(target)} goBack={()=>setPage(aiReturnPage||"dashboard")}/></div>}
         {page==="customers" && <UpgradesPage key={"customers-"+customersEntry} customerOnly initialCustomerTab={customersEntry} contracts={publicContracts} allContracts={allVisibleContracts} investors={publicInvestors} payments={publicPayments} activity={publicActivity} settings={settings} toast={toast} setPage={setPage} doneIds={doneIds} pastClients={pastClients} setPastClients={setPastClients} pastClientsReady={pastClientsReady} collectionFollowups={publicCollectionFollowups} setCollectionFollowups={setPublicCollectionFollowups} logAct={logAct} hiddenClientMatcher={isOwnerOnlyPastClient}/>} 
-        {page==="reports" && qmrOwner && <MonthlyReportsPage contracts={publicAllContracts} investors={publicInvestors} payments={publicPayments} doneIds={doneIds} settings={settings} txList={publicInvTxList} bankTx={bankTx} toast={toast} lastBuilt={qmrBuilt}/>}
+        {page==="reports" && qmrOwner && <MonthlyReportsPage contracts={publicAllContracts} investors={publicInvestors} payments={publicPayments} doneIds={doneIds} settings={settings} txList={publicInvTxList} bankTx={bankTx} toast={toast} lastBuilt={qmrBuilt} loans={loans}/>}
         {qmrOwner && qmrReady && <QmrAuto data={{contracts:publicAllContracts,investors:publicInvestors,payments:publicPayments,doneIds,settings,txList:publicInvTxList}} onBuilt={()=>setQmrBuilt(Date.now())}/>}
         {page==="contracts" && contractsHub}
         {page==="portfolio" && financeHub}
