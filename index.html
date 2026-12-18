@@ -2422,7 +2422,7 @@ function ContractsPage({contracts,investors,settings,onDelete,onRestore,onUpdate
   // تاريخ بداية الدورة الحالية
   const _doC = (dailyOpen && typeof dailyOpen==="object" && !Array.isArray(dailyOpen)) ? dailyOpen : {};
   const _baseC = _doC.__base && typeof _doC.__base==="object" ? _doC.__base : null;
-  const baseDateC = _baseC ? _baseC.date : "0000-00-00";
+  const baseDateC = (typeof qcalStart==="function"&&typeof qcalOpenKey==="function") ? qcalStart(qcalOpenKey()) : (_baseC ? _baseC.date : "0000-00-00"); // فاصل الشهر الجديد = بداية الشهر المفتوح
   const activeCount = monthlyFiltered.filter(c=>!isEndedContract(c)).length;
   const completedCount = monthlyFiltered.filter(isEndedContract).length;
   const deferCount = deferList.length;
@@ -6552,8 +6552,10 @@ function MonthlyPortfolio({contracts, allContracts, investors, settings, payment
     // الإغلاق يقفل الشهر المفتوح الحين (طلبه 18/12). نهايته = يوم الإغلاق نفسه، بدون أي ربط بيوم 20
     const openKey = qcalOpenKey();
     const closeYM = _qcAdd(openKey,-1).slice(0,7);
-    const closeEnd = todayStr;
-    const newBaseDate = _qcNext(closeEnd);
+    // السدادات اللي سجلها قبل الإغلاق بتاريخ قدّام (مثل رواتب الشهر بتاريخ 20) تبقى في الشهر المقفول (18/12)
+    const _futPays=[..._arr(payments),..._arr(accountPayments)].map(p=>String((p&&p.date)||"").slice(0,10)).filter(d=>d>todayStr&&d<=openKey);
+    const closeEnd = _futPays.length ? _futPays.reduce((m,d)=>d>m?d:m,todayStr) : todayStr;
+    const newBaseDate = _qcNext(todayStr); // الصندوق (اليومية) يبدأ من بكرة دايماً
     const carried = baseAmount + _arr(daily).filter(d=>d.date>=baseDate && d.date<newBaseDate && d.channel!=="transfer")
       .reduce((s,d)=>{const t=DAILY_TYPES.find(x=>x.key===d.type);return s+(t?t.sign:1)*(d.amount||0);},0);
     return {closeYM,newBaseDate,carried,_do,closeEnd,closeFrom:qcalStart(openKey)};
@@ -6899,7 +6901,7 @@ function QP2CloseSheet({E,plan,onCancel,onConfirm}){
     <div className="qp2-hd" style={{marginBottom:10}}><div><small>إقفال الدورة</small><h2>{qp2MLabel(plan.closeYM)}</h2><div className="sub">الزر يشتغل بعد ما تخلص القائمة</div></div></div>
     <div className="qp2-card">
       {items.map(([k,l,s])=><div key={k} className="qp2-chk" onClick={()=>setCk(p=>({...p,[k]:!p[k]}))}><i className={ck[k]?"on":""}>{ck[k]?"✓":""}</i><div>{l}{s&&<small>{s}</small>}</div></div>)}
-      <div className="qp2-s" style={{marginTop:10}}>بداية الصندوق الجديدة: <b>{plan.newBaseDate}</b> · الرصيد النقدي المرحّل: <b>{SAR(plan.carried)}</b></div>
+      {plan.closeEnd>todayLocal()?<div className="qp2-s" style={{marginTop:10}}>فيه سدادات مسجلة بتاريخ <b>{qltShowDate(plan.closeEnd)}</b> تنحسب على الشهر اللي تقفله، والشهر الجديد يبدأ بعدها</div>:null}<div className="qp2-s" style={{marginTop:10}}>بداية الصندوق الجديدة: <b>{plan.newBaseDate}</b> · الرصيد النقدي المرحّل: <b>{SAR(plan.carried)}</b></div>
       <div className="qp2-s">التحويلات البنكية ما تدخل رصيد الصندوق، ولا ينحذف أي عقد أو سداد أو يومية.</div>
       <div className="qp2-s">لقطة الإقفال تحفظ: المستحق والمسدد والمتأخر وأعماره، المتبقي، ورصيد كل فرصة.</div>
       <div className="qp2-act" style={{marginTop:12}}>
@@ -15250,7 +15252,7 @@ function QmrAuto({data,onBuilt}){
     const today=todayLocal(),cut=qmrCutFor(today);if(!cut)return;
     const old=await qmrRead("mr_"+qmrKey(cut));
     // تنبني أول ما ينقفل الشهر، وبعدها تثبت. تنعاد بس لو انبنت قبل الإغلاق أو بنسخة أقدم من الحساب
-    const _cAt=(data.monthClose&&data.monthClose[cut.slice(0,7)]&&data.monthClose[cut.slice(0,7)].closedAt)||""; // لو تراجع وقفل من جديد تنبني من جديد
+    const _mk=_qcAdd(cut,-1).slice(0,7),_cAt=(data.monthClose&&data.monthClose[_mk]&&data.monthClose[_mk].closedAt)||""; // مفتاح الإغلاق = شهر بداية الدورة // لو تراجع وقفل من جديد تنبني من جديد
     if(old&&(+old.v||0)>=QMR_VER&&old.closedEnd&&old.closedEnd===(QCAL.ends[cut]||"")&&(!_cAt||String(old.builtAt||"")>=_cAt))return;
     if(!_arr(data.contracts).length)return;
     const snap=await qmrBuildAndSave(data,cut);if(alive&&onBuilt)onBuilt(snap);
