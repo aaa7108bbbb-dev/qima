@@ -1004,11 +1004,12 @@ const _qcAdd=(key,n)=>{const p=String(key).split("-").map(Number);let y=p[0],m=p
 const _qcK20=d=>{const p=String(d).split("-").map(Number);if(!p[0])return "";return p[2]>=21?_qcAdd(p[0]+"-"+_qcP(p[1])+"-20",1):p[0]+"-"+_qcP(p[1])+"-20";};
 const _qcNext=d=>{const p=String(d).split("-").map(Number);const t=new Date(p[0],p[1]-1,p[2]+1);return _qcD(t);};
 const _qcToday=()=>_qcD(new Date());
-const QCAL={ends:{},last:""};
+const QCAL={ends:{},last:"",at:{}};
 // يبني التقويم من سجل الإغلاقات. يرجع توقيع يتغير مع كل إغلاق
-function qcalSet(monthClose){const ends={};Object.keys(monthClose||{}).forEach(ym=>{if(!/^\d{4}-\d{2}$/.test(ym))return;const v=monthClose[ym]||{};const key=_qcAdd(ym+"-20",1);
-    const to=/^\d{4}-\d{2}-\d{2}$/.test(String(v.cycleTo||""))?String(v.cycleTo):key;ends[key]=to;});
-  QCAL.ends=ends;QCAL.last=Object.keys(ends).sort().pop()||"";return QCAL.last+"|"+(ends[QCAL.last]||"");}
+function qcalSet(monthClose){const ends={},at={};Object.keys(monthClose||{}).forEach(ym=>{if(!/^\d{4}-\d{2}$/.test(ym))return;const v=monthClose[ym]||{};const key=_qcAdd(ym+"-20",1);
+    const to=/^\d{4}-\d{2}-\d{2}$/.test(String(v.cycleTo||""))?String(v.cycleTo):key;ends[key]=to;
+    if(v.closedOn&&v.closedAt){const t=Date.parse(v.closedAt);if(t)at[key]=t;}});
+  QCAL.ends=ends;QCAL.at=at;QCAL.last=Object.keys(ends).sort().pop()||"";return QCAL.last+"|"+(ends[QCAL.last]||"");}
 // الشهر المفتوح الحين
 const qcalOpenKey=()=>QCAL.last?_qcAdd(QCAL.last,1):_qcK20(_qcToday());
 // النهاية الفعلية لشهر (المقفول = يوم إغلاقه، المفتوح = اليوم لو عدى يوم 20)
@@ -1021,6 +1022,12 @@ function qcalPayKey(d){d=_qcD(d);if(!d)return "";let k=_qcK20(d);const pv=_qcAdd
   if(QCAL.ends[k]&&d>QCAL.ends[k])k=_qcAdd(k,1);
   const open=qcalOpenKey();if(k>open&&d<=_qcToday())return open;
   return k;}
+// ◆ طلبه 20/12: أي عقد ينكتب بعد ضغط «إغلاق الشهر» ينحسب على الشهر الجديد (هو ونسبته ونسبة المحاسب) حتى لو تاريخه داخل الشهر المقفول.
+// وقت كتابة العقد = createdAt أو رقم العقد الداخلي (id بالملي ثانية). يرجع تاريخ يُستخدم لتحديد الشهر فقط (تاريخ العقد نفسه ما يتغير).
+function qcalConDate(c){const d=_qcD(c&&c.date);if(!d)return d;
+  const ca=c.createdAt;let t=typeof ca==="number"?ca:(ca?Date.parse(ca):0);if(!t&&/^\d{13}$/.test(String(c.id)))t=+c.id;if(!t)return d;
+  let k=qcalPayKey(d),moved=false;for(let i=0;i<24&&QCAL.at[k]&&t>QCAL.at[k];i++){k=_qcAdd(k,1);moved=true;}
+  return moved?qcalStart(k):d;}
 function fiscalYM(dateInput, cycleDay){
   const cd = cycleDay || 21;
   if(cd===21){const _k=qcalPayKey(dateInput);if(_k)return _qcAdd(_k,-1).slice(0,7);}
@@ -1516,7 +1523,92 @@ function ContractContent({c,inv,r,settings,investors=[]}) {
   );
 }
 // ─── New Contract Form ───────────────────────────────────────
-function NewContractPage({investors, settings, contracts, onSave, toast, setInvTxList}) {
+// ═══ عقد جديد: البحث بالهوية أو الجوال + فحص العميل (20/12/2026، معتمد من عبدالله) ═══
+// تكتب جزء من الهوية أو الجوال ← قائمة بالعملاء ← تختار ← تتعبى بياناته وبيانات الكفيل من آخر عقد له، وتحتها حكم: منتظم / انتبه / متعثر / عميل جديد.
+// القواعد: شهرين سماح (المتعثر 3 أشهر وفوق)، والعقد المنتهي (أي طريقة إنهاء) ما عليه شي. البرنامج القديم يتفعل لما يوصل ملفه.
+const qncDigits=s=>String(s||"").replace(/[^0-9]/g,"");
+const qncPh9=s=>{const d=qncDigits(s);return d.length>=9?d.slice(-9):d;};
+const qncFinished=(c,pl,doneSet)=>{const pd=_arr(pl).reduce((s,p)=>s+(+(p&&p.amount)||0),0);return doneSet.has(String(c.id))||c.done||c.status==="done"||pd>=(+c.totalInst||0)-0.01||_arr(pl).some(p=>p&&/سداد وإنهاء|تصفية/.test(String(p.note||"")));};
+// أقصى تأخير مر على العقد (بالأشهر) في الأشهر المقفلة: المستحق لين القسط − المسدد لين نهاية شهره
+const qncMaxMonths=(c,pl,doneSet,cut)=>{
+  const total=+c.totalInst||0, ia=(+c.instAmt||0)||total;if(!(ia>0))return 0;
+  const inst=qltScheduleDue(c,pl,doneSet);let due=0,mx=0;
+  inst.forEach(i=>{due+=i.amt;const ce=i.cyc;if(!ce||ce>cut)return;
+    const paid=_arr(pl).reduce((s,p)=>{const pc=qltPayCyc(String(p.date||"").slice(0,10));return s+(pc&&pc<=ce?(+p.amount||0):0);},0);
+    const m=Math.ceil(Math.max(0,due-paid)/ia-1e-9);if(m>mx)mx=m;});
+  return mx;
+};
+const qncPeople=(contracts,pastClients)=>{
+  // كل عميل = عقوده اللي تجمعها نفس الهوية أو نفس الجوال
+  const list=_arr(contracts).filter(c=>c&&!c.deleted&&String(c.client||"").trim());
+  const parent=list.map((_,i)=>i);const find=i=>parent[i]===i?i:(parent[i]=find(parent[i]));const join=(a,b)=>{a=find(a);b=find(b);if(a!==b)parent[a]=b;};
+  const byKey={};list.forEach((c,i)=>{[qncDigits(c.idNum).length>=8?"i"+qncDigits(c.idNum):"",qncPh9(c.cPhone).length===9?"p"+qncPh9(c.cPhone):""].forEach(k=>{if(!k)return;if(byKey[k]!=null)join(i,byKey[k]);else byKey[k]=i;});});
+  const groups={};list.forEach((c,i)=>{const r=find(i);(groups[r]=groups[r]||[]).push(c);});
+  const people=Object.values(groups).map(cs=>{const s=cs.slice().sort((a,b)=>String(b.date||"").localeCompare(String(a.date||""))||(+b.num||0)-(+a.num||0));const last=s[0];
+    return {kind:"client",contracts:s,last,name:String(last.client||"").trim(),ids:[...new Set(s.map(c=>qncDigits(c.idNum)).filter(Boolean))],phones:[...new Set(s.map(c=>qncDigits(c.cPhone)).filter(Boolean))]};});
+  const known=new Set();people.forEach(p=>p.phones.forEach(x=>known.add(qncPh9(x))));
+  _arr(pastClients).forEach(pc=>{const ph=qncDigits(pc&&pc.phone);if(!pc||!ph||known.has(qncPh9(ph)))return;known.add(qncPh9(ph));people.push({kind:"past",contracts:[],last:null,name:String(pc.name||"").trim(),ids:[],phones:[ph]});});
+  return people;
+};
+const qncVerdict=(person,payments,doneIds)=>{
+  if(!person||person.kind!=="client"||!person.contracts.length)return {level:"new",n:0};
+  const doneSet=new Set(_arr(doneIds).map(String)),cut=qltCut(),pays={};
+  _arr(payments).forEach(p=>{if(p)(pays[String(p.contractId)]=pays[String(p.contractId)]||[]).push(p);});
+  let active=0,ended=0,curMax=0,histMax=0,remaining=0,late=0;
+  const rows=person.contracts.map(c=>{const pl=_arr(pays[String(c.id)]);const fin=qncFinished(c,pl,doneSet);const paid=pl.reduce((s,p)=>s+(+p.amount||0),0);
+    const total=+c.totalInst||0,ia=(+c.instAmt||0)||total;let cm=0,lt=0;
+    if(!fin){active++;remaining+=Math.max(0,total-paid);const due=qltScheduleDue(c,pl,doneSet).filter(i=>i.date&&i.date<=cut).reduce((s,i)=>s+i.amt,0);lt=Math.max(0,due-paid);cm=lt>0.001&&ia>0?Math.ceil(lt/ia-1e-9):0;late+=lt;if(cm>curMax)curMax=cm;}else ended++;
+    const hm=qncMaxMonths(c,pl,doneSet,cut);if(hm>histMax)histMax=hm;
+    return {c,fin,paid,total,months:cm,late:lt,hist:hm};});
+  const level=curMax>=3?"bad":histMax>=3?"warn":"good";
+  return {level,n:rows.length,active,ended,curMax,histMax,remaining,late,rows};
+};
+const QNC_CSS=`.qnc *{letter-spacing:0}.qnc-srch{position:relative;margin-bottom:14px}
+.qnc-srch input{width:100%;box-sizing:border-box;padding:13px 16px;border:2px solid #c8922a;border-radius:12px;background:#fffaf0;font-size:16px;font-weight:800;font-family:inherit;direction:rtl;outline:none}
+.qnc-dd{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:30;background:#fff;border:1px solid #ddd2bf;border-radius:12px;box-shadow:0 12px 28px rgba(11,29,45,.16);overflow:hidden;max-height:340px;overflow-y:auto}
+.qnc-it{display:flex;align-items:center;gap:10px;width:100%;padding:10px 14px;border:none;border-bottom:1px solid #f0e9dc;background:#fff;cursor:pointer;font-family:inherit;text-align:right;color:#14213a}
+.qnc-it:hover,.qnc-it:focus{background:#0b1d2d;color:#fff}.qnc-it:hover small,.qnc-it:focus small{color:#c9d3dd}
+.qnc-it i{font-style:normal;width:34px;height:34px;flex:none;border-radius:50%;background:#f1e4c4;color:#8a6414;display:grid;place-items:center;font-weight:900}
+.qnc-it b{display:block;font-size:15px}.qnc-it small{font-size:12.5px;color:#7d8994;font-weight:700}
+.qnc-tag{margin-right:auto;flex:none;font-size:12px;font-weight:900;padding:3px 9px;border-radius:20px}
+.qnc-tag.good{background:#e3f3ea;color:#1f7a4a}.qnc-tag.warn{background:#fdf2d6;color:#8a6414}.qnc-tag.bad{background:#fbe3df;color:#a33}.qnc-tag.new,.qnc-tag.past,.qnc-tag.ended{background:#ececec;color:#555}
+.qnc-sel{display:flex;align-items:center;gap:10px;padding:11px 14px;border:2px solid #9fd0b3;background:#f4fbf7;border-radius:12px;margin-bottom:14px;font-weight:900;font-size:15.5px}
+.qnc-sel button{margin-right:auto;border:1px solid #c9bca3;background:#fff;border-radius:9px;padding:6px 12px;font-weight:800;cursor:pointer;font-family:inherit}
+.qnc-v{margin-top:14px;border-radius:14px;padding:12px 14px;border:2px solid}
+.qnc-v.good{background:#eaf6ef;border-color:#9fd0b3}.qnc-v.warn{background:#fff8e6;border-color:#e1c77d}.qnc-v.bad{background:#fff1ee;border-color:#e6a99f}.qnc-v.new{background:#f1f1ef;border-color:#cfcac0}
+.qnc-v .t{font-size:20px;font-weight:900}.qnc-v.good .t{color:#1f7a4a}.qnc-v.warn .t{color:#8a6414}.qnc-v.bad .t{color:#a33}.qnc-v.new .t{color:#5b6470}
+.qnc-v p{margin:3px 0 0;font-size:14px;font-weight:700;color:#38424d}
+.qnc-mini{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.qnc-mini>div{background:#fff;border-radius:10px;padding:8px 10px;font-size:13px;font-weight:700}.qnc-mini>div.o{background:#f3f1ec;border:1px dashed #b9b3a7;color:#6b6252}
+.qnc-cs{margin-top:8px;display:flex;flex-direction:column;gap:4px}.qnc-cs div{display:flex;gap:8px;flex-wrap:wrap;font-size:13px;font-weight:700;background:#fff;border-radius:8px;padding:6px 10px}.qnc-cs span{color:#6b7480}
+@media(max-width:700px){.qnc-mini{grid-template-columns:1fr}}`;
+const QNC_LEVEL={good:"منتظم",warn:"انتبه",bad:"متعثر",new:"عميل جديد"};
+function QncClientFinder({contracts,payments,doneIds,pastClients,picked,onPick,onClear,onNew}){
+  const [q,setQ]=useState("");const [open,setOpen]=useState(false);
+  const people=React.useMemo(()=>qncPeople(contracts,pastClients),[contracts,pastClients]);
+  const d=qncDigits(q);
+  const hits=React.useMemo(()=>{if(d.length<4)return [];const d9=d.startsWith("0")?d.slice(1):d;
+    return people.filter(p=>p.ids.some(x=>x.includes(d))||p.phones.some(x=>x.includes(d)||(d9.length>=4&&x.includes(d9)))).slice(0,8).map(p=>({p,v:p.kind==="client"?qncVerdict(p,payments,doneIds):null}));},[people,d,payments,doneIds]);
+  if(picked)return <div className="qnc"><style>{QNC_CSS}</style><div className="qnc-sel">✓ {picked.name||"عميل جديد"}{picked.ids&&picked.ids[0]?" · "+picked.ids[0]:""}<button type="button" onClick={()=>{onClear&&onClear();setQ("");}}>تغيير</button></div></div>;
+  return <div className="qnc"><style>{QNC_CSS}</style><div className="qnc-srch">
+    <input value={q} inputMode="numeric" placeholder="ابحث برقم الهوية أو الجوال" onChange={e=>{setQ(e.target.value);setOpen(true);}} onFocus={()=>setOpen(true)}/>
+    {open&&d.length>=4&&<div className="qnc-dd">
+      {hits.map(({p,v},k)=>{const tag=p.kind==="past"?["past","زبون"]:v.active?[v.level,QNC_LEVEL[v.level]]:["ended","منتهي"];
+        return <button type="button" key={k} className="qnc-it" onClick={()=>{setOpen(false);onPick(p);}}><i>{(p.name||"ع").charAt(0)}</i><span><b>{p.name||"—"}</b><small>{p.ids[0]?"هوية "+p.ids[0]+" · ":""}{p.phones[0]?"جوال "+p.phones[0]+" · ":""}{p.kind==="past"?"ما له عقود":(v.n===1?"عقد واحد":v.n===2?"عقدين":v.n+" عقود")+(v.active?"":" منتهية")}</small></span><span className={"qnc-tag "+tag[0]}>{tag[1]}</span></button>;})}
+      <button type="button" className="qnc-it" onClick={()=>{setOpen(false);onNew(d);}}><i style={{background:"#e3edf7",color:"#2a5a8a"}}>+</i><span><b>{hits.length?"ما هو منهم؟ عميل جديد":"ما لقيته، عميل جديد"}</b><small>تكمل تعبي بياناته بيدك</small></span><span className="qnc-tag new">جديد</span></button>
+    </div>}
+  </div></div>;
+}
+function QncVerdictBox({person,payments,doneIds}){
+  const v=React.useMemo(()=>qncVerdict(person,payments,doneIds),[person,payments,doneIds]);
+  const cnt=n=>n===1?"عقد واحد":n===2?"عقدين":n+" عقود";
+  if(v.level==="new")return <div className="qnc"><style>{QNC_CSS}</style><div className="qnc-v new"><div className="t">● عميل جديد</div><p>ما له تاريخ عندنا · هذا أول عقد له</p><div className="qnc-mini"><div className="o">البرنامج القديم: يتفعل لما يوصل ملفه</div></div></div></div>;
+  const line=[cnt(v.n)+" قبل",v.ended?(v.ended===1?"واحد منتهي":v.ended===2?"اثنين منتهية":v.ended+" منتهية"):"",v.active?(v.active===1?"واحد قائم":v.active===2?"اثنين قائمة":v.active+" قائمة"):"",v.curMax>=3?"متأخر الحين "+qltMonthsText(v.curMax):v.curMax>0?"متأخر الحين "+qltMonthsText(v.curMax)+" (مسموح)":v.active?"ماشي بوقته":"",v.histMax>=3?"وصل تأخيره مرة "+qltMonthsText(v.histMax):"ما وصل تأخيره 3 أشهر"].filter(Boolean).join(" · ");
+  return <div className="qnc"><style>{QNC_CSS}</style><div className={"qnc-v "+v.level}><div className="t">● {QNC_LEVEL[v.level]}</div><p>{line}</p>
+    <div className="qnc-mini"><div>قمة الفرصة: {cnt(v.n)} · المتبقي {Math.round(v.remaining).toLocaleString("en-US")} · المتأخر الحين {Math.round(v.late).toLocaleString("en-US")}</div><div className="o">البرنامج القديم: يتفعل لما يوصل ملفه</div></div>
+    <div className="qnc-cs">{v.rows.map(r=><div key={r.c.id}><b>العقد {reportContractNumber(r.c)}</b><span>{qltShowDate(r.c.date)}</span><span>الإجمالي {Math.round(r.total).toLocaleString("en-US")}</span><span>{r.fin?"منتهي":r.months?"قائم · متأخر "+qltMonthsText(r.months):"قائم · ماشي بوقته"}</span>{r.hist>=3&&<span style={{color:"#a33"}}>أقصى تأخير {qltMonthsText(r.hist)}</span>}</div>)}</div>
+  </div></div>;
+}
+function NewContractPage({investors, settings, contracts, onSave, toast, setInvTxList, payments, doneIds, pastClients}) {
   const today = todayLocal();
   const nextNum = contracts.length ? Math.max(...contracts.map(c=>parseInt(c.num)||0).filter(n=>n>0), 0) + 1 : (settings.startNum||1);
   const emptySettlements = () => ([
@@ -1543,6 +1635,15 @@ function NewContractPage({investors, settings, contracts, onSave, toast, setInvT
     }catch(e){}
   }
   const [form, setForm] = useState(()=>initialDraftRef.current||emptyForm(nextNum));
+  const [qncPicked,setQncPicked]=useState(null);
+  useEffect(()=>{setQncPicked(null);},[form.num]);
+  const qncPick=p=>{setQncPicked(p);
+    if(p.kind==="client"&&p.last){const L=p.last;setForm(f=>({...f,client:L.client||"",idNum:L.idNum||"",idType:L.idType||f.idType,job:L.job||"",cPhone:L.cPhone||"",nationality:L.nationality||f.nationality,address:L.address||"",gName:L.gName||"",gId:L.gId||"",gJob:L.gJob||"",gPhone:L.gPhone||""}));toast&&toast("✅ تم تعبئة بيانات العميل والكفيل من آخر عقد له");}
+    else if(p.kind==="past"){setForm(f=>({...f,client:p.name||f.client,cPhone:p.phones[0]||f.cPhone}));}
+  };
+  const qncNew=d=>{setQncPicked({kind:"new",name:"",contracts:[],ids:[],phones:[]});
+    if(/^[12][0-9]{9}$/.test(d))setForm(f=>({...f,idNum:d}));else if(/^0?5[0-9]{8}$/.test(d))setForm(f=>({...f,cPhone:d.startsWith("0")?d:"0"+d}));
+  };
   const [draftRestored,setDraftRestored]=useState(()=>!!initialDraftRef.current);
   const [draftSavedAt,setDraftSavedAt]=useState("");
   React.useEffect(()=>{
@@ -1736,8 +1837,9 @@ function NewContractPage({investors, settings, contracts, onSave, toast, setInvT
         <div style={secHead("","بيانات العميل")}>
           <svg width="19" height="19" viewBox="0 0 24 24"><g fill="none" stroke="#141428" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="3.4"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/></g><circle cx="12" cy="8" r="1.1" fill="#141428"/></svg>
           <h3 style={secTitle()}>بيانات العميل</h3>
-          <span style={{fontSize:12,color:"#94a3b8",marginRight:"auto",fontWeight:500}}>أدخل رقم الهوية للتعبئة التلقائية</span>
+          <span style={{fontSize:12,color:"#94a3b8",marginRight:"auto",fontWeight:500}}>ابحث بالهوية أو الجوال للتعبئة التلقائية</span>
         </div>
+        <QncClientFinder contracts={contracts} payments={payments} doneIds={doneIds} pastClients={pastClients} picked={qncPicked} onPick={qncPick} onClear={()=>setQncPicked(null)} onNew={qncNew}/>
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:14}}>
           {fields1.map(f=>(
             <div key={f.key} style={f.key==="client"?{gridColumn:"1/-1"}:{}}>
@@ -1753,6 +1855,7 @@ function NewContractPage({investors, settings, contracts, onSave, toast, setInvT
             </select>
           </div>
         </div>
+        {qncPicked&&<QncVerdictBox person={qncPicked} payments={payments} doneIds={doneIds}/>}
       </div>
 
       {/* ═══ البضاعة ═══ */}
@@ -2418,7 +2521,7 @@ function ContractsPage({contracts,investors,settings,onDelete,onRestore,onUpdate
     : statusTab==="defer" ? deferList
     : monthlyFiltered.filter(c=> statusTab==="active" ? !isEndedContract(c) : isEndedContract(c));
   // ترتيب تنازلي بالتاريخ (الأحدث فوق)
-  const sortedFiltered = [...filtered].sort((a,b)=>(b.date||"").localeCompare(a.date||""));
+  const sortedFiltered = [...filtered].sort((a,b)=>((qcalConDate(b)||"")+(b.date||"")).localeCompare((qcalConDate(a)||"")+(a.date||"")));
   // تاريخ بداية الدورة الحالية
   const _doC = (dailyOpen && typeof dailyOpen==="object" && !Array.isArray(dailyOpen)) ? dailyOpen : {};
   const _baseC = _doC.__base && typeof _doC.__base==="object" ? _doC.__base : null;
@@ -2640,7 +2743,7 @@ function ContractsPage({contracts,investors,settings,onDelete,onRestore,onUpdate
           رجوع
         </button>
         <NewContractPage investors={investors} settings={settings} contracts={contracts.filter(c=>!c.deleted)}
-          onSave={c=>{onSaveNew(c);setShowNew(false);}} toast={toast} setInvTxList={setInvTxList}/>
+          onSave={c=>{onSaveNew(c);setShowNew(false);}} toast={toast} setInvTxList={setInvTxList} payments={payments} doneIds={doneIds}/>
       </div>
     );
   }
@@ -3115,9 +3218,9 @@ function ContractsPage({contracts,investors,settings,onDelete,onRestore,onUpdate
               ) : sortedFiltered.map((c,i,arr)=>{
                 const inv=investors.find(x=>String(x.id)===String(c.investorId));
                 const r=calcC(c,settings);
-                const isOld = baseDateC!=="0000-00-00" && (c.date||"9999") < baseDateC;
+                const isOld = baseDateC!=="0000-00-00" && (qcalConDate(c)||"9999") < baseDateC;
                 const prev = i>0 ? arr[i-1] : null;
-                const showSep = baseDateC!=="0000-00-00" && isOld && (i===0 || !prev || (prev.date||"9999") >= baseDateC);
+                const showSep = baseDateC!=="0000-00-00" && isOld && (i===0 || !prev || (qcalConDate(prev)||"9999") >= baseDateC);
                 const bg = isOld ? "#f8fafc" : (i%2===0?C.white:C.gray);
                 return (
                   <React.Fragment key={c.id}>
@@ -4314,7 +4417,7 @@ function FundsPanel({investors, contracts, settings, setInvestors, toast}){
   // عقود الشهر المالي الحالي (لحساب فوائد هذا الشهر)
   const _cd = settings.cycleDay||21;
   const curYM = fiscalYM(new Date(), _cd);
-  const mc = contracts.filter(c=>fiscalYM(c.date, _cd)===curYM);
+  const mc = contracts.filter(c=>fiscalYM(qcalConDate(c), _cd)===curYM);
   const orderedInvestors = sortedInvestors(investors);
   return (
     <div className="q-contracts-funds">
@@ -5110,7 +5213,7 @@ function JardPage({contracts,goodsContracts,goodsAllContracts,investors,settings
     if(key==="deductions") return (pending||[]).reduce((s,p)=>s+qpdRem(p),0);
     if(key==="staff") {
       const _daily2 = _arr(daily);
-      const cycleC = (goodsContracts||contracts||[]).filter(c=>!c.deleted && c.date && fiscalYM(c.date,_cd)===selMonth);
+      const cycleC = (goodsContracts||contracts||[]).filter(c=>!c.deleted && c.date && fiscalYM(qcalConDate(c),_cd)===selMonth);
       const mgrE = cycleC.reduce((s,c)=>s+calcC(c,settings).inst,0);
       const accE = cycleC.reduce((s,c)=>s+calcC(c,settings).acc,0);
       const mgrT = _daily2.filter(d=>_isMgrDailyTake(d) && d.date && fiscalYM(d.date,_cd)===selMonth).reduce((s,d)=>s+(d.amount||0),0);
@@ -6429,16 +6532,16 @@ function qp2Engine({contracts,investors,payments,doneIds,settings,txList,cycleDa
   const lastOpp=Object.entries(byCycOpp[cut]||{}).map(([o,a])=>({o:+o,due:a.due,col:a.col})).filter(x=>x.due>0).sort((a,b)=>a.o-b.o);
   // الأشهر (حسب تاريخ العقد، الدورة 21 → 20)
   const _cd=cycleDay||21;
-  const monthSet=new Set(allC.map(c=>c.date?fiscalYM(c.date,_cd):null).filter(Boolean));monthSet.add(qp2YmOfEnd(curEnd));
+  const monthSet=new Set(allC.map(c=>c.date?fiscalYM(qcalConDate(c),_cd):null).filter(Boolean));monthSet.add(qp2YmOfEnd(curEnd));
   const months=[...monthSet].sort().reverse().map(ym=>{
-    const end=qp2EndOfYm(ym);const nc=allC.filter(c=>c.date&&fiscalYM(c.date,_cd)===ym);
+    const end=qp2EndOfYm(ym);const nc=allC.filter(c=>c.date&&fiscalYM(qcalConDate(c),_cd)===ym);
     const mig=nc.filter(c=>c.contractType==="migrated").length;
     const profit=nc.filter(c=>c.contractType!=="migrated").reduce((s,c)=>s+calcC(c,settings||{}).profit,0);
     const a=end===curEnd?{due:fut[curEnd]||0,col:curRec}:(byCyc[end]||{due:0,col:0});
     return {ym,end,n:nc.length,mig,isMig:nc.length>0&&mig/nc.length>0.5,profit,due:a.due,col:a.col,cash:cashBy[end]||0,isCur:end===curEnd,isFuture:end>curEnd};
   });
   return {doneIds,cut,curEnd,today,allC,oppById,paysBy,byCyc,byCycOpp,cashBy,rows,late,lateN:lateRows.length,aging,remaining,
-    credit,creditN,creditL,cur:{due:fut[curEnd]||0,rec:curRec,newN:allC.filter(c=>c.date&&fiscalYM(c.date,_cd)===qp2YmOfEnd(curEnd)).length},
+    credit,creditN,creditL,cur:{due:fut[curEnd]||0,rec:curRec,newN:allC.filter(c=>c.date&&fiscalYM(qcalConDate(c),_cd)===qp2YmOfEnd(curEnd)).length},
     forecast,opps,mine,inv,sumMine:sumO(mine),sumInv:sumO(inv),top10,top10p:qp2Pct(top10,remaining),topOne:cl[0]||0,trend,last,lastL,lastOpp,months};
 }
 
@@ -6446,7 +6549,7 @@ function qp2Engine({contracts,investors,payments,doneIds,settings,txList,cycleDa
 function qp2MonthDetail(E,ym,{contracts,investors,payments,doneIds,settings,cycleDay}){
   const end=qp2EndOfYm(ym), _cd=cycleDay||21;
   const a=E.byCyc[end]||{due:0,col:0};
-  const nc=E.allC.filter(c=>c.date&&fiscalYM(c.date,_cd)===ym);
+  const nc=E.allC.filter(c=>c.date&&fiscalYM(qcalConDate(c),_cd)===ym);
   const sp={mine:0,inv:0,acc:0,profit:0,cash:0};
   nc.forEach(c=>{sp.cash+=+c.amount||0;if(c.contractType==="migrated")return;const r=calcC(c,settings||{});const o=E.oppById[String(c.investorId)];sp.profit+=r.profit;sp.acc+=r.acc;
     if(QLT_MY_OPPS.has(o))sp.mine+=r.profit-r.acc;else{sp.mine+=r.inst;sp.inv+=r.profit-r.acc-r.inst-r.admin;}});
@@ -7337,11 +7440,11 @@ function Dashboard({contracts,onUpdateContract,onFixFirstInst,investors,settings
   // الدورة المالية: من يوم cycleDay إلى اليوم اللي قبله من الشهر التالي
   const _cd = settings.cycleDay||21;
   const getPeriod = (dateStr) => fiscalYM(dateStr, _cd);
-  const months=[...new Set(contracts.map(c=>getPeriod(c.date)))].sort().reverse();
+  const months=[...new Set(contracts.map(c=>getPeriod(qcalConDate(c))))].sort().reverse();
   if(!months.length){const now=new Date();months.push(now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0"));}
   const [sel,setSel]=useState(months[0]||"");
   const mLabel=ym=>{const[y,m]=ym.split("-");return"شهر "+parseInt(m)+" - "+y;};
-  const mc=contracts.filter(c=>getPeriod(c.date)===sel);
+  const mc=contracts.filter(c=>getPeriod(qcalConDate(c))===sel);
   const tot=mc.reduce((a,c)=>{const r=calcC(c,settings);return{amt:a.amt+c.amount,profit:a.profit+r.profit,admin:a.admin+r.admin,acc:a.acc+r.acc,inst:a.inst+r.inst,net:a.net+r.net};},{amt:0,profit:0,admin:0,acc:0,inst:0,net:0});
 
   // ═══ مؤشرات المحفظة (لحظية) ═══
@@ -7911,7 +8014,7 @@ function DailyPage({daily, setDaily, dailyOpen, setDailyOpen, contracts, setting
   const cycleDay = settings.cycleDay || 21;
   const selectedCycleYM = fiscalYM(selDay, cycleDay);
   const selectedCycle = getFiscalCycleDates(selectedCycleYM, cycleDay);
-  const cycleContracts = (contracts||[]).filter(c=>!c.deleted && c.date && fiscalYM(c.date,cycleDay)===selectedCycleYM);
+  const cycleContracts = (contracts||[]).filter(c=>!c.deleted && c.date && fiscalYM(qcalConDate(c),cycleDay)===selectedCycleYM);
   const mgrEarnedAll = cycleContracts.reduce((s,c)=>s+calcC(c,settings).inst,0);
   const accEarnedAll = cycleContracts.reduce((s,c)=>s+calcC(c,settings).acc,0);
   // استلام الرئيس التنفيذي يُخصم من مستحقه سواء كان نقدياً أو تحويلاً بنكياً.
@@ -14366,7 +14469,7 @@ const qltBuildRows=(contracts,investors,payments,doneIds,cut)=>{
 
 // ═══ صفحة المتأخرات ═══
 // ═══ المتابعة: سجل الاتصال والواتساب ووعود السداد (نفس سجل «متابعة اليوم» القديم qimma_collection_followups) ═══
-const qltFollowName=t=>t==="promise"?"وعد سداد":t==="postponed"?"تأجيل متابعة":t==="contacted"?"تم التواصل":"متابعة";
+const qltFollowName=t=>t==="promise"?"وعد سداد":t==="postponed"?"تأجيل متابعة":t==="contacted"?"تم التواصل":t==="reminder"?"تذكير قسط":"متابعة";
 const qltFollowDay=f=>String((f&&(f.updatedAt||f.date))||"").slice(0,10);
 // يبني حالة المتابعة لعميل: سجله، تواصل اليوم، آخر وعد، وهل الوعد مكسور (فات موعده وما انسجل سداد بعده)
 const qltFollowState=(ids,follows,payments,today)=>{
@@ -15156,7 +15259,7 @@ const qmrDM=s=>{const p=String(s||"").slice(0,10).split("-");return p.length===3
 
 function qmrBuild({contracts,investors,payments,doneIds,settings,txList,cut}){
   const cutEnd=qcalEnd(cut),upto=d=>{const s=String(d||"").slice(0,10);return !s||s<=cutEnd;};
-  const C=_arr(contracts).filter(c=>c&&!c.deleted&&upto(c.date));
+  const C=_arr(contracts).filter(c=>c&&!c.deleted&&upto(qcalConDate(c)));
   const P=_arr(payments).filter(p=>p&&upto(p.date));
   const oppById={};_arr(investors).forEach(i=>{oppById[String(i.id)]=opportunityNumber(i);});
   // العقد المقفل يُحسب مقفل في الدورة بس إذا ما له سداد بعد يوم القطع (اللي انقفل بعدها كان قائم يومها)
@@ -15936,6 +16039,130 @@ const QMR_CSS=`
 `;
 
 
+// ═══ تذكير الشهر (20/12/2026): قائمة واتساب قبل موعد القسط، داخل العقود ← التحصيل ═══
+// 3 رسائل حسب قاعدة عبدالله: ماشي بوقته = تذكير بس · متأخر شهر/شهرين = تذكير + المتأخر · 3 أشهر وفوق = كامل المتبقي + أتعاب المحامي 5,000 وتكاليف وزارة العدل.
+// الرسالة الرابعة (رفع شكوى وتسليم الأوراق للمحامي، مهلة 5 أيام): تطلع لحالها للمتأخر 3 أشهر+ اللي انرسلت له الثالثة بموعد قبل، أو يختارها عبدالله بزر.
+// الإرسال يتسجل في سجل المتابعة (type "reminder") عشان يتزامن بين الأجهزة وما ينرسل لأحد مرتين بنفس الموعد.
+const QRM_SIGN="مؤسسة قمة الفرصة التجارية\n0555171283";
+const qrmMoney=n=>Math.round(+n||0).toLocaleString("en-US");
+const qrmFirst=s=>String(s||"").trim().split(/\s+/)[0]||"";
+const qrmLateText=n=>n===1?"شهر متأخر":"شهرين متأخرة";
+const qrmMsg=r=>{
+  const hi="السلام عليكم ورحمة الله "+qrmFirst(r.client)+"\n";
+  if(r.kind==="final") return hi+"في حال عدم سداد كامل مبلغ عقدكم رقم "+r.num+" المتبقي "+qrmMoney(r.remaining)+" ريال خلال 5 أيام من تاريخه، سيتم رفع شكوى وتسليم أوراق العقد للمحامي، مع إضافة أتعاب المحامي 5,000 ريال وتكاليف وزارة العدل.\n\n"+QRM_SIGN;
+  if(r.kind==="hard") return hi+"نفيدكم بأن عقدكم رقم "+r.num+" متأخر "+qltMonthsText(r.months)+"، والمطلوب سداد كامل مبلغ العقد المتبقي "+qrmMoney(r.remaining)+" ريال.\nوفي حال عدم السداد سيتم رفع الأمر قانونياً وإضافة أتعاب المحامي 5,000 ريال وتكاليف وزارة العدل.\n\n"+QRM_SIGN;
+  if(!r.dueDate) return hi+"نذكركم بأن عقدكم رقم "+r.num+" عليه "+qrmLateText(r.months)+" بمبلغ "+qrmMoney(r.late)+" ريال، نأمل السداد.\n\n"+QRM_SIGN;
+  let t=hi+"نذكركم بموعد قسط عقدكم رقم "+r.num+" بمبلغ "+qrmMoney(r.dueAmt)+" ريال بتاريخ "+qltShowDate(r.dueDate)+".";
+  if(r.kind==="soft") t+="\nعلماً لديكم "+qrmLateText(r.months)+" بمبلغ "+qrmMoney(r.late)+" ريال.";
+  return t+"\n\n"+QRM_SIGN;
+};
+const qrmBuild=(contracts,investors,payments,doneIds,today)=>{
+  const limit=qltAddMonths(today,1);
+  const out=[];
+  qltBuildRows(contracts,investors,payments,doneIds,qltCut()).forEach(r=>{
+    if(!(r.remaining>0.001))return;
+    const kind=r.months>=3?"hard":r.months>=1?"soft":"ok";
+    let nx=_arr(r.inst).find(i=>i.date&&i.date>=today);
+    if(nx&&nx.date>limit)nx=null;
+    // اللي خلصت أقساطه وعليه متأخر يطلع بعد (مفتاحه = الشهر المفتوح)
+    if(!nx){if(kind==="ok")return;out.push({...r,dueDate:"",dueAmt:0,remKey:"late-"+qcalOpenKey(),kind});return;}
+    // رصيد مقدم يغطي القسط الجاي: ما يحتاج تذكير
+    const dueToNext=_arr(r.inst).filter(i=>i.date&&i.date<=nx.date).reduce((s,i)=>s+i.amt,0);
+    if(r.paid>=dueToNext-0.001)return;
+    out.push({...r,dueDate:nx.date,dueAmt:nx.amt,remKey:nx.date,kind});
+  });
+  return out.sort((a,b)=>String(a.dueDate||"9").localeCompare(String(b.dueDate||"9"))||qltContractOrder(a.c,b.c));
+};
+const QRM_CSS=`.qrm{direction:rtl}.qrm *{letter-spacing:0}
+.qrm-open{display:flex;align-items:center;gap:12px;width:100%;padding:12px 16px;border-radius:14px;border:none;background:linear-gradient(140deg,#e9c675,#c8922a);color:#0b1d2d;margin:0 0 14px;cursor:pointer;font-family:inherit;text-align:right}
+.qrm-open i{font-style:normal;width:40px;height:40px;flex:none;border-radius:11px;background:#0b1d2d;color:#e9c675;display:grid;place-items:center;font-size:15px}
+.qrm-open b{font-size:18px;font-weight:900;display:block}.qrm-open small{font-size:13px;font-weight:700}.qrm-open span.go{margin-right:auto;background:#0b1d2d;color:#fff;padding:8px 14px;border-radius:10px;font-weight:900;font-size:14px;white-space:nowrap}
+.qrm-back{padding:8px 14px;border-radius:10px;border:1px solid #ddd2bf;background:#fff;font-weight:900;font-size:14px;cursor:pointer;font-family:inherit;margin-bottom:10px}
+.qrm-hd{display:flex;align-items:center;gap:14px;padding:16px 20px;border-radius:18px;background:linear-gradient(115deg,#061726,#0b304d 64%,#071827);color:#fff;border:1px solid rgba(229,190,84,.6)}
+.qrm-hd .bd{width:50px;height:50px;flex:none;border-radius:14px;display:grid;place-items:center;border:1px solid #e5be54;color:#efca69;font-weight:900}
+.qrm-hd span{color:#efca69;font-size:13px;font-weight:900}.qrm-hd h2{font-size:26px;font-weight:900;margin:2px 0;color:#fff}.qrm-hd p{color:#cfdae2;font-size:14px;margin:0}
+.qrm-bar{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0;align-items:center}
+.qrm-f{padding:9px 14px;border-radius:12px;border:1px solid #ddd2bf;background:#fff;font-weight:800;font-size:14px;cursor:pointer;font-family:inherit;color:#14213a}.qrm-f.on{background:#0b1d2d;color:#fff;border-color:#0b1d2d}.qrm-f b{margin-right:6px;color:#c8922a}
+.qrm-prog{margin-right:auto;font-weight:900;font-size:14px;color:#1f7a4a;background:#e3f3ea;padding:9px 14px;border-radius:12px}
+.qrm-list{display:flex;flex-direction:column;gap:6px}
+.qrm-row{display:grid;grid-template-columns:1.6fr .6fr .7fr 1.3fr 1fr 1.1fr;gap:8px;align-items:center;background:#fff;border:1px solid #eee5d6;border-radius:12px;padding:10px 12px;font-size:14.5px}
+.qrm-row.head{background:none;border:none;font-size:12.5px;color:#6b7480;font-weight:800;padding:2px 12px}
+.qrm-row.sent{opacity:.6}.qrm-row.next{background:#fff8e6;border-color:#e1c77d}
+.qrm-row b{font-weight:900}.qrm-amt{font-weight:900;color:#1f7a4a}
+.qrm-tag{display:inline-block;font-size:12px;font-weight:900;padding:3px 9px;border-radius:20px}.qrm-tag.ok{background:#e3f3ea;color:#1f7a4a}.qrm-tag.soft{background:#fdf2d6;color:#8a6414}.qrm-tag.hard{background:#fbe3df;color:#a33}.qrm-tag.final{background:#7a1f1f;color:#fff}
+.qrm-wa{border:none;background:#25d366;color:#fff;padding:8px 12px;border-radius:10px;font-weight:900;font-size:13.5px;cursor:pointer;font-family:inherit}
+.qrm-sent{color:#1f7a4a;font-weight:900;font-size:13px}.qrm-undo{border:none;background:none;color:#8a7a5a;font-size:12px;text-decoration:underline;cursor:pointer;font-family:inherit;margin-right:6px}
+.qrm-nop{color:#a33;font-weight:800;font-size:13px}
+.qrm-prev{margin-top:4px;font-size:12px;color:#6b5a35;white-space:pre-line;background:#f8f4ec;border-radius:8px;padding:8px 10px;grid-column:1/-1;line-height:1.7}
+.qrm-empty{padding:30px;text-align:center;color:#6b7480;font-weight:800}
+@media(max-width:760px){.qrm-row{grid-template-columns:1fr auto;gap:4px 8px}.qrm-row.head{display:none}.qrm-row>.c-num,.qrm-row>.c-ph{display:none}.qrm-row>.c-act{grid-column:1/-1}.qrm-hd h2{font-size:21px}}`;
+function QrmReminderPage({contracts,investors,payments,doneIds,collectionFollowups,setCollectionFollowups,logAct,toast,onBack}){
+  const today=todayLocal();
+  const [filter,setFilter]=useState("all");
+  const [prev,setPrev]=useState(null);
+  const rows=React.useMemo(()=>qrmBuild(contracts,investors,payments,doneIds,today),[contracts,investors,payments,doneIds,today]);
+  const sentMap=React.useMemo(()=>{const m={};_arr(collectionFollowups).forEach(f=>{if(f&&f.type==="reminder"&&f.remKey)m[String(f.contractId)+"|"+f.remKey]=f;});return m;},[collectionFollowups]);
+  const sentOf=r=>sentMap[String(r.c.id)+"|"+r.remKey];
+  const [manual,setManual]=useState({});
+  const warnedBefore=React.useMemo(()=>{const m=new Set();_arr(collectionFollowups).forEach(f=>{if(f&&f.type==="reminder"&&(f.remKind==="hard"||f.remKind==="final"))m.add(String(f.contractId)+"|"+f.remKey);});return m;},[collectionFollowups]);
+  const rowsK=React.useMemo(()=>rows.map(r=>{if(r.kind!=="hard")return r;const f=sentMap[String(r.c.id)+"|"+r.remKey];
+    const auto=[...warnedBefore].some(k=>k.startsWith(String(r.c.id)+"|")&&k!==String(r.c.id)+"|"+r.remKey);
+    const fin=f?f.remKind==="final":(manual[r.id]!=null?manual[r.id]:auto);return fin?{...r,kind:"final"}:r;}),[rows,sentMap,warnedBefore,manual]);
+  const isHard=r=>r.kind==="hard"||r.kind==="final";
+  const withPhone=rowsK.filter(r=>r.phone);
+  const cnt={all:rowsK.length,ok:rowsK.filter(r=>!isHard(r)).length,hard:rowsK.filter(isHard).length,nophone:rowsK.length-withPhone.length};
+  const sentN=withPhone.filter(r=>sentOf(r)).length;
+  const shown=rowsK.filter(r=>filter==="all"?true:filter==="ok"?!isHard(r):filter==="hard"?isHard(r):!r.phone);
+  const nextId=(shown.find(r=>r.phone&&!sentOf(r))||{}).id;
+  const dates=rows.reduce((m,r)=>{if(r.dueDate)m[r.dueDate]=(m[r.dueDate]||0)+1;return m;},{});
+  const mainDate=Object.keys(dates).sort((a,b)=>dates[b]-dates[a])[0];
+  const send=r=>{
+    if(!r.phone){toast&&toast("لا يوجد رقم جوال مسجل","warn");return;}
+    window.open("https://wa.me/"+qltWa(r.phone)+"?text="+encodeURIComponent(qrmMsg(r)),"_blank");
+    if(setCollectionFollowups&&!sentOf(r)){
+      const e=qltNewFollow(r.c.id,"reminder",today,(r.dueDate?"تذكير قسط "+qltShowDate(r.dueDate):"تذكير متأخر")+" واتساب",{remKey:r.remKey,remKind:r.kind});
+      setCollectionFollowups([e,..._arr(collectionFollowups)]);
+      logAct&&logAct("تذكير قسط","واتساب",r.client+" "+r.num);
+    }
+  };
+  const undo=r=>{const f=sentOf(r);if(!f||!setCollectionFollowups)return;if(!window.confirm("إلغاء علامة «أُرسل» عن "+r.client+"؟"))return;setCollectionFollowups(_arr(collectionFollowups).filter(x=>x!==f&&x.id!==f.id));};
+  const tagTxt=r=>r.kind==="ok"?"ماشي بوقته":r.kind==="soft"?"متأخر "+qltMonthsText(r.months)+" · "+qrmMoney(r.late):"متأخر "+qltMonthsText(r.months)+" · المتبقي "+qrmMoney(r.remaining)+(r.kind==="final"?" · رسالة المحامي":"");
+  const hm=f=>{const d=new Date(f.updatedAt||0);return isNaN(d)?"":String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");};
+  return <div className="qrm"><style>{QRM_CSS}</style>
+    <button type="button" className="qrm-back" onClick={onBack}>→ رجوع للتحصيل</button>
+    <header className="qrm-hd"><div className="bd">◆</div><div><span>العقود · التحصيل</span><h2>تذكير القسط{mainDate?" "+qltShowDate(mainDate).slice(0,5):""}</h2><p>الأقساط اللي موعدها خلال الشهر الجاي · الرسالة تطلع من واتسابك</p></div></header>
+    <div className="qrm-bar">
+      {[["all","الكل"],["ok","ماشين وأقل من 3 أشهر"],["hard","متأخر 3 أشهر+"],["nophone","ما فيه جوال"]].map(([k,l])=><button type="button" key={k} className={"qrm-f"+(filter===k?" on":"")} onClick={()=>setFilter(k)}>{l}<b>{cnt[k]}</b></button>)}
+      <span className="qrm-prog">أُرسل {sentN} من {withPhone.length}</span>
+    </div>
+    <div className="qrm-list">
+      <div className="qrm-row head"><span>العميل</span><span className="c-num">العقد</span><span>القسط</span><span>وضعه</span><span className="c-ph">الجوال</span><span className="c-act"></span></div>
+      {shown.length===0?<div className="qrm-empty">ما فيه أحد بهالقائمة</div>:shown.map(r=>{const f=sentOf(r);return <div key={r.id} className={"qrm-row"+(f?" sent":r.id===nextId?" next":"")}>
+        <span><b>{r.client}</b><br/><small style={{color:"#7d8994",fontWeight:700}}>{r.dueDate?"موعد القسط "+qltShowDate(r.dueDate):"خلصت أقساطه وعليه متأخر"}</small></span>
+        <span className="c-num">{r.num}</span>
+        <span className="qrm-amt">{r.dueDate?qrmMoney(r.dueAmt):"—"}</span>
+        <span><span className={"qrm-tag "+r.kind}>{tagTxt(r)}</span></span>
+        <span className="c-ph">{r.phone||"—"}</span>
+        <span className="c-act">{!r.phone?<span className="qrm-nop">ما فيه جوال</span>:f?<span className="qrm-sent">✓ أُرسل {qltShowDate(f.date).slice(0,5)} {hm(f)}<button type="button" className="qrm-undo" onClick={()=>undo(r)}>إلغاء</button></span>:<button type="button" className="qrm-wa" onClick={()=>send(r)}>أرسل واتساب ←</button>}
+          {isHard(r)&&!f&&<button type="button" className="qrm-undo" onClick={()=>setManual(m=>({...m,[r.id]:r.kind!=="final"}))}>{r.kind==="final"?"رجّعها للثالثة":"حوّلها لرسالة المحامي"}</button>}
+          <button type="button" className="qrm-undo" onClick={()=>setPrev(prev===r.id?null:r.id)}>{prev===r.id?"إخفاء النص":"النص"}</button></span>
+        {prev===r.id&&<div className="qrm-prev">{qrmMsg(r)}</div>}
+      </div>;})}
+    </div>
+  </div>;
+}
+function QrmCollectWrap({collectComp,...p}){
+  const [open,setOpen]=useState(false);
+  const today=todayLocal();
+  const rows=React.useMemo(()=>open?[]:qrmBuild(p.contracts,p.investors,p.payments,p.doneIds,today),[open,p.contracts,p.investors,p.payments,p.doneIds,today]);
+  if(open)return <QrmReminderPage {...p} onBack={()=>{setOpen(false);if(window.scrollTo)window.scrollTo(0,0);}}/>;
+  const sent=new Set(_arr(p.collectionFollowups).filter(f=>f&&f.type==="reminder").map(f=>String(f.contractId)+"|"+f.remKey));
+  const wp=rows.filter(r=>r.phone);const n=wp.filter(r=>sent.has(String(r.c.id)+"|"+r.remKey)).length;
+  return <div><style>{QRM_CSS}</style>
+    <button type="button" className="qrm-open" onClick={()=>{setOpen(true);if(window.scrollTo)window.scrollTo(0,0);}}><i>◆</i><span><b>تذكير الشهر</b><small>قائمة تذكير واتساب بالأقساط الجاية · أُرسل {n} من {wp.length}</small></span><span className="go">افتح ←</span></button>
+    {collectComp}
+  </div>;
+}
 function ContractsCenter({manageComp,newComp,goodsComp,reportsComp,collectComp,contracts,allContracts,investors,payments,doneIds,toast,collectionFollowups,setCollectionFollowups,logAct,initialTab="manage",pastClients,setPastClients,pastClientsReady=true,hiddenClientMatcher=null}){
   const [tab,setTab]=useState(initialTab);
   const [stmtKey,setStmtKey]=useState(null);
@@ -15952,7 +16179,7 @@ function ContractsCenter({manageComp,newComp,goodsComp,reportsComp,collectComp,c
   const changeTab=id=>{if(id==="stmt")setStmtKey(null);setTab(id);};
   return <QimaModuleShell className="q-contracts-center" eyebrow="قمة الفرصة · دورة العقد" title="مركز العقود" description="من إنشاء العقد إلى التحصيل والمتابعة والكشوفات، في مسار واحد واضح." badge="360°" tabs={tabs} active={tab} onChange={changeTab}>
     <style>{QLT_CSS}</style><style>{QLT_FOLLOW_CSS}</style>
-    {tab==="manage"?manageComp:tab==="collect"?collectComp:tab==="new"?newComp:tab==="goods"?goodsComp:tab==="late"?<LateInstallmentsPage contracts={contracts} investors={investors} payments={payments} doneIds={doneIds} onOpenStatement={openStatement} collectionFollowups={collectionFollowups} setCollectionFollowups={setCollectionFollowups} logAct={logAct} toast={toast}/>:tab==="stmt"?<ClientStatementPage key={stmtKey||"search"} contracts={contracts} allContracts={allContracts} investors={investors} payments={payments} doneIds={doneIds} initialKey={stmtKey} toast={toast} collectionFollowups={collectionFollowups} setCollectionFollowups={setCollectionFollowups} logAct={logAct} onEditData={()=>setTab("manage")} pastClients={pastClients} setPastClients={setPastClients} pastClientsReady={pastClientsReady} hiddenClientMatcher={hiddenClientMatcher}/>:reportsComp}
+    {tab==="manage"?manageComp:tab==="collect"?<QrmCollectWrap collectComp={collectComp} contracts={contracts} investors={investors} payments={payments} doneIds={doneIds} collectionFollowups={collectionFollowups} setCollectionFollowups={setCollectionFollowups} logAct={logAct} toast={toast}/>:tab==="new"?newComp:tab==="goods"?goodsComp:tab==="late"?<LateInstallmentsPage contracts={contracts} investors={investors} payments={payments} doneIds={doneIds} onOpenStatement={openStatement} collectionFollowups={collectionFollowups} setCollectionFollowups={setCollectionFollowups} logAct={logAct} toast={toast}/>:tab==="stmt"?<ClientStatementPage key={stmtKey||"search"} contracts={contracts} allContracts={allContracts} investors={investors} payments={payments} doneIds={doneIds} initialKey={stmtKey} toast={toast} collectionFollowups={collectionFollowups} setCollectionFollowups={setCollectionFollowups} logAct={logAct} onEditData={()=>setTab("manage")} pastClients={pastClients} setPastClients={setPastClients} pastClientsReady={pastClientsReady} hiddenClientMatcher={hiddenClientMatcher}/>:reportsComp}
   </QimaModuleShell>;
 }
 
@@ -16847,7 +17074,7 @@ function App() {
   const financeCollection=<ApprovedFinancialCollection contracts={publicContracts} investors={publicInvestors} payments={publicPayments} setPayments={setPublicPayments} toast={toast} logAct={logAct} doneIds={doneIds} markDone={markDone} allContracts={publicAllContracts} onOpenLate={()=>setPage("followup")}/>;
   const contractsHub=<ContractsCenter key={"contracts-"+contractsEntry} initialTab={contractsEntry}
     manageComp={<div className="q-embedded-contracts"><ContractsPage embedded contracts={allVisibleContracts} investors={publicInvestors} settings={settings} onDelete={deleteContract} onRestore={restoreContract} onUpdate={updateContract} payments={publicPayments} setPayments={setPublicPayments} toast={toast} completionAlert={completionAlert} setCompletionAlert={setCompletionAlert} onSaveNew={saveNewContract} setInvTxList={setPublicInvTxList} logAct={logAct} dailyOpen={dailyOpen} doneIds={doneIds} markDone={markDone} unmarkDone={unmarkDone} setPage={setPage}/></div>}
-    newComp={<NewContractPage investors={publicInvestors} settings={settings} contracts={allVisibleContracts} onSave={saveNewContract} toast={toast} setInvTxList={setPublicInvTxList}/>} 
+    newComp={<NewContractPage investors={publicInvestors} settings={settings} contracts={allVisibleContracts} onSave={saveNewContract} toast={toast} setInvTxList={setPublicInvTxList} payments={publicPayments} doneIds={doneIds} pastClients={pastClients}/>} 
     goodsComp={<GoodsPage embedded investors={publicInvestors} contracts={publicAllContracts} toast={toast} gsWrite={gsWrite}/>} 
     collectComp={financeCollection}
     reportsComp={<ContractReportsCenter contracts={publicContracts} allContracts={publicAllContracts} investors={publicInvestors} payments={publicPayments} doneIds={doneIds}/>} 
