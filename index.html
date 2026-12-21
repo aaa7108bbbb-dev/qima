@@ -965,7 +965,15 @@ function calcContract(amount, s = {profit:50, admin:2.5, acc:10, inst:10}, total
   return { profit, admin, acc, inst, net, total };
 }
 // مساعد: يحسب العقد باستخدام إجماليه الفعلي (totalInst)
-function calcC(c, settings){ if(c.isOldContract) return {profit:0,admin:0,acc:0,inst:0,net:0,total:+c.totalInst||+c.amount||0}; if(c.contractType==='migrated'){const t=+c.totalInst||0;const p=Math.round(t*0.5);return{profit:p,admin:0,acc:0,inst:0,net:p,total:t};} return calcContract(+c.amount||0, settings, c.totalInst); }
+// فرق البطاقات (من 21/12/2026): عقود البطاقات الجديدة يُحفظ فيها سعر البطاقة (cardPrice) وقت الكتابة،
+// فيُخصم من المستثمر العدد × السعر بدل النقدي. الفرق ينحسب في admin (رسوم) ويطلع من المستثمر فقط،
+// ونسبة الرئيس التنفيذي 20% والمحاسب 10% تبقى على (الإجمالي − النقدي) بدون تغيير.
+// العقود القديمة ما فيها cardPrice فما تتأثر، والسلع غير البطاقات تبقى على النقدي.
+function qIsCardsGoods(g){ return /بطاق/.test(String(g||"")); }
+function qCardPriceNow(){ try{ const ov=JSON.parse(localStorage.getItem("qimma_price_ov")||"{}"); return parseFloat(ov&&ov.__default)||parseFloat(localStorage.getItem("qimma_default_price"))||0; }catch(e){ return 0; } }
+function qCardFeeOf(goods, qty, amount, price){ const p=parseFloat(price)||0, q=parseFloat(qty)||0, a=parseFloat(amount)||0; if(!(p>0)||!(q>0)||!(a>0)||!qIsCardsGoods(goods)) return 0; return Math.round((q*p-a)*100)/100; }
+function qCardFee(c){ if(!c||c.isOldContract||c.contractType==="migrated") return 0; return qCardFeeOf(c.goods, c.qty, c.amount, c.cardPrice); }
+function calcC(c, settings){ if(c.isOldContract) return {profit:0,admin:0,acc:0,inst:0,net:0,total:+c.totalInst||+c.amount||0}; if(c.contractType==='migrated'){const t=+c.totalInst||0;const p=Math.round(t*0.5);return{profit:p,admin:0,acc:0,inst:0,net:p,total:t};} const r=calcContract(+c.amount||0, settings, c.totalInst); const fee=qCardFee(c); if(fee){ r.admin=(r.admin||0)+fee; r.net=r.net-fee; r.cardFee=fee; } return r; }
 
 function numToWords(n) {
   n = Math.round(n);
@@ -1676,7 +1684,9 @@ function NewContractPage({investors, settings, contracts, onSave, toast, setInvT
     }
   };
   const amount = parseFloat(form.amount)||0;
-  const r = amount ? calcContract(amount, settings, form.totalInst) : null;
+  const _cardPriceNow = qCardPriceNow();
+  const _formCardFee = (!form.isOldContract && amount) ? qCardFeeOf(form.goods, form.qty, amount, _cardPriceNow) : 0;
+  const r = amount ? (()=>{ const x=calcContract(amount, settings, form.totalInst); if(_formCardFee){ x.admin=(x.admin||0)+_formCardFee; x.net=x.net-_formCardFee; x.cardFee=_formCardFee; } return x; })() : null;
   // Auto-calculate lastInst: firstInst + (totalInst/instAmt - 1) months
   const numMonths = (form.totalInst && form.instAmt && parseFloat(form.instAmt) > 0)
     ? Math.round(parseFloat(form.totalInst) / parseFloat(form.instAmt))
@@ -1724,6 +1734,11 @@ function NewContractPage({investors, settings, contracts, onSave, toast, setInvT
       investorId:parseInt(form.investorId),
       profit:form.isOldContract?0:deferProfit, admin:form.isOldContract?0:rr.admin, acc:form.isOldContract?0:rr.acc, inst:form.isOldContract?0:rr.inst, net:form.isOldContract?0:rr.net, total:rr.total,
       isOldContract:form.isOldContract||false};
+    if(!form.isOldContract && qIsCardsGoods(contract.goods) && (parseFloat(contract.qty)||0)>0 && _cardPriceNow>0){
+      contract.cardPrice = _cardPriceNow;
+      const _fee = qCardFee(contract);
+      if(_fee){ contract.admin = (+contract.admin||0) + _fee; contract.net = (+contract.net||0) - _fee; }
+    } else { delete contract.cardPrice; }
     // migrate deducts array to contract
     const enteredDeducts = (form.deducts||[]).filter(d=>d.amount || d.investorId || d.contractNum);
     let activeDeducts=[];
@@ -2067,7 +2082,9 @@ function NewContractPage({investors, settings, contracts, onSave, toast, setInvT
             <div style={{fontSize:15,fontWeight:800,color:"#141428",marginBottom:12}}>⚡ تفاصيل توزيع الربح</div>
             <CalcRow label="قيمة العقد" value={SAR(amount)}/>
             <CalcRow label="الربح (50%)" value={SAR(r.profit)} color="#16a34a"/>
-            <CalcRow label="الرسوم الإدارية (2.5%)" value={SAR(r.admin)} color="#dc2626"/>
+            {r.cardFee
+              ? <CalcRow label={"فرق البطاقات ("+(parseFloat(form.qty)||0)+" × "+_cardPriceNow.toFixed(2)+" = "+((parseFloat(form.qty)||0)*_cardPriceNow).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})+")"} value={(+r.admin).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})} color="#dc2626"/>
+              : <CalcRow label="الرسوم الإدارية (2.5%)" value={SAR(r.admin)} color="#dc2626"/>}
             <CalcRow label="عمولة المحاسبين (10%)" value={SAR(r.acc)} color="#dc2626"/>
             <CalcRow label="نصيب المؤسسة (10%)" value={SAR(r.inst)} color="#dc2626"/>
             <CalcRow label="صافي ربح المستثمر" value={SAR(r.net)} color={C.goldLt} total bold/>
@@ -4566,7 +4583,7 @@ function AccountsPage({contracts, allContracts, investors, setInvestors, setting
       type:"contract",
       amount:-deduct,
       note:c.client,
-      breakdown:"نقدي: "+SAR(c.amount)+" | محاسبين: "+SAR(r.acc)+" | مؤسسة: "+SAR(r.inst)+" | رسوم: "+SAR(r.admin),
+      breakdown:"نقدي: "+SAR(c.amount)+" | محاسبين: "+SAR(r.acc)+" | مؤسسة: "+SAR(r.inst)+" | "+(r.cardFee?"فرق البطاقات: ":"رسوم: ")+SAR(r.admin),
       admin:r.admin, acc:r.acc, inst:r.inst, net:r.net
     };
   });
@@ -6552,7 +6569,7 @@ function qp2MonthDetail(E,ym,{contracts,investors,payments,doneIds,settings,cycl
   const nc=E.allC.filter(c=>c.date&&fiscalYM(qcalConDate(c),_cd)===ym);
   const sp={mine:0,inv:0,acc:0,profit:0,cash:0};
   nc.forEach(c=>{sp.cash+=+c.amount||0;if(c.contractType==="migrated")return;const r=calcC(c,settings||{});const o=E.oppById[String(c.investorId)];sp.profit+=r.profit;sp.acc+=r.acc;
-    if(QLT_MY_OPPS.has(o))sp.mine+=r.profit-r.acc;else{sp.mine+=r.inst;sp.inv+=r.profit-r.acc-r.inst-r.admin;}});
+    if(QLT_MY_OPPS.has(o))sp.mine+=r.profit-r.acc-r.admin;else{sp.mine+=r.inst;sp.inv+=r.profit-r.acc-r.inst-r.admin;}});
   let late=null,lateN=0,aging=null,lateByOpp={};
   if(end<=E.cut){
     const pays=_arr(payments).filter(p=>p&&String(p.date||"").slice(0,10)<=end);
@@ -15133,7 +15150,7 @@ function InvestorStatement({inv, contracts, investors, payments, txList, setting
   const desc=m=>{
     if(m.kind==="contract"){const base="عقد "+reportContractNumber(m.c)+" — "+String(m.c.client||"—").trim();
       if(!mine)return base;
-      return base+" (نقدي "+NUM(Math.round(m.cash))+" + المحاسب "+NUM(Math.round(m.acc))+" + الرئيس التنفيذي "+NUM(Math.round(m.ins))+(m.adm?" + رسوم "+NUM(Math.round(m.adm)):"")+")";}
+      return base+" (نقدي "+NUM(Math.round(m.cash))+" + المحاسب "+NUM(Math.round(m.acc))+" + الرئيس التنفيذي "+NUM(Math.round(m.ins))+(m.adm?(qCardFee(m.c)?" + فرق البطاقات ":" + رسوم ")+NUM(Math.round(m.adm)):"")+")";}
     if(m.kind==="pay")return m.n===1?"قسط — "+String(m.first||"").trim():"أقساط واردة ("+m.n+" قسط)";
     return m.note||m.label;
   };
@@ -16043,16 +16060,17 @@ const QMR_CSS=`
 // 3 رسائل حسب قاعدة عبدالله: ماشي بوقته = تذكير بس · متأخر شهر/شهرين = تذكير + المتأخر · 3 أشهر وفوق = كامل المتبقي + أتعاب المحامي 5,000 وتكاليف وزارة العدل.
 // الرسالة الرابعة (رفع شكوى وتسليم الأوراق للمحامي، مهلة 5 أيام): تطلع لحالها للمتأخر 3 أشهر+ اللي انرسلت له الثالثة بموعد قبل، أو يختارها عبدالله بزر.
 // الإرسال يتسجل في سجل المتابعة (type "reminder") عشان يتزامن بين الأجهزة وما ينرسل لأحد مرتين بنفس الموعد.
-const QRM_SIGN="مؤسسة قمة الفرصة التجارية\n0555171283";
+const QRM_SIGN="مؤسسة قمة الفرصة لتحصيل الديون \n0554517851 : 0555171283"; // التذييل موحد لكل الرسائل (21/12)
 const qrmMoney=n=>Math.round(+n||0).toLocaleString("en-US");
 const qrmFirst=s=>String(s||"").trim().split(/\s+/)[0]||"";
 const qrmLateText=n=>n===1?"شهر متأخر":"شهرين متأخرة";
 const qrmMsg=r=>{
-  const hi="السلام عليكم ورحمة الله "+qrmFirst(r.client)+"\n";
-  if(r.kind==="final") return hi+"في حال عدم سداد كامل مبلغ عقدكم رقم "+r.num+" المتبقي "+qrmMoney(r.remaining)+" ريال خلال 5 أيام من تاريخه، سيتم رفع شكوى وتسليم أوراق العقد للمحامي، مع إضافة أتعاب المحامي 5,000 ريال وتكاليف وزارة العدل.\n\n"+QRM_SIGN;
-  if(r.kind==="hard") return hi+"نفيدكم بأن عقدكم رقم "+r.num+" متأخر "+qltMonthsText(r.months)+"، والمطلوب سداد كامل مبلغ العقد المتبقي "+qrmMoney(r.remaining)+" ريال.\nوفي حال عدم السداد سيتم رفع الأمر قانونياً وإضافة أتعاب المحامي 5,000 ريال وتكاليف وزارة العدل.\n\n"+QRM_SIGN;
-  if(!r.dueDate) return hi+"نذكركم بأن عقدكم رقم "+r.num+" عليه "+qrmLateText(r.months)+" بمبلغ "+qrmMoney(r.late)+" ريال، نأمل السداد.\n\n"+QRM_SIGN;
-  let t=hi+"نذكركم بموعد قسط عقدكم رقم "+r.num+" بمبلغ "+qrmMoney(r.dueAmt)+" ريال بتاريخ "+qltShowDate(r.dueDate)+".";
+  // 21/12: كل الرسائل بنفس أسلوب رسالة المتعثر وبدون اسم العميل
+  const hi="السلام عليكم ورحمة الله وبركاته :\n\n";
+  // نص عبدالله بالحرف (21/12/2026) لرسالة المتعثر 3 أشهر وأكثر
+  if(r.kind==="hard") return "السلام عليكم ورحمة الله وبركاته :\n\nنفيدكم بأن عقدكم رقم "+r.num+" متأخر "+qltMonthsText(r.months)+"، والمطلوب سداد كامل مبلغ العقد المتبقي "+qrmMoney(r.remaining)+" ريال.\nوفي حال عدم السداد خلال مدة 5 ايام سيتم رفع الأمر قانونياً وإضافة أتعاب المحاماه  5.000 ريال وتكاليف وزارة العدل المقرره .\n\n"+QRM_SIGN;
+  if(!r.dueDate) return hi+"نفيدكم بأن عقدكم رقم "+r.num+" عليه "+qrmLateText(r.months)+" بمبلغ "+qrmMoney(r.late)+" ريال، نأمل السداد.\n\n"+QRM_SIGN;
+  let t=hi+"نفيدكم بموعد قسط عقدكم رقم "+r.num+" بمبلغ "+qrmMoney(r.dueAmt)+" ريال بتاريخ "+qltShowDate(r.dueDate)+".";
   if(r.kind==="soft") t+="\nعلماً لديكم "+qrmLateText(r.months)+" بمبلغ "+qrmMoney(r.late)+" ريال.";
   return t+"\n\n"+QRM_SIGN;
 };
@@ -16103,11 +16121,7 @@ function QrmReminderPage({contracts,investors,payments,doneIds,collectionFollowu
   const rows=React.useMemo(()=>qrmBuild(contracts,investors,payments,doneIds,today),[contracts,investors,payments,doneIds,today]);
   const sentMap=React.useMemo(()=>{const m={};_arr(collectionFollowups).forEach(f=>{if(f&&f.type==="reminder"&&f.remKey)m[String(f.contractId)+"|"+f.remKey]=f;});return m;},[collectionFollowups]);
   const sentOf=r=>sentMap[String(r.c.id)+"|"+r.remKey];
-  const [manual,setManual]=useState({});
-  const warnedBefore=React.useMemo(()=>{const m=new Set();_arr(collectionFollowups).forEach(f=>{if(f&&f.type==="reminder"&&(f.remKind==="hard"||f.remKind==="final"))m.add(String(f.contractId)+"|"+f.remKey);});return m;},[collectionFollowups]);
-  const rowsK=React.useMemo(()=>rows.map(r=>{if(r.kind!=="hard")return r;const f=sentMap[String(r.c.id)+"|"+r.remKey];
-    const auto=[...warnedBefore].some(k=>k.startsWith(String(r.c.id)+"|")&&k!==String(r.c.id)+"|"+r.remKey);
-    const fin=f?f.remKind==="final":(manual[r.id]!=null?manual[r.id]:auto);return fin?{...r,kind:"final"}:r;}),[rows,sentMap,warnedBefore,manual]);
+  const rowsK=rows; // 21/12: رسالة 3 أشهر والمحامي صارت رسالة وحدة
   const isHard=r=>r.kind==="hard"||r.kind==="final";
   const withPhone=rowsK.filter(r=>r.phone);
   const cnt={all:rowsK.length,ok:rowsK.filter(r=>!isHard(r)).length,hard:rowsK.filter(isHard).length,nophone:rowsK.length-withPhone.length};
@@ -16126,7 +16140,7 @@ function QrmReminderPage({contracts,investors,payments,doneIds,collectionFollowu
     }
   };
   const undo=r=>{const f=sentOf(r);if(!f||!setCollectionFollowups)return;if(!window.confirm("إلغاء علامة «أُرسل» عن "+r.client+"؟"))return;setCollectionFollowups(_arr(collectionFollowups).filter(x=>x!==f&&x.id!==f.id));};
-  const tagTxt=r=>r.kind==="ok"?"ماشي بوقته":r.kind==="soft"?"متأخر "+qltMonthsText(r.months)+" · "+qrmMoney(r.late):"متأخر "+qltMonthsText(r.months)+" · المتبقي "+qrmMoney(r.remaining)+(r.kind==="final"?" · رسالة المحامي":"");
+  const tagTxt=r=>r.kind==="ok"?"ماشي بوقته":r.kind==="soft"?"متأخر "+qltMonthsText(r.months)+" · "+qrmMoney(r.late):"متأخر "+qltMonthsText(r.months)+" · المتبقي "+qrmMoney(r.remaining);
   const hm=f=>{const d=new Date(f.updatedAt||0);return isNaN(d)?"":String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");};
   return <div className="qrm"><style>{QRM_CSS}</style>
     <button type="button" className="qrm-back" onClick={onBack}>→ رجوع للتحصيل</button>
@@ -16144,7 +16158,6 @@ function QrmReminderPage({contracts,investors,payments,doneIds,collectionFollowu
         <span><span className={"qrm-tag "+r.kind}>{tagTxt(r)}</span></span>
         <span className="c-ph">{r.phone||"—"}</span>
         <span className="c-act">{!r.phone?<span className="qrm-nop">ما فيه جوال</span>:f?<span className="qrm-sent">✓ أُرسل {qltShowDate(f.date).slice(0,5)} {hm(f)}<button type="button" className="qrm-undo" onClick={()=>undo(r)}>إلغاء</button></span>:<button type="button" className="qrm-wa" onClick={()=>send(r)}>أرسل واتساب ←</button>}
-          {isHard(r)&&!f&&<button type="button" className="qrm-undo" onClick={()=>setManual(m=>({...m,[r.id]:r.kind!=="final"}))}>{r.kind==="final"?"رجّعها للثالثة":"حوّلها لرسالة المحامي"}</button>}
           <button type="button" className="qrm-undo" onClick={()=>setPrev(prev===r.id?null:r.id)}>{prev===r.id?"إخفاء النص":"النص"}</button></span>
         {prev===r.id&&<div className="qrm-prev">{qrmMsg(r)}</div>}
       </div>;})}
