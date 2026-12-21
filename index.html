@@ -142,71 +142,6 @@
     }
   })();
 </script>
-<script>
-  // ═══ قمة AI: Firebase AI Logic + App Check (لا مفتاح Gemini داخل المتصفح) ═══
-  // يتم إنشاء تطبيق Firebase معياري مستقل حتى لا نتدخل في ربط Firestore القديم.
-  window._qimaAIStatus = "loading";
-  window._qimaAIError = "";
-  window._qimaAIReady = (async function(){
-    try {
-      // Safari قد يُكمل الاستيراد الديناميكي قبل أن ينشئ محلل HTML عنصر body.
-      // App Check يضيف عنصراً داخلياً إلى body، لذلك ننتظر وجوده صراحةً.
-      await new Promise(function(resolve, reject){
-        if (document.body) { resolve(); return; }
-        let checks = 0;
-        (function waitForBody(){
-          if (document.body) { resolve(); return; }
-          if (++checks > 240) { reject(new Error("تعذر تجهيز صفحة المتصفح لخدمة App Check")); return; }
-          setTimeout(waitForBody, 25);
-        })();
-      });
-      const sdkBase = "https://www.gstatic.com/firebasejs/12.17.1/";
-      const [appSdk, appCheckSdk, aiSdk] = await Promise.all([
-        import(sdkBase + "firebase-app.js"),
-        import(sdkBase + "firebase-app-check.js"),
-        import(sdkBase + "firebase-ai.js")
-      ]);
-      const aiAppName = "qima-ai-logic";
-      const aiApp = appSdk.getApps().find(function(app){ return app.name === aiAppName; }) || appSdk.initializeApp(firebaseConfig, aiAppName);
-      let appCheck;
-      try {
-        appCheck = appCheckSdk.initializeAppCheck(aiApp, {
-          provider: new appCheckSdk.ReCaptchaEnterpriseProvider("6LexIZUtAAAAANnA_XNOVTO4v7wsYWLcKSg724jP"),
-          isTokenAutoRefreshEnabled: true
-        });
-      } catch (e) {
-        if (/already initialized/i.test(String(e && e.message))) appCheck = appCheckSdk.getAppCheck(aiApp);
-        else throw e;
-      }
-      // احصل على إثبات App Check الآن؛ بهذا يظهر خطأ النطاق بوضوح قبل أول سؤال.
-      await appCheckSdk.getToken(appCheck, false);
-      const ai = aiSdk.getAI(aiApp, { backend: new aiSdk.GoogleAIBackend() });
-      const bridge = { ai: ai, getGenerativeModel: aiSdk.getGenerativeModel };
-      window._qimaAIStatus = "ready";
-      return bridge;
-    } catch (e) {
-      window._qimaAIStatus = "error";
-      window._qimaAIError = String((e && (e.message || e.code)) || e || "تعذر تحميل Firebase AI Logic");
-      throw e;
-    }
-  })();
-  // فشل اتصال الذكاء لا يجب أن يتحول إلى unhandled rejection أو يعطّل بقية البرنامج.
-  window._qimaAIReady.catch(function(){ return null; });
-
-  window.qimaAIGenerate = async function(options){
-    const bridge = await window._qimaAIReady;
-    const model = bridge.getGenerativeModel(bridge.ai, {
-      model: options.model,
-      systemInstruction: options.systemInstruction,
-      generationConfig: options.generationConfig || { maxOutputTokens: 8192 }
-    });
-    const result = await model.generateContent({ contents: options.contents });
-    const response = result && result.response;
-    const output = response && typeof response.text === "function" ? response.text() : "";
-    if (!output) throw new Error("لم يرجع نموذج Gemini نصاً قابلاً للعرض");
-    return { text: output, response: response };
-  };
-</script>
 <style>
   * { box-sizing: border-box; }
   /* تمرير أفقي داخلي لكل الجداول العريضة — بدل تحريك الصفحة كلها */
@@ -3724,7 +3659,7 @@ function PendingPage({pending, setPending}) {
                   <td style={styles.td}>{p.note||"—"}</td>
                   <td style={styles.td}>
                     <button style={{...styles.btnGold(),fontSize:14,padding:"4px 10px"}}
-                      onClick={()=>{if(window.confirm("حذف هذا العنصر؟"))setPending(prev=>prev.filter(x=>x.id!==p.id));}}>حذف</button>
+                      onClick={()=>{if(_arr(p.adds).some(e=>e.xferId)){window.alert(qxfBlock);return;}if(window.confirm("حذف هذا العنصر؟"))setPending(prev=>prev.filter(x=>x.id!==p.id));}}>حذف</button>
                   </td>
                 </tr>
               ))}
@@ -3780,7 +3715,8 @@ function LoansPage({loans, setLoans}) {
     setAddMore(null);
   };
 
-  const delAddition = (lid,aid) => {if(window.confirm("حذف السلفة الإضافية؟"))setLoans(prev=>prev.map(l=>l.id===lid?{...l,additions:(l.additions||[]).filter(a=>a.id!==aid)}:l));};
+  const xferLocked = e => {if(e&&e.xferId){window.alert(qxfBlock);return true;}return false;};
+  const delAddition = (lid,aid) => {const _l=loans.find(l=>l.id===lid);if(xferLocked(_arr(_l&&_l.additions).find(a=>a.id===aid)))return;if(window.confirm("حذف السلفة الإضافية؟"))setLoans(prev=>prev.map(l=>l.id===lid?{...l,additions:(l.additions||[]).filter(a=>a.id!==aid)}:l));};
 
   const totalOut = loans.reduce((s,l)=>{
     const paid = (l.payments||[]).reduce((ss,p)=>ss+p.amount,0);
@@ -3834,7 +3770,7 @@ function LoansPage({loans, setLoans}) {
                     <div style={{fontSize:14,color:"#1f2937"}}>{l.date} {l.note?"| "+l.note:""}</div>
                   </div>
                   <button style={{...styles.btnGold(),fontSize:14,padding:"4px 10px"}}
-                    onClick={()=>{if(window.confirm("حذف هذه السلفة؟"))setLoans(p=>p.filter(x=>x.id!==l.id));}}>حذف</button>
+                    onClick={()=>{if(xferLocked([..._arr(l.additions),..._arr(l.payments)].find(e=>e.xferId)))return;if(window.confirm("حذف هذه السلفة؟"))setLoans(p=>p.filter(x=>x.id!==l.id));}}>حذف</button>
                 </div>
                 {/* Progress */}
                 <div style={{display:"flex",justifyContent:"space-between",fontSize:15,marginBottom:6}}>
@@ -3876,7 +3812,7 @@ function LoansPage({loans, setLoans}) {
                           <div style={{display:"flex",alignItems:"center",gap:8}}>
                             <span style={{color:C.green,fontWeight:700}}>+{SAR(p.amount)}</span>
                             <button style={{...styles.btnGold(),fontSize:13,padding:"2px 7px"}}
-                              onClick={()=>{if(window.confirm("حذف هذه الدفعة؟"))setLoans(prev=>prev.map(x=>x.id===l.id?{...x,payments:(x.payments||[]).filter(pp=>pp.id!==p.id)}:x));}}>حذف</button>
+                              onClick={()=>{if(xferLocked(p))return;if(window.confirm("حذف هذه الدفعة؟"))setLoans(prev=>prev.map(x=>x.id===l.id?{...x,payments:(x.payments||[]).filter(pp=>pp.id!==p.id)}:x));}}>حذف</button>
                           </div>
                         </div>
                       );
@@ -4090,6 +4026,7 @@ const TX_TYPES = [
   {key:"installments",label:"أقساط واردة",    color:"#0d7377", sign:1},
   {key:"expenses",  label:"مصروفات",          color:"#c0392b", sign:-1},
   {key:"contract",  label:"خصم عقد",          color:"#7030A0", sign:-1},
+  {key:"transfer",  label:"تحويل", optLabel:"تحويل لمستثمر آخر", color:"#0b2138", sign:-1},
 ];
 
 function DeductionsSheet({contracts, investors, payments, doneIds=[], embedded=false}){
@@ -4499,6 +4436,48 @@ function FundsPanel({investors, contracts, settings, setInvestors, toast}){
   );
 }
 
+// ═══ تحويل من فرصة إلى فرصة ثانية / السلف / المتبقي / الزكاة (21/12/2026) ═══
+// كل طرف يحمل نفس رقم التحويل (xferId) عشان التعديل والحذف يمشون على الطرفين مع بعض.
+const QXF_CSS=`.qxf{font-family:inherit;color:#0b2138}.qxf *{box-sizing:border-box;letter-spacing:0!important}
+.qxf-seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.qxf-seg button{border:1.5px solid #d9cebd;border-radius:11px;background:#fff;color:#0b2138;font-family:inherit;font-weight:900;font-size:15px;padding:9px 6px;cursor:pointer;line-height:1.5}
+.qxf-seg button small{display:block;font-size:12.5px;font-weight:700;color:#6b5a35}
+.qxf-seg button.on{background:#0b2138;border-color:#0b2138;color:#fff}.qxf-seg button.on small{color:#efca69}
+.qxf-pv{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.qxf-pv>div{background:#fbf7ef;border:1px solid #eadfca;border-radius:12px;padding:10px 12px}
+.qxf-pv small{display:block;font-size:12.5px;font-weight:800;color:#6b5a35}.qxf-pv strong{display:block;font-size:15px;font-weight:900;margin:1px 0 6px}
+.qxf-pv p{margin:0;display:flex;justify-content:space-between;gap:6px;font-size:14px;font-weight:700}.qxf-pv p b{font-weight:900}
+.qxf-pv .g{color:#11815b}.qxf-pv .r{color:#b42318}
+.qxf-err{color:#b42318;font-size:14px;font-weight:800;margin-bottom:10px}`;
+const qxfLoanName=l=>String((l&&l.name)||"").trim();
+const qxfNum=v=>Math.round((parseFloat(v)||0)*100)/100;
+const qxfBlock="هذي حركة تحويل من فرصة. عدّلها أو احذفها من كشف حساب الفرصة عشان ينضبط الطرفين.";
+const qxfNote=(dir,label,memo)=>(dir==="out"?"تحويل إلى ":"تحويل من ")+label+(memo?" — "+memo:"");
+// يرجع {label, before, sign, error} للطرف الثاني حسب الاختيار
+function qxfTarget({to,who,mode,newName,amount,accounts,loans,zakatTx,pending}){
+  const nm=String(newName||"").trim();
+  if(!to) return {error:"اختر وين تبي تحول"};
+  if(to.startsWith("opp:")){const r=accounts.find(a=>String(a.inv.id)===to.slice(4));return r?{label:invLabel(r.inv),cap:"الرصيد",before:r.balance,sign:1}:{error:"اختر المستثمر"};}
+  if(to==="zakat"){const b=_arr(zakatTx).reduce((s,t)=>s+(t.type==="collect"?1:-1)*(+t.amount||0),0);return {label:"صندوق الزكاة",cap:"رصيد الصندوق",before:b,sign:1};}
+  if(to==="loans"){
+    if(!who) return {error:"اختر صاحب السلفة"};
+    if(who==="new"){return nm?{label:"سلفة "+nm,cap:"المتبقي عليه",before:0,sign:1}:{error:"اكتب اسم صاحب السلفة"};}
+    const l=_arr(loans).find(x=>String(x.id)===who);if(!l) return {error:"اختر صاحب السلفة"};
+    const rem=Math.max(0,qsupLoanTotal(l)-qsupLoanPaid(l));const o={label:"سلفة "+qxfLoanName(l),cap:"المتبقي عليه",before:rem};
+    if(!mode) return {...o,error:"حدد: سلفة زيادة عليه أو سداد من سلفته"};
+    if(mode==="pay"&&amount>rem+0.001) return {...o,sign:-1,error:"المبلغ أكبر من المتبقي على السلفة ("+SAR(rem)+")"};
+    return {...o,sign:mode==="pay"?-1:1};
+  }
+  if(!who) return {error:"اختر الاسم"};
+  if(who==="new") return nm?{label:"متبقي "+nm,cap:"له عندي",before:0,sign:1}:{error:"اكتب الاسم"};
+  const p=_arr(pending).find(x=>String(x.id)===who);
+  return p?{label:"متبقي "+String(p.name||"").trim(),cap:"له عندي",before:qpdRem(p),sign:1}:{error:"اختر الاسم"};
+}
+function QXferPreview({from,before,amount,t}){
+  const Box=({cap,name,sub,b,a})=><div><small>{cap}</small><strong>{name}</strong><p><span>{sub} الحين</span><b dir="ltr">{SAR(b)}</b></p><p><span>بعد التحويل</span><b dir="ltr" className={a<b?"r":"g"}>{SAR(a)}</b></p></div>;
+  return <div className="qxf-pv"><Box cap="ينخصم من" name={from} sub="الرصيد" b={before} a={before-amount}/><Box cap="يروح إلى" name={t.label} sub={t.cap} b={t.before} a={t.before+t.sign*amount}/></div>;
+}
+
 const QTE_CSS=`.qte-ov{position:fixed;inset:0;z-index:2147483000;background:rgba(6,20,36,.55);display:flex;align-items:center;justify-content:center;padding:14px;direction:rtl;font-family:inherit}
 .qte{width:100%;max-width:440px;max-height:92vh;overflow:auto;background:#fff;border-radius:16px;box-shadow:0 20px 50px rgba(0,0,0,.3)}
 .qte-hd{background:#0b2138;color:#fff;padding:13px 16px;font-weight:900;font-size:17px}.qte-hd small{display:block;color:#efca69;font-weight:700;font-size:12.5px;margin-top:2px}
@@ -4510,24 +4489,27 @@ const QTE_CSS=`.qte-ov{position:fixed;inset:0;z-index:2147483000;background:rgba
 .qte-q{margin-top:12px;font-weight:900;font-size:15px;color:#0b2138;text-align:center}
 .qte-acts{display:flex;gap:8px;margin-top:14px}.qte-acts button{flex:1;padding:11px;border-radius:10px;font-weight:900;border:0;font-family:inherit;font-size:14px;cursor:pointer}.qte-a{background:#0b2138;color:#fff}.qte-d{background:#b42318;color:#fff}.qte-c{background:#eee;color:#222}
 .qte-err{color:#b42318;font-size:12.5px;font-weight:800;margin-top:8px}`;
-function QTxEdit({ed,oppLabel,onClose,onSave,onDelete}){
-  const t=ed.tx;const types=TX_TYPES.filter(x=>x.key==="deposit"||x.key==="withdraw"||x.key==="expenses"||x.key===t.type);
-  const [f,setF]=React.useState({type:t.type,amount:String(Math.abs(+t.amount||0)),date:t.date||"",note:t.note||""});
+function QTxEdit({ed,oppLabel,onClose,onSave,onDelete,checkXfer}){
+  const t=ed.tx;const xf=t.xfer||null;const types=TX_TYPES.filter(x=>x.key==="deposit"||x.key==="withdraw"||x.key==="expenses"||x.key===t.type);
+  const [f,setF]=React.useState({type:t.type,amount:String(Math.abs(+t.amount||0)),date:t.date||"",note:xf?(xf.memo||""):(t.note||"")});
   const [step,setStep]=React.useState(ed.mode==="del"?"del":"form");
   const ty=k=>TX_TYPES.find(x=>x.key===k)||{label:k,sign:(+t.amount<0?-1:1)};
-  const newAmt=(parseFloat(f.amount)||0)*ty(f.type).sign;const oldAmt=+t.amount||0;const diff=newAmt-oldAmt;
+  const oldNote=xf?(xf.memo||""):(t.note||"");const newAmt=(parseFloat(f.amount)||0)*(xf?(+t.amount<0?-1:1):ty(f.type).sign);const oldAmt=+t.amount||0;const diff=newAmt-oldAmt;
   const desc=(k,a)=>ty(k).label+" "+SAR(Math.abs(a));
-  const changed=newAmt!==oldAmt||f.date!==t.date||f.note!==(t.note||"")||f.type!==t.type;
-  const err=!(parseFloat(f.amount)>0)?"اكتب مبلغ أكبر من صفر":!f.date?"اختر التاريخ":"";
+  const changed=newAmt!==oldAmt||f.date!==t.date||f.note!==oldNote||f.type!==t.type;
+  const err=!(parseFloat(f.amount)>0)?"اكتب مبلغ أكبر من صفر":!f.date?"اختر التاريخ":(xf&&checkXfer?checkXfer(t,Math.abs(newAmt)):"");
+  const delErr=xf&&checkXfer?checkXfer(t,0):"";
+  const xfLine=xf?<div style={{fontWeight:900}}>{t.note}<br/><span style={{fontWeight:700,color:"#6b5a35"}}>التغيير يمشي على الطرفين مع بعض</span></div>:null;
   const eff=d=>d===0?<span>رصيد الفرصة ما يتغير</span>:<span>رصيد الفرصة {d>0?"يزيد":"ينقص"} <b className={d>0?"qte-g":"qte-r"}>{SAR(Math.abs(d))}</b></span>;
   const box=<div className="qte-ov" onClick={onClose}><style>{QTE_CSS}</style><div className="qte" onClick={e=>e.stopPropagation()}>
     <div className="qte-hd">{step==="del"?"حذف حركة":"تعديل حركة"}{oppLabel?" — "+oppLabel:""}<small>{ty(t.type).label} مسجل بتاريخ {qltShowDate(t.date)}</small></div>
     <div className="qte-bd">
     {step==="form"&&<>
-      <label>نوع الحركة</label><div className="qte-seg">{types.map(x=><button key={x.key} className={f.type===x.key?"on":""} onClick={()=>setF({...f,type:x.key})}>{x.label}</button>)}</div>
+      {xf&&<div className="qte-chg" style={{marginTop:0}}>{xfLine}</div>}
+      {!xf&&<><label>نوع الحركة</label><div className="qte-seg">{types.map(x=><button key={x.key} className={f.type===x.key?"on":""} onClick={()=>setF({...f,type:x.key})}>{x.label}</button>)}</div></>}
       <label>المبلغ</label><input inputMode="decimal" value={f.amount} onChange={e=>setF({...f,amount:e.target.value.replace(/[^\d.]/g,"")})}/>
       <label>التاريخ</label><input type="date" value={f.date} onChange={e=>setF({...f,date:e.target.value})}/>
-      <label>البيان</label><input value={f.note} onChange={e=>setF({...f,note:e.target.value})}/>
+      <label>{xf?"ملاحظة":"البيان"}</label><input value={f.note} onChange={e=>setF({...f,note:e.target.value})}/>
       <div className="qte-chg">قبل: {desc(t.type,oldAmt)}<br/>بعد: {desc(f.type,newAmt)}<br/>{eff(diff)}</div>
       {err&&<div className="qte-err">{err}</div>}
       <div className="qte-acts"><button className="qte-a" disabled={!!err||!changed} style={{opacity:(err||!changed)?.45:1}} onClick={()=>setStep("confirm")}>حفظ التعديل</button><button className="qte-c" onClick={onClose}>إلغاء</button></div>
@@ -4538,9 +4520,10 @@ function QTxEdit({ed,oppLabel,onClose,onSave,onDelete}){
       <div className="qte-acts"><button className="qte-a" onClick={()=>onSave(t,{type:f.type,amount:newAmt,date:f.date,note:f.note})}>تأكيد التعديل</button><button className="qte-c" onClick={()=>setStep("form")}>رجوع</button></div>
     </>}
     {step==="del"&&<>
-      <div className="qte-chg w">{desc(t.type,oldAmt)} · {qltShowDate(t.date)}{t.note?" · "+t.note:""}<br/>{eff(-oldAmt)}</div>
+      <div className="qte-chg w">{desc(t.type,oldAmt)} · {qltShowDate(t.date)}{t.note?" · "+t.note:""}<br/>{eff(-oldAmt)}{xf&&<><br/>وينحذف من الطرف الثاني بعد</>}</div>
+      {delErr&&<div className="qte-err">{delErr}</div>}
       <div className="qte-q">متأكد تبي تحذف هالحركة؟ الحذف ما له رجعة</div>
-      <div className="qte-acts"><button className="qte-d" onClick={()=>onDelete(t)}>تأكيد الحذف</button><button className="qte-c" onClick={onClose}>إلغاء</button></div>
+      <div className="qte-acts"><button className="qte-d" disabled={!!delErr} style={{opacity:delErr?.45:1}} onClick={()=>onDelete(t)}>تأكيد الحذف</button><button className="qte-c" onClick={onClose}>إلغاء</button></div>
     </>}
     </div></div></div>;
   return (window.ReactDOM&&ReactDOM.createPortal&&document.body)?ReactDOM.createPortal(box,document.body):box;
@@ -4623,6 +4606,7 @@ function AccountsPage({contracts, allContracts, investors, setInvestors, setting
   });
 
   const addTx = () => {
+    if(form.type==="transfer"){doXfer();return;}
     if(!form.amount||!form.date){return;}
     const txType = TX_TYPES.find(t=>t.key===form.type);
     const amt = parseFloat(form.amount) * txType.sign;
@@ -4636,8 +4620,8 @@ function AccountsPage({contracts, allContracts, investors, setInvestors, setting
   // تعديل/حذف الحركات اليدوية بعد شاشة تأكيد، ويتسجل في سجل العمليات
   const [txEd,setTxEd]=useState(null);
   const _txDesc=t=>{const ty=TX_TYPES.find(x=>x.key===t.type);return (ty?ty.label:t.type)+" "+SAR(Math.abs(+t.amount||0))+" بتاريخ "+t.date+(t.note?" — "+t.note:"");};
-  const saveTx=(old,nt)=>{setTxList(p=>({...p,[selInv]:(p[selInv]||[]).map(t=>t.id===old.id?{...t,...nt,editedAt:new Date().toISOString()}:t)}));logAct&&logAct("تعديل حركة","الحسابات",(inv?inv.name+" — ":"")+"قبل: "+_txDesc(old)+" | بعد: "+_txDesc({...old,...nt}));toast&&toast("تم تعديل الحركة");setTxEd(null);};
-  const removeTx=old=>{setTxList(p=>({...p,[selInv]:(p[selInv]||[]).filter(t=>t.id!==old.id)}));logAct&&logAct("حذف حركة","الحسابات",(inv?inv.name+" — ":"")+_txDesc(old));toast&&toast("تم حذف الحركة");setTxEd(null);};
+  const saveTx=(old,nt)=>{if(old.xfer)syncXfer(old,{amount:qxfNum(Math.abs(nt.amount)),date:nt.date,memo:String(nt.note||"").trim()});else setTxList(p=>({...p,[selInv]:(p[selInv]||[]).map(t=>t.id===old.id?{...t,...nt,editedAt:new Date().toISOString()}:t)}));logAct&&logAct("تعديل حركة","الحسابات",(inv?inv.name+" — ":"")+"قبل: "+_txDesc(old)+" | بعد: "+_txDesc({...old,...nt}));toast&&toast("تم تعديل الحركة");setTxEd(null);};
+  const removeTx=old=>{if(old.xfer)syncXfer(old,null);else setTxList(p=>({...p,[selInv]:(p[selInv]||[]).filter(t=>t.id!==old.id)}));logAct&&logAct("حذف حركة","الحسابات",(inv?inv.name+" — ":"")+_txDesc(old));toast&&toast("تم حذف الحركة");setTxEd(null);};
 
   const finalBalance = rows.length>0 ? rows[rows.length-1].balance : (inv?.capital||0);
   const totalDeposits = allTx.filter(t=>t.amount>0).reduce((s,t)=>s+t.amount,0);
@@ -4671,6 +4655,66 @@ function AccountsPage({contracts, allContracts, investors, setInvestors, setting
     const balance=(+iv.capital||0)+movements.reduce((s,m)=>s+(+m.amount||0),0);
     return {inv:iv,last,balance};
   });
+  // ─── التحويل: طرفين بنفس رقم التحويل ───
+  const xfTo = (form.xto==="opp:"+selInv)?"":(form.xto||"");
+  const xfAmt = qxfNum(form.amount);
+  const xfT = form.type==="transfer" ? qxfTarget({to:xfTo,who:form.xwho,mode:form.xmode,newName:form.xname,amount:xfAmt,accounts:accountTabData,loans,zakatTx,pending}) : null;
+  const doXfer = () => {
+    if(!inv||!xfT) return;
+    const err = xfT.error || (!(xfAmt>0)?"اكتب مبلغ أكبر من صفر":!form.date?"اختر التاريخ":"");
+    if(err){toast&&toast("⚠️ "+err,"warn");return;}
+    const xid=Date.now(), date=form.date, memo=String(form.note||"").trim(), from=invLabel(inv), amount=xfAmt;
+    const kind=xfTo.startsWith("opp:")?"opp":xfTo;
+    const x={id:xid,kind,memo,from,fromId:String(selInv),label:xfT.label,mode:kind==="loans"?(form.xwho==="new"?"add":form.xmode):""};
+    const nIn=qxfNote("in",from,memo);
+    const out={id:xid,date,type:"transfer",amount:-amount,note:qxfNote("out",xfT.label,memo),xfer:x};
+    if(kind==="opp"){
+      const toId=xfTo.slice(4);
+      setTxList(p=>({...p,[selInv]:[..._arr(p&&p[selInv]),out],[toId]:[..._arr(p&&p[toId]),{id:xid+1,date,type:"transfer",amount,note:nIn,xfer:x}]}));
+    } else {
+      setTxList(p=>({...p,[selInv]:[..._arr(p&&p[selInv]),out]}));
+      const e={id:xid,xferId:xid,date,amount,note:nIn};
+      if(kind==="zakat") setZakatTx(p=>[..._arr(p),{id:xid,xferId:xid,type:"collect",source:"investor",amount,date,note:memo,investorId:String(selInv),linkedTxId:xid,name:from}]);
+      else if(kind==="loans"){
+        if(form.xwho==="new") setLoans(p=>[..._arr(p),{id:xid,xferNew:xid,name:String(form.xname).trim(),amount:0,monthly:0,date,note:"",payments:[],additions:[e]}]);
+        else {const k=form.xmode==="pay"?"payments":"additions";setLoans(p=>_arr(p).map(l=>String(l.id)===form.xwho?{...l,[k]:[..._arr(l[k]),e]}:l));}
+      } else {
+        if(form.xwho==="new") setPending(p=>[..._arr(p),{id:xid,xferNew:xid,name:String(form.xname).trim(),amount,date,note:"",paid:[],adds:[e]}]);
+        else setPending(p=>_arr(p).map(q=>String(q.id)===form.xwho?{...q,amount:qxfNum((+q.amount||0)+amount),adds:[..._arr(q.adds),e]}:q));
+      }
+    }
+    logAct&&logAct("تحويل","الحسابات",from+" ← "+xfT.label+(x.mode==="pay"?" (سداد من السلفة)":"")+" "+SAR(amount)+" بتاريخ "+date+(memo?" — "+memo:""));
+    toast&&toast("✅ تم تحويل "+SAR(amount)+" من "+from+" إلى "+xfT.label);
+    setForm(f=>({...f,amount:"",note:"",xto:"",xwho:"",xmode:"",xname:""}));
+  };
+  // هل الطرف الثاني يتحمل تغيير المبلغ إلى amt؟ (صفر = حذف)
+  const checkXfer = (t,amt) => {
+    const x=t.xfer, old=Math.abs(+t.amount||0);
+    if(x.kind==="loans"){
+      const l=_arr(loans).find(q=>[..._arr(q.payments),..._arr(q.additions)].some(e=>e.xferId===x.id));if(!l) return "";
+      const rem=qsupLoanTotal(l)-qsupLoanPaid(l)+(x.mode==="pay"?old-amt:amt-old);
+      return rem<-0.001?"ما يصير: المسدد من السلفة بيصير أكبر من إجماليها":"";
+    }
+    if(x.kind==="pending"){
+      const q=_arr(pending).find(z=>_arr(z.adds).some(e=>e.xferId===x.id));if(!q) return "";
+      return (+q.amount||0)-old+amt<qpdPaid(q)-0.001?"ما يصير: انصرف من هالمتبقي "+SAR(qpdPaid(q))+". عدّل الصرف أول":"";
+    }
+    return "";
+  };
+  // nt=null حذف، وإلا {amount موجب, date, memo}
+  const syncXfer = (t,nt) => {
+    const x=t.xfer, old=Math.abs(+t.amount||0), at=new Date().toISOString();
+    const has=e=>e&&e.xferId===x.id;
+    const ents=L=>nt?_arr(L).map(e=>has(e)?{...e,amount:nt.amount,date:nt.date,note:qxfNote("in",x.from,nt.memo),editedAt:at}:e):_arr(L).filter(e=>!has(e));
+    setTxList(p=>{const n={...(p||{})};Object.keys(n).forEach(k=>{const L=_arr(n[k]);if(!L.some(e=>e&&e.xfer&&e.xfer.id===x.id))return;
+      n[k]=nt?L.map(e=>{if(!(e.xfer&&e.xfer.id===x.id))return e;const o=(+e.amount||0)<0;return {...e,amount:o?-nt.amount:nt.amount,date:nt.date,note:qxfNote(o?"out":"in",o?x.label:x.from,nt.memo),xfer:{...e.xfer,memo:nt.memo},editedAt:at};}):L.filter(e=>!(e.xfer&&e.xfer.id===x.id));});return n;});
+    if(x.kind==="zakat") setZakatTx(p=>nt?_arr(p).map(z=>has(z)?{...z,amount:nt.amount,date:nt.date,note:nt.memo}:z):_arr(p).filter(z=>!has(z)));
+    if(x.kind==="loans") setLoans(p=>_arr(p).map(l=>[..._arr(l.payments),..._arr(l.additions)].some(has)?{...l,payments:ents(l.payments),additions:ents(l.additions)}:l)
+      .filter(l=>!(!nt&&l.xferNew===x.id&&!(+l.amount)&&!_arr(l.payments).length&&!_arr(l.additions).length)));
+    if(x.kind==="pending") setPending(p=>_arr(p).map(q=>_arr(q.adds).some(has)?{...q,amount:qxfNum((+q.amount||0)-old+(nt?nt.amount:0)),adds:ents(q.adds)}:q)
+      .filter(q=>!(!nt&&q.xferNew===x.id&&!(+q.amount)&&!_arr(q.paid).length&&!_arr(q.adds).length)));
+  };
+
   // المتبقي على العملاء لكل حساب: العقود القائمة فقط (نفس طريقة المتأخرات وكشف العميل)
   const _accRemain = React.useMemo(()=>{const m={};qltBuildRows(allContracts||contracts,investors,payments,doneIds,qltCut()).forEach(x=>{const k=String(x.c.investorId);m[k]=(m[k]||0)+x.remaining;});return m;},[allContracts,contracts,investors,payments,doneIds]);
   const [stmtInv,setStmtInv] = useState(null);
@@ -5006,9 +5050,37 @@ function AccountsPage({contracts, allContracts, investors, setInvestors, setting
             <div>
               <label style={{fontSize:15,fontWeight:800,color:"#141428",display:"block",marginBottom:5}}>نوع الحركة</label>
               <select style={styles.select} value={form.type} onChange={e=>set("type",e.target.value)}>
-                {TX_TYPES.map(t=><option key={t.key} value={t.key}>{t.label}</option>)}
+                {TX_TYPES.map(t=><option key={t.key} value={t.key}>{t.optLabel||t.label}</option>)}
               </select>
             </div>
+            {form.type==="transfer"&&<div>
+              <label style={{fontSize:15,fontWeight:800,color:"#141428",display:"block",marginBottom:5}}>تحويل إلى</label>
+              <select style={styles.select} aria-label="تحويل إلى" value={xfTo} onChange={e=>{const v=e.target.value;setForm(f=>({...f,xto:v,xwho:"",xmode:"",xname:""}));}}>
+                <option value="">اختر</option>
+                <optgroup label="المستثمرين">{accountTabData.filter(r=>String(r.inv.id)!==String(selInv)).map(r=><option key={r.inv.id} value={"opp:"+r.inv.id}>{invLabel(r.inv)}</option>)}</optgroup>
+                <optgroup label="الحسابات المساندة"><option value="loans">السلف</option><option value="pending">المتبقي (المبالغ المعلّقة)</option><option value="zakat">الزكاة</option></optgroup>
+              </select>
+            </div>}
+            {form.type==="transfer"&&(xfTo==="loans"||xfTo==="pending")&&<div style={{gridColumn:"1/-1"}}>
+              <label style={{fontSize:15,fontWeight:800,color:"#141428",display:"block",marginBottom:5}}>{xfTo==="loans"?"صاحب السلفة":"الاسم"}</label>
+              <select style={styles.select} aria-label="الاسم" value={form.xwho||""} onChange={e=>{const v=e.target.value;setForm(f=>({...f,xwho:v,xmode:v==="new"?"add":"",xname:""}));}}>
+                <option value="">اختر</option>
+                {xfTo==="loans"?_arr(loans).filter(l=>qsupLoanTotal(l)-qsupLoanPaid(l)>0.001).map(l=><option key={l.id} value={String(l.id)}>{qxfLoanName(l)+" · عليه "+SAR(qsupLoanTotal(l)-qsupLoanPaid(l))}</option>)
+                  :_arr(pending).filter(p=>qpdRem(p)>0.001).map(p=><option key={p.id} value={String(p.id)}>{p.name+" · له "+SAR(qpdRem(p))}</option>)}
+                <option value="new">+ اسم جديد</option>
+              </select>
+            </div>}
+            {form.type==="transfer"&&(xfTo==="loans"||xfTo==="pending")&&form.xwho==="new"&&<div>
+              <label style={{fontSize:15,fontWeight:800,color:"#141428",display:"block",marginBottom:5}}>الاسم الجديد</label>
+              <input style={styles.input} type="text" placeholder="اكتب الاسم" value={form.xname||""} onChange={e=>set("xname",e.target.value)}/>
+            </div>}
+            {form.type==="transfer"&&xfTo==="loans"&&form.xwho&&form.xwho!=="new"&&<div className="qxf" style={{gridColumn:"1/-1"}}>
+              <label style={{fontSize:15,fontWeight:800,color:"#141428",display:"block",marginBottom:5}}>وش يصير بالسلفة؟</label>
+              <div className="qxf-seg">
+                <button type="button" className={form.xmode==="add"?"on":""} onClick={()=>set("xmode","add")}>سلفة زيادة<small>يزيد اللي عليه</small></button>
+                <button type="button" className={form.xmode==="pay"?"on":""} onClick={()=>set("xmode","pay")}>سداد من سلفته<small>ينقص اللي عليه</small></button>
+              </div>
+            </div>}
             <div>
               <label style={{fontSize:15,fontWeight:800,color:"#141428",display:"block",marginBottom:5}}>المبلغ (ر.س)</label>
               <input style={{...styles.input,borderColor:"#c9bca3",fontWeight:700}} type="number"
@@ -5024,7 +5096,11 @@ function AccountsPage({contracts, allContracts, investors, setInvestors, setting
                 value={form.note} onChange={e=>set("note",e.target.value)}/>
             </div>
           </div>
-          <button style={styles.btnGold()} onClick={addTx}>إضافة</button>
+          {form.type==="transfer"&&<div className="qxf"><style>{QXF_CSS}</style>
+            {xfT&&xfT.label&&xfT.sign&&xfAmt>0&&!xfT.error&&<QXferPreview from={inv?invLabel(inv):""} before={finalBalance} amount={xfAmt} t={xfT}/>}
+            {xfT&&xfT.error&&xfAmt>0&&<div className="qxf-err">{xfT.error}</div>}
+          </div>}
+          <button style={styles.btnGold()} onClick={addTx}>{form.type==="transfer"?"تحويل":"إضافة"}</button>
         </div>
       </div>
 
@@ -5156,7 +5232,7 @@ function AccountsPage({contracts, allContracts, investors, setInvestors, setting
                         {tx.auto&&tx.type==="installments"&&<button style={{...{background:"linear-gradient(140deg,#e0b85c,#c8922a)",color:"#141428",border:"1px solid #b8862b",borderRadius:6,padding:"5px 14px",fontSize:11,fontWeight:800,cursor:"pointer",fontFamily:"IBM Plex Sans Arabic,Arial"},background:"#fff",border:"1px solid #c9b98f"}} onClick={()=>setExpandRow(expandRow===tx.id?null:tx.id)}>التفاصيل</button>}
                         {!tx.auto&&<button style={{background:"linear-gradient(140deg,#e0b85c,#c8922a)",color:"#141428",border:"1px solid #b8862b",borderRadius:6,padding:"5px 14px",fontSize:11,fontWeight:800,cursor:"pointer",fontFamily:"IBM Plex Sans Arabic,Arial"}} onClick={()=>setTxEd({mode:"edit",tx})}>تعديل</button>}
                         {!tx.auto&&<button style={{...{background:"linear-gradient(140deg,#e0b85c,#c8922a)",color:"#141428",border:"1px solid #b8862b",borderRadius:6,padding:"5px 14px",fontSize:11,fontWeight:800,cursor:"pointer",fontFamily:"IBM Plex Sans Arabic,Arial"},background:"#fff",color:"#b42318",border:"1px solid #e8b4ad"}} onClick={()=>setTxEd({mode:"del",tx})}>حذف</button>}
-                        {txEd&&txEd.tx.id===tx.id&&<QTxEdit ed={txEd} oppLabel={inv?inv.name:""} onClose={()=>setTxEd(null)} onSave={saveTx} onDelete={removeTx}/>}
+                        {txEd&&txEd.tx.id===tx.id&&<QTxEdit ed={txEd} oppLabel={inv?inv.name:""} onClose={()=>setTxEd(null)} onSave={saveTx} onDelete={removeTx} checkXfer={checkXfer}/>}
                       </div>
                     </td>
                   </tr>
@@ -10569,1630 +10645,6 @@ function GoodsPage({investors, contracts, toast, gsWrite, goBack, embedded=false
 }
 
 
-// ─── قمة AI — المساعد الذكي عبر Firebase AI Logic ───────────
-const AI_MODELS = [
-  "gemini-3.6-flash","gemini-3.5-flash","gemini-3.5-flash-lite","gemini-3.1-flash-lite"
-];
-
-function QimaAI({contracts, investors, payments, setPayments, settings, doneIds, markDone, daily, setDaily, loans, zakatTx, pending, bankTx, invTxList, monthClose, dailyOpen, toast, logAct, goBack, sourcePage="dashboard", onOpenPage}) {
-  const [msgs, setMsgs] = useState(()=>{ try{ return JSON.parse(localStorage.getItem("qimma_ai_chat")||"[]"); }catch(e){ return []; } });
-  const [input, setInput] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [aiModel, setAiModel] = useState(()=>{
-    const saved=localStorage.getItem("qimma_ai_model")||"gemini-3.6-flash";
-    return AI_MODELS.includes(saved)?saved:"gemini-3.6-flash";
-  });
-  const [aiBridgeStatus, setAiBridgeStatus] = useState(()=>window._qimaAIStatus||"loading");
-  const [showSetup, setShowSetup] = useState(false);
-  const [aiTest, setAiTest] = useState({state:"idle",message:""});
-  const [pendingAction, setPendingAction] = useState(null);
-  const [listening, setListening] = useState(false);
-  const [lastCost, setLastCost] = useState(null);
-  const [imgData, setImgData] = useState([]);
-  const [aiTab, setAiTab] = useState("command");
-  const [drillDown, setDrillDown] = useState(null);
-  const chatEnd = React.useRef(null);
-  const recogRef = React.useRef(null);
-  const imgRef = React.useRef(null);
-  const scrollDown = () => setTimeout(()=>chatEnd.current?.scrollIntoView({behavior:"smooth"}),120);
-
-  // حفظ المحادثة تلقائياً
-  useEffect(()=>{
-    try{ localStorage.setItem("qimma_ai_chat", JSON.stringify(msgs.slice(-500))); }catch(e){}
-  },[msgs]);
-
-  // ترحيل آمن: المفتاح القديم لم يعد مستخدماً أو محفوظاً داخل البرنامج.
-  useEffect(()=>{
-    try{ localStorage.removeItem("qimma_ai_key"); }catch(e){}
-    let active=true;
-    Promise.resolve(window._qimaAIReady)
-      .then(()=>{ if(active) setAiBridgeStatus("ready"); })
-      .catch(()=>{ if(active) setAiBridgeStatus("error"); });
-    return ()=>{ active=false; };
-  },[]);
-
-  // التقرير الصباحي تلقائياً مرة واحدة كل يوم
-  useEffect(()=>{
-    try{
-      const t = todayLocal();
-      if(localStorage.getItem("qimma_ai_brief_day") === t) return;
-      localStorage.setItem("qimma_ai_brief_day", t);
-      setTimeout(()=>{
-        setMsgs(p=>[...p, {role:"ai", text: buildBrief()}]);
-        scrollDown();
-      }, 400);
-    }catch(e){}
-  },[]);
-
-  const _n = x => +x || 0;
-  const _paid = (cid) => (payments||[]).filter(p=>String(p.contractId)===String(cid)).reduce((s,p)=>s+_n(p.amount),0);
-  const _aiDoneIds = new Set(_arr(doneIds).map(String));
-  const _aiEnded = c => {
-    if(c.done || c.status==="done" || _aiDoneIds.has(String(c.id))) return true;
-    const total=_n(c.totalInst)||_n(c.amount);
-    return false; /* قاعدة عبدالله 16/12: ما ينتهي العقد إلا بإقفاله (سداد وإنهاء)، حتى لو انسدد كامل */
-  };
-  const activeC = contracts.filter(c=>!c.deleted && !_aiEnded(c));
-  const doneC = contracts.filter(c=>!c.deleted && _aiEnded(c));
-  const allC = contracts.filter(c=>!c.deleted);
-
-  const _left = (c) => Math.max(0,(_n(c.totalInst)||_n(c.amount))-_paid(c.id));
-  const _overdue = (c) => {
-    const inst=_n(c.instAmt), tot=_n(c.totalInst)||_n(c.amount), paid=_paid(c.id);
-    if(tot>0&&paid>=tot) return 0;
-    if(inst<=0||!c.firstInst) return 0;
-    const f=new Date(c.firstInst), n=new Date();
-    let due=(n.getFullYear()-f.getFullYear())*12+(n.getMonth()-f.getMonth());
-    if(n.getDate()>=f.getDate()) due+=1;
-    due=Math.min(Math.max(0,due),Math.max(1,Math.round(tot/inst)));
-    return Math.max(0,Math.floor((due*inst-paid)/inst));
-  };
-  const _lastPay = (cid) => {
-    const ps=(payments||[]).filter(p=>p.contractId===cid).slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)));
-    return ps[0]||null;
-  };
-  const _invName = (c) => { const i=investors.find(x=>String(x.id)===String(c.investorId)); return i?i.name:""; };
-
-  // ═══════════ محرك تقييم المخاطر (تنبؤي) ═══════════
-  // يجمع 5 مؤشرات سلوكية ويعطي درجة 0-100 (كلما زادت = خطر أكبر)
-  const riskScore = (c) => {
-    const inst=_n(c.instAmt), tot=_n(c.totalInst)||_n(c.amount), paid=_paid(c.id);
-    const ps=(payments||[]).filter(p=>p.contractId===c.id).slice().sort((a,b)=>String(a.date).localeCompare(String(b.date)));
-    const reasons=[];
-    let score=0;
-
-    // 1) التأخر الحالي (وزن 40)
-    const od=_overdue(c);
-    if(od>0){ const v=Math.min(40, od*13); score+=v; reasons.push(`متأخر ${od} شهر`); }
-
-    // 2) الانقطاع عن السداد (وزن 25)
-    const lp=ps.length?ps[ps.length-1]:null;
-    let gapDays=null;
-    if(lp && lp.date){
-      gapDays=Math.floor((new Date()-new Date(lp.date))/86400000);
-      if(gapDays>120){ score+=25; reasons.push(`انقطع ${gapDays} يوم`); }
-      else if(gapDays>75){ score+=16; reasons.push(`انقطع ${gapDays} يوم`); }
-      else if(gapDays>45){ score+=8; reasons.push(`انقطع ${gapDays} يوم`); }
-    } else if(c.firstInst && new Date(c.firstInst)<new Date()){
-      score+=25; reasons.push("لم يسدد ولا قسط");
-    }
-
-    // 3) انتظام السداد تاريخياً (وزن 15)
-    if(ps.length>=2){
-      const gaps=[];
-      for(let i=1;i<ps.length;i++){
-        const g=Math.floor((new Date(ps[i].date)-new Date(ps[i-1].date))/86400000);
-        if(g>0) gaps.push(g);
-      }
-      if(gaps.length){
-        const avg=gaps.reduce((a,b)=>a+b,0)/gaps.length;
-        if(avg>55){ score+=15; reasons.push("سداده غير منتظم"); }
-        else if(avg>40){ score+=7; reasons.push("تباعد في السداد"); }
-      }
-    }
-
-    // 4) نسبة الإنجاز مقابل الزمن المنقضي (وزن 12)
-    if(tot>0 && c.firstInst && inst>0){
-      const months=Math.max(1, Math.round(tot/inst));
-      const elapsed=Math.max(0,(new Date().getFullYear()-new Date(c.firstInst).getFullYear())*12+(new Date().getMonth()-new Date(c.firstInst).getMonth())+1);
-      const expectedPct=Math.min(100, elapsed/months*100);
-      const actualPct=paid/tot*100;
-      const lag=expectedPct-actualPct;
-      if(lag>35){ score+=12; reasons.push(`متخلف ${Math.round(lag)}% عن الجدول`); }
-      else if(lag>18){ score+=6; reasons.push(`متخلف ${Math.round(lag)}% عن الجدول`); }
-    }
-
-    // 5) حجم المبلغ المكشوف (وزن 8)
-    const left=_left(c);
-    if(left>30000){ score+=8; reasons.push("مبلغ مكشوف كبير"); }
-    else if(left>15000){ score+=4; }
-
-    // 6) خصم: سجل نظيف
-    if(od===0 && ps.length>=3 && gapDays!==null && gapDays<40){ score=Math.max(0,score-10); reasons.push("سجل نظيف"); }
-
-    score=Math.max(0,Math.min(100,Math.round(score)));
-    let level,color,advice;
-    if(score>=70){ level="خطر مرتفع"; color="#dc2626"; advice="تواصل عاجل + إشعار الكفيل"; }
-    else if(score>=45){ level="خطر متوسط"; color="#f97316"; advice="اتصال ومتابعة أسبوعية"; }
-    else if(score>=22){ level="مراقبة"; color="#eab308"; advice="تذكير ودّي قبل الاستحقاق"; }
-    else { level="آمن"; color="#16a34a"; advice="لا إجراء"; }
-    return {score, level, color, advice, reasons, gapDays, od};
-  };
-
-  // ═══════════ قمة AI OS — قراءة تشغيلية شاملة لكل أقسام البرنامج ═══════════
-  const AI_PAGE_LABELS = {
-    dashboard:"الرئيسية", contracts:"العقود", collect:"التحصيل", overdue:"المتعثرون",
-    portfolio:"المحفظة الشهرية", accounts:"رصيد الحسابات", investorsList:"المستثمرون",
-    goods:"البضاعة", activity:"سجل النشاط", customers:"العملاء", pastclients:"الزبائن", settings:"الإعدادات",
-    upgrades:"التطويرات", search:"البحث"
-  };
-  const aiSourceLabel = AI_PAGE_LABELS[sourcePage] || "البرنامج";
-  const aiToday = todayLocal();
-  const aiMonth = aiToday.slice(0,7);
-  const aiAllPayments = _arr(payments);
-  const aiTodayCollected = aiAllPayments.filter(p=>String(p.date||"").slice(0,10)===aiToday).reduce((s,p)=>s+_n(p.amount),0);
-  const aiMonthCollected = aiAllPayments.filter(p=>String(p.date||"").slice(0,7)===aiMonth).reduce((s,p)=>s+_n(p.amount),0);
-  const aiPortfolioTotal = activeC.reduce((s,c)=>s+(_n(c.totalInst)||_n(c.amount)),0);
-  const aiPortfolioPaid = activeC.reduce((s,c)=>s+_paid(c.id),0);
-  const aiPortfolioLeft = activeC.reduce((s,c)=>s+_left(c),0);
-  const aiCollectionRate = aiPortfolioTotal>0 ? Math.round(aiPortfolioPaid/aiPortfolioTotal*100) : 0;
-  const aiExpectedMonthly = activeC.reduce((s,c)=>s+_n(c.instAmt),0);
-  const aiRiskRows = activeC.map(c=>({c,r:riskScore(c)})).sort((a,b)=>b.r.score-a.r.score);
-  const aiHighRisk = aiRiskRows.filter(x=>x.r.score>=45);
-  const aiHighRiskAmount = aiHighRisk.reduce((s,x)=>s+_left(x.c),0);
-
-  const aiMissingRows = activeC.map(c=>{
-    const fields=[];
-    if(!String(c.client||"").trim()) fields.push("اسم العميل");
-    if(!String(c.idNum||"").replace(/\D/g,"")) fields.push("الهوية");
-    if(!String(c.cPhone||"").replace(/\D/g,"")) fields.push("الجوال");
-    if(!String(c.investorId||"").trim()) fields.push("المستثمر");
-    if(!_n(c.instAmt)) fields.push("قيمة القسط");
-    if(!c.firstInst) fields.push("أول قسط");
-    return {c,fields};
-  }).filter(x=>x.fields.length);
-  const aiContractQuality = activeC.length ? Math.max(0,Math.round(100-aiMissingRows.length/activeC.length*100)) : 100;
-
-  const aiDuplicateGroups = (()=>{
-    const out=[];
-    [["الهوية","idNum",v=>String(v||"").replace(/\D/g,"")],
-     ["الجوال","cPhone",v=>String(v||"").replace(/\D/g,"")]].forEach(([label,key,norm])=>{
-      const map={};
-      activeC.forEach(c=>{ const v=norm(c[key]); if(v.length<7) return; (map[v]||(map[v]=[])).push(c); });
-      Object.keys(map).forEach(v=>{ if(map[v].length>1) out.push({label,value:v,items:map[v]}); });
-    });
-    return out;
-  })();
-  const aiAnomalyRows = activeC.map(c=>{
-    const reasons=[], total=_n(c.totalInst)||_n(c.amount), cash=_n(c.amount), paid=_paid(c.id);
-    if(total<=0) reasons.push("إجمالي العقد صفر");
-    if(cash>0 && total>0 && total<cash) reasons.push("الأقساط أقل من النقدي");
-    if(total>0 && paid>total+0.5) reasons.push("السداد أكبر من إجمالي العقد");
-    if(_n(c.instAmt)>total && total>0) reasons.push("القسط أكبر من إجمالي العقد");
-    if(c.date && c.firstInst && new Date(c.firstInst)<new Date(c.date)) reasons.push("أول قسط قبل تاريخ العقد");
-    return {c,reasons};
-  }).filter(x=>x.reasons.length);
-
-  const aiMatchContracts = activeC.map(c=>({...c,__left:_left(c)}));
-  const aiBankRows = React.useMemo(()=>_arr(bankTx).filter(tx=>(+tx.dain||0)>0).map((tx,idx)=>{
-    const m=reconcileOne(tx,aiMatchContracts);
-    const recorded=!!(m.best && aiAllPayments.some(p=>{
-      const gap=Math.abs(new Date(p.date)-new Date(tx.date))/86400000;
-      return p.contractId===m.best.c.id && Math.abs(_n(p.amount)-m.amt)<0.5 && Number.isFinite(gap) && gap<=7;
-    }));
-    return {tx,idx,...m,recorded};
-  }),[bankTx,contracts,payments,doneIds]);
-  const aiBankMatched = aiBankRows.filter(x=>x.conf==="high"||x.conf==="medium");
-  const aiBankReview = aiBankRows.filter(x=>x.conf==="low"||x.conf==="none");
-  const aiBankUnrecorded = aiBankMatched.filter(x=>!x.recorded);
-  const aiBankQuality = aiBankRows.length ? Math.round(aiBankMatched.length/aiBankRows.length*100) : 100;
-
-  const aiMonthKeys = (()=>{
-    const out=[], n=new Date();
-    for(let i=1;i<=6;i++){
-      const d=new Date(n.getFullYear(),n.getMonth()-i,1);
-      out.push(d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"));
-    }
-    return out;
-  })();
-  const aiPastMonthTotals = aiMonthKeys.map(m=>aiAllPayments.filter(p=>String(p.date||"").slice(0,7)===m).reduce((s,p)=>s+_n(p.amount),0));
-  const aiRecentAverage = aiPastMonthTotals.length ? Math.round(aiPastMonthTotals.reduce((a,b)=>a+b,0)/aiPastMonthTotals.length) : 0;
-  const aiForecastCoverage = aiExpectedMonthly>0 ? Math.round(aiRecentAverage/aiExpectedMonthly*100) : 0;
-  const aiRiskSafety = activeC.length ? Math.max(0,Math.round(100-aiHighRisk.length/activeC.length*100)) : 100;
-  const aiHealth = Math.round((Math.min(100,aiCollectionRate)+aiContractQuality+aiBankQuality+aiRiskSafety)/4);
-  const aiUnknownGoods = activeC.filter(c=>!String(c.goods||"").trim()).length;
-  const aiInvestorMissing = _arr(investors).filter(i=>i.name && !(_n(i.fund)||_n(i.capital))).length;
-
-  const aiSections = [
-    {id:"contracts",label:"العقود",score:aiContractQuality,note:aiMissingRows.length?aiMissingRows.length+" عقد يحتاج استكمال":"البيانات مكتملة"},
-    {id:"portfolio",label:"المحفظة",score:Math.min(100,aiForecastCoverage),note:"تغطية متوقعة "+aiForecastCoverage+"%"},
-    {id:"portfolio",label:"المطابقة البنكية",score:aiBankQuality,note:aiBankReview.length?aiBankReview.length+" حركة للمراجعة":"المطابقة مستقرة"},
-    {id:"dashboard",label:"اليومية",score:_arr(daily).some(x=>String(x.date||"").slice(0,10)===aiToday)?100:65,note:_arr(daily).filter(x=>String(x.date||"").slice(0,10)===aiToday).length+" حركة اليوم"},
-    {id:"accounts",label:"المستثمرون",score:investors.length?Math.max(0,Math.round(100-aiInvestorMissing/investors.length*100)):100,note:aiInvestorMissing?aiInvestorMissing+" رصيد يحتاج مراجعة":"الأرصدة جاهزة"},
-    {id:"goods",label:"البضاعة",score:activeC.length?Math.max(0,Math.round(100-aiUnknownGoods/activeC.length*100)):100,note:aiUnknownGoods?aiUnknownGoods+" عقد بلا بضاعة":"التصنيف مكتمل"}
-  ];
-
-  const aiDecisions = [];
-  if(aiHighRisk.length) aiDecisions.push({tone:"danger",icon:"!",title:"حماية التحصيل",text:aiHighRisk.length+" عميل عالي المخاطر بمبلغ "+SAR(aiHighRiskAmount),q:"حلّل أعلى العملاء خطراً واعطني خطة تحصيل عملية مرتبة بالأولوية"});
-  if(aiBankUnrecorded.length) aiDecisions.push({tone:"bank",icon:"↔",title:"سدادات غير مسجلة",text:aiBankUnrecorded.length+" تحويل مطابق لم يُسجل كسداد",q:"راجع التحويلات البنكية المطابقة غير المسجلة واعرض أسماء العملاء والمبالغ والتوصية"});
-  if(aiMissingRows.length) aiDecisions.push({tone:"warn",icon:"✓",title:"جودة العقود",text:aiMissingRows.length+" عقد ينقصه حقل مؤثر",q:"راجع العقود الناقصة وحدد الحقول المفقودة مرتبة حسب الأهمية"});
-  if(aiDuplicateGroups.length) aiDecisions.push({tone:"warn",icon:"#",title:"تكرار محتمل",text:aiDuplicateGroups.length+" مجموعة هوية أو جوال مكرر",q:"حلّل التكرارات المحتملة في بيانات العملاء واقترح طريقة آمنة للتدقيق"});
-  if(!aiDecisions.length) aiDecisions.push({tone:"good",icon:"✓",title:"الوضع مستقر",text:"لا توجد مشكلات حرجة؛ ركّز على رفع التحصيل",q:"اعطني أفضل ثلاث فرص عملية لرفع التحصيل هذا الشهر"});
-
-  const aiPromptMap = {
-    dashboard:["لخّص حركة اليوم","ما أهم 3 قرارات الآن؟","هل يوجد رقم غير طبيعي؟"],
-    contracts:["دقّق العقود الناقصة","من العملاء الأعلى خطراً؟","راجع العقود المكررة"],
-    collect:["رتّب تحصيل اليوم","ما السدادات المتوقعة؟","اكتب خطة متابعة المتأخرين"],
-    overdue:["رتّب المتعثرين بالأولوية","اقترح رسائل متابعة","احسب المبلغ المعرض للخطر"],
-    portfolio:["توقع تحصيل الشهر القادم","قارن أداء المستثمرين","حلّل اتجاه المحفظة"],
-    accounts:["راجع أرصدة المستثمرين","اكشف الفروقات المحتملة","لخّص الحركات الكبيرة"],
-    goods:["حلّل ربح البضائع","ما أكثر بضاعة تعثراً؟","قارن هامش الربح"],
-    customers:["افتح ملف عميل شامل","لخّص عقود عميل","راجع انتظام العميل"],
-    pastclients:["ابحث عن عميل متكرر","لخّص سجل العميل","حدد أفضل العملاء"],
-    settings:["راجع جاهزية النظام","اقترح تحسينات تشغيلية","ما البيانات التي تحتاج نسخاً احتياطياً؟"]
-  };
-  const aiContextPrompts = aiPromptMap[sourcePage] || ["لخّص وضع البرنامج","ما أهم المخاطر؟","اقترح قرار اليوم"];
-
-  // ═══════════ 1) السياق الذكي — يرسل كل البيانات للإجابة الدقيقة ═══════════
-  const pickSections = (q) => {
-    const s = {core:true, contracts:true, done:true, overdue:true, good:false,
-               payments:true, monthly:true, daily:true, loans:true, bank:true, risk:true,
-               goods:true, invtx:true, close:true, namesOnly:false, dueDay:false, client:null};
-    const t = String(q||"");
-
-    // ── مطابقة عميل محدد ──
-    let matched = null;
-    allC.forEach(c=>{
-      const name = String(c.client||"").trim();
-      if(!name) return;
-      const parts = name.split(/\s+/).filter(w=>w.length>=3);
-      const full = name.length>=5 && t.includes(name);
-      const twoTokens = parts.filter(w=>t.includes(w)).length >= 2;
-      if((full || twoTokens) && (!matched || name.length>matched.length)) matched = name;
-    });
-    if(!matched){
-      const num = t.match(/\b\d{9,10}\b/);
-      if(num){ const c=allC.find(x=>String(x.idNum)===num[0]||String(x.cPhone)===num[0]); if(c) matched=c.client; }
-    }
-    if(matched){ s.client = matched; }
-
-    if(/يوم|أيام|ايام|تاريخ|تواريخ|موعد|مواعيد|استحقاق|متى|أول قسط|اول قسط/.test(t)) s.dueDay = true;
-    if(/أسماء|اسماء|قائمة|اعرض|اطبع/.test(t) && new RegExp("عقد|عقود|زبون|زبائن|زباين|الزباين|عميل|عملاء|عميلة|شخص|أشخاص|اشخاص|ناس|مين|اللي").test(t) && !s.dueDay) s.namesOnly = true;
-    if(/مصروف|صرف|سحب|يومية|دفتر|نقدي|صندوق|استلام/.test(t)) s.daily = true;
-    if(/سلف|سلفة|قرض|زكاة|معلق/.test(t)) s.loans = true;
-    if(/بنك|بنكي|تحويل|حساب بنكي|آيبان|ايبان/.test(t)) s.bank = true;
-    if(/بضاعة|بضائع|جوال|سيارة|أسهم|بطاقة|منتج|سلعة/.test(t)) s.goods = true;
-    if(/مستثمر|صندوق|فرصة|شريك|رأس مال|حركة حساب/.test(t)) s.invtx = true;
-    if(/إقفال|اقفال|جرد|ميزانية/.test(t)) s.close = true;
-    if(new RegExp("عقد|عقود|زبون|زبائن|زباين|الزباين|عميل|عملاء|عميلة|شخص|أشخاص|اشخاص|ناس|مين|اللي|قائمة|كل ال|جميع").test(t)) s.contracts = true;
-    if(s.dueDay) s.contracts = true;
-    if(/ملخص|وضع|تقرير|إحصائ|احصائ|شامل|عام|كامل/.test(t)){
-      s.contracts=true; s.overdue=true; s.monthly=true; s.daily=true; s.goods=true; s.risk=true;
-    }
-    // لو ما انطبق شي، أعطه الأساسيات + العقود
-    if(!s.contracts && !s.overdue && !s.good && !s.done && !s.payments && !s.risk &&
-       !s.monthly && !s.daily && !s.loans && !s.bank && !s.goods && !s.invtx && !s.close){
-      s.contracts = true; s.overdue = true;
-    }
-    return s;
-  };
-
-  const buildContext = (q) => {
-    const sec = pickSections(q);
-    const today = todayLocal();
-    let ctx = `=== مؤسسة قمة الفرصة التجارية ===\nتاريخ اليوم: ${today}\nالقسم المفتوح الآن: ${aiSourceLabel}\n\n`;
-
-    // ── زبون محدد: نرسل ملفه كامل فقط ──
-    if(sec.client){
-      const his = allC.filter(c=>c.client===sec.client);
-      ctx += `═══ ملف العميل: ${sec.client} (${his.length} عقد) ═══\n`;
-      his.forEach(c=>{
-        const st = doneIds.includes(c.id)?"منتهي":(c.deleted?"محذوف":"نشط");
-        ctx += `\n— عقد رقم ${c.num||""} [${st}]\n`;
-        ctx += `  الهوية: ${c.idNum||"—"} | الجوال: ${c.cPhone||"—"} | العمل: ${c.job||"—"} | العنوان: ${c.address||"—"}\n`;
-        ctx += `  المستثمر: ${_invName(c)} | البضاعة: ${c.goods||"—"} ${c.qty||""} ${c.category||""}\n`;
-        ctx += `  النقدي: ${_n(c.amount)} | الأقساط: ${_n(c.totalInst)} | القسط: ${_n(c.instAmt)}\n`;
-        ctx += `  الواصل: ${_paid(c.id)} | المتبقي: ${_left(c)} | متأخر: ${_overdue(c)} شهر\n`;
-        ctx += `  تاريخ العقد: ${c.date||"—"} | أول قسط: ${c.firstInst||"—"} | النوع: ${c.contractType||"monthly"} | طريقة السداد: ${c.payMethod||"نقدي"}${c.bankName?" ("+c.bankName+")":""}\n`;
-        ctx += `  الكفيل: ${c.gName||"—"} | هويته: ${c.gId||"—"} | جواله: ${c.gPhone||"—"}\n`;
-        if(c.note) ctx += `  ملاحظة: ${c.note}\n`;
-        const ps=(payments||[]).filter(p=>p.contractId===c.id).slice().sort((a,b)=>String(a.date).localeCompare(String(b.date)));
-        if(ps.length){
-          ctx += `  سجل السدادات (${ps.length}):\n`;
-          ps.forEach(p=>{ ctx += `    ${p.date||""} — ${_n(p.amount)} ${p.note?("("+p.note+")"):""}\n`; });
-        } else ctx += `  لا توجد سدادات\n`;
-      });
-      return ctx;
-    }
-
-    // ── الأساسيات (دائماً) ──
-    const totalCash = activeC.reduce((s,c)=>s+_n(c.amount),0);
-    const totalInst = activeC.reduce((s,c)=>s+_n(c.totalInst),0);
-    const totalPaidAll = activeC.reduce((s,c)=>s+_paid(c.id),0);
-    const totalLeftAll = activeC.reduce((s,c)=>s+_left(c),0);
-    const overdueList = activeC.filter(c=>_overdue(c)>0);
-    const monthlyExpected = activeC.reduce((s,c)=>s+_n(c.instAmt),0);
-
-    ctx += `═══ إحصائيات عامة ═══\n`;
-    ctx += `عقود نشطة: ${activeC.length} | منتهية: ${doneC.length}\n`;
-    ctx += `نقدي: ${totalCash} | أقساط: ${totalInst} | ربح متوقع: ${totalInst-totalCash}\n`;
-    ctx += `واصل: ${totalPaidAll} | متبقي: ${totalLeftAll} | نسبة التحصيل: ${totalInst>0?Math.round(totalPaidAll/totalInst*100):0}%\n`;
-    ctx += `دخل شهري متوقع: ${monthlyExpected} | متعثرين: ${overdueList.length} (${overdueList.reduce((s,c)=>s+_overdue(c)*_n(c.instAmt),0)} ر.س)\n`;
-
-    ctx += `\n═══ المستثمرون (${investors.length}) ═══\n`;
-    sortedInvestors(investors).forEach(inv=>{
-      const ic = activeC.filter(c=>String(c.investorId)===String(inv.id));
-      ctx += `• ${inv.name} (ID:${inv.id}) | رأس المال: ${_n(inv.fund)} | نشطة: ${ic.length} | نقدي: ${ic.reduce((s,c)=>s+_n(c.amount),0)} | أقساط: ${ic.reduce((s,c)=>s+_n(c.totalInst),0)} | واصل: ${ic.reduce((s,c)=>s+_paid(c.id),0)} | متبقي: ${ic.reduce((s,c)=>s+_left(c),0)} | قسط شهري: ${ic.reduce((s,c)=>s+_n(c.instAmt),0)} | متعثرين: ${ic.filter(c=>_overdue(c)>0).length}\n`;
-    });
-
-    // ── الأقسام حسب الطلب ──
-    if(sec.namesOnly){
-      ctx += `\n═══ قائمة كل العقود النشطة (${activeC.length}) ═══\n`;
-      ctx += `الرقم. الاسم | القسط | المتبقي | متأخر | يوم الاستحقاق\n`;
-      activeC.slice().sort((a,b)=>String(a.client).localeCompare(String(b.client),"ar")).forEach((c,i)=>{
-        const dd = c.firstInst ? new Date(c.firstInst).getDate() : "—";
-        ctx += `${i+1}. ${c.client} | ${_n(c.instAmt)} | ${_left(c)} | ${_overdue(c)} | ${dd}\n`;
-      });
-      if(doneC.length){
-        ctx += `\n═══ قائمة العقود المنتهية (${doneC.length}) ═══\n`;
-        doneC.forEach((c,i)=>{ ctx += `${i+1}. ${c.client}\n`; });
-      }
-      ctx += `\nملاحظة: هذي القائمة كاملة وغير مقتطعة. اعرضها كلها لو طُلب منك.\n`;
-      return ctx;
-    }
-
-    if(sec.contracts){
-      ctx += `\n═══ العقود النشطة (${activeC.length}) ═══\n`;
-      ctx += `رقم|العميل|الجوال|المستثمر|النقدي|الأقساط|القسط|الواصل|المتبقي|متأخر|يوم_الاستحقاق|البضاعة|تاريخ|أول_قسط|النوع|طريقة_السداد|البنك\n`;
-      activeC.forEach(c=>{
-        const dd = c.firstInst ? new Date(c.firstInst).getDate() : "";
-        ctx += `${c.num||""}|${c.client}|${c.cPhone||""}|${_invName(c)}|${_n(c.amount)}|${_n(c.totalInst)}|${_n(c.instAmt)}|${_paid(c.id)}|${_left(c)}|${_overdue(c)}|${dd}|${c.goods||""}|${c.date||""}|${c.firstInst||""}|${c.contractType||"monthly"}|${c.payMethod||"نقدي"}|${c.bankName||""}\n`;
-      });
-      ctx += `\nملاحظة: "يوم_الاستحقاق" = رقم اليوم من الشهر الذي يستحق فيه القسط (مستخرج من تاريخ أول قسط).\n`;
-    }
-
-    if(sec.dueDay){
-      const byDay = {};
-      activeC.forEach(c=>{
-        if(!c.firstInst) return;
-        const d = new Date(c.firstInst).getDate();
-        if(!byDay[d]) byDay[d] = [];
-        byDay[d].push(c);
-      });
-      const days = Object.keys(byDay).map(Number).sort((a,b)=>a-b);
-      ctx += `\n═══ توزيع العملاء حسب يوم الاستحقاق الشهري ═══\n`;
-      const noDate = activeC.filter(c=>!c.firstInst).length;
-      days.forEach(d=>{
-        const list = byDay[d];
-        ctx += `\n— يوم ${d} من كل شهر (${list.length} عميل | إجمالي الأقساط: ${list.reduce((s,c)=>s+_n(c.instAmt),0)}):\n`;
-        list.forEach((c,i)=>{ ctx += `  ${i+1}. ${c.client} | قسط ${_n(c.instAmt)} | متبقي ${_left(c)} | ${c.cPhone||"—"}${_overdue(c)>0?(" | متأخر "+_overdue(c)+" شهر"):""}\n`; });
-      });
-      if(noDate) ctx += `\n(${noDate} عقد بدون تاريخ أول قسط محدد)\n`;
-      ctx += `\nهذي القائمة كاملة ومصنّفة — استخدمها مباشرة للإجابة عن أي سؤال يخص يوم/تاريخ الاستحقاق.\n`;
-    }
-
-    if(sec.overdue && overdueList.length){
-      ctx += `\n═══ المتعثرون مرتبين من الأسوأ (${overdueList.length}) ═══\n`;
-      overdueList.slice().sort((a,b)=>_overdue(b)-_overdue(a)).forEach(c=>{
-        const lp=_lastPay(c.id);
-        ctx += `• ${c.client} | متأخر ${_overdue(c)} شهر | مبلغ التأخر: ${_overdue(c)*_n(c.instAmt)} | متبقي: ${_left(c)} | قسط: ${_n(c.instAmt)} | جوال: ${c.cPhone||"—"} | كفيل: ${c.gName||"—"} ${c.gPhone||""} | ${_invName(c)} | آخر سداد: ${lp?lp.date:"لا يوجد"}\n`;
-      });
-    }
-
-    if(sec.risk){
-      const scored = activeC.map(c=>({c, r:riskScore(c)})).sort((a,b)=>b.r.score-a.r.score);
-      const hi = scored.filter(x=>x.r.score>=45);
-      ctx += `\n═══ تقييم المخاطر التنبؤي (درجة 0-100) ═══\n`;
-      ctx += `توزيع: خطر مرتفع ${scored.filter(x=>x.r.score>=70).length} | متوسط ${scored.filter(x=>x.r.score>=45&&x.r.score<70).length} | مراقبة ${scored.filter(x=>x.r.score>=22&&x.r.score<45).length} | آمن ${scored.filter(x=>x.r.score<22).length}\n`;
-      ctx += `المبلغ المعرض للخطر (درجة 45+): ${hi.reduce((s,x)=>s+_left(x.c),0)}\n\n`;
-      ctx += `العميل|الدرجة|المستوى|المتبقي|القسط|أسباب الخطر|التوصية\n`;
-      scored.slice(0,60).forEach(x=>{
-        ctx += `${x.c.client}|${x.r.score}|${x.r.level}|${_left(x.c)}|${_n(x.c.instAmt)}|${x.r.reasons.join("، ")||"—"}|${x.r.advice}\n`;
-      });
-    }
-
-    if(sec.good){
-      const good = activeC.filter(c=>_overdue(c)===0 && _paid(c.id)>0);
-      ctx += `\n═══ الزبائن المنتظمون (${good.length}) ═══\n`;
-      good.slice().sort((a,b)=>_paid(b.id)-_paid(a.id)).slice(0,50).forEach(c=>{
-        ctx += `• ${c.client} | واصل: ${_paid(c.id)} | متبقي: ${_left(c)} | نسبة السداد: ${_n(c.totalInst)>0?Math.round(_paid(c.id)/_n(c.totalInst)*100):0}% | عدد سدادات: ${(payments||[]).filter(p=>p.contractId===c.id).length}\n`;
-      });
-    }
-
-    if(sec.done && doneC.length){
-      ctx += `\n═══ العقود المنتهية (${doneC.length}) ═══\n`;
-      doneC.forEach(c=>{ ctx += `${c.num||""}|${c.client}|${_invName(c)}|نقدي:${_n(c.amount)}|أقساط:${_n(c.totalInst)}|واصل:${_paid(c.id)}|${c.date||""}|${c.goods||""}\n`; });
-    }
-
-    const allPays = _arr(payments).slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)));
-    if(sec.payments && allPays.length){
-      ctx += `\n═══ سجل السدادات — الأحدث أولاً (إجمالي ${allPays.length}) ═══\n`;
-      allPays.slice(0,150).forEach(p=>{
-        const c = contracts.find(x=>x.id===p.contractId);
-        ctx += `${p.date||""}|${c?c.client:"—"}|${_n(p.amount)}|${p.note||""}\n`;
-      });
-    }
-
-    if(sec.monthly && allPays.length){
-      const byMonth = {};
-      allPays.forEach(p=>{ const m=String(p.date||"").slice(0,7); if(m) byMonth[m]=(byMonth[m]||0)+_n(p.amount); });
-      const mk = Object.keys(byMonth).sort().reverse();
-      ctx += `\n═══ التحصيل الشهري ═══\n`;
-      mk.slice(0,24).forEach(m=>{ ctx += `${m}: ${byMonth[m]}\n`; });
-    }
-
-    if(sec.daily){
-      const dly = _arr(daily);
-      if(dly.length){
-        ctx += `\n═══ دفتر اليومية — الأحدث أولاً (إجمالي ${dly.length}) ═══\n`;
-        dly.slice().sort((a,b)=>String(b.date).localeCompare(String(a.date))).slice(0,150).forEach(d=>{
-          ctx += `${d.date||""}|${d.type||""}|${_n(d.amount)}|${d.note||d.desc||""}\n`;
-        });
-      }
-      if(dailyOpen && typeof dailyOpen==="object"){
-        const dk = Object.keys(dailyOpen).filter(k=>k!=="__base");
-        if(dk.length){
-          ctx += `\n═══ أرصدة الصناديق ═══\n`;
-          dk.forEach(k=>{ ctx += `${k}: ${typeof dailyOpen[k]==="object"?JSON.stringify(dailyOpen[k]):dailyOpen[k]}\n`; });
-        }
-      }
-    }
-
-    if(sec.loans){
-      const ln=_arr(loans), zk=_arr(zakatTx), pd=_arr(pending);
-      if(ln.length){ ctx += `\n═══ السلف (${ln.length}) ═══\n`; ln.forEach(l=>{ const i=investors.find(x=>String(x.id)===String(l.investorId)); ctx += `${l.date||""}|${i?i.name:(l.name||"")}|${_n(l.amount)}|${l.note||""}\n`; }); }
-      if(zk.length){ ctx += `\n═══ الزكاة (${zk.length}) ═══\n`; zk.forEach(z=>{ const i=investors.find(x=>String(x.id)===String(z.investorId)); ctx += `${z.date||""}|${i?i.name:""}|${_n(z.amount)}|${z.note||""}\n`; }); }
-      if(pd.length){ ctx += `\n═══ المبالغ المعلقة (${pd.length}) ═══\n`; pd.forEach(p=>{ ctx += `${p.date||""}|${p.name||p.client||""}|${_n(p.amount)}|المسدد ${_n(qpdPaid(p))}|المتبقي ${_n(qpdRem(p))}|${p.note||""}\n`; }); }
-    }
-
-    if(sec.bank){
-      const btx=_arr(bankTx);
-      if(btx.length){
-        ctx += `\n═══ الحركات البنكية (${btx.length}) ═══\n`;
-        btx.slice().sort((a,b)=>String(b.date).localeCompare(String(a.date))).slice(0,120).forEach(b=>{
-          ctx += `${b.date||""}|${b.type||""}|${_n(b.amount)}|${b.note||b.desc||""}\n`;
-        });
-      }
-    }
-
-    if(sec.goods){
-      const byG={};
-      activeC.forEach(c=>{ const g=c.goods||"غير محدد"; if(!byG[g])byG[g]={n:0,cash:0,inst:0,od:0}; byG[g].n++; byG[g].cash+=_n(c.amount); byG[g].inst+=_n(c.totalInst); if(_overdue(c)>0)byG[g].od++; });
-      ctx += `\n═══ توزيع العقود حسب البضاعة ═══\n`;
-      Object.keys(byG).sort((a,b)=>byG[b].n-byG[a].n).forEach(g=>{
-        ctx += `${g}: ${byG[g].n} عقد | نقدي: ${byG[g].cash} | أقساط: ${byG[g].inst} | ربح: ${byG[g].inst-byG[g].cash} | متعثرين: ${byG[g].od}\n`;
-      });
-    }
-
-    if(sec.invtx && invTxList && typeof invTxList==="object"){
-      const keys=Object.keys(invTxList);
-      if(keys.length){
-        ctx += `\n═══ حركات حسابات المستثمرين ═══\n`;
-        keys.forEach(k=>{
-          const inv=investors.find(i=>String(i.id)===String(k));
-          const txs=_arr(invTxList[k]); if(!txs.length) return;
-          ctx += `— ${inv?inv.name:("ID:"+k)}:\n`;
-          txs.slice(-40).forEach(t=>{ ctx += `   ${t.date||""}|${t.type||""}|${_n(t.amount)}|${t.note||""}\n`; });
-        });
-      }
-    }
-
-    if(sec.close && monthClose && typeof monthClose==="object"){
-      const mk=Object.keys(monthClose);
-      if(mk.length){
-        ctx += `\n═══ إقفالات الشهور ═══\n`;
-        mk.sort().reverse().slice(0,24).forEach(k=>{ const v=monthClose[k]; ctx += `${k}: ${typeof v==="object"?JSON.stringify(v):v}\n`; });
-      }
-    }
-
-    return ctx;
-  };
-
-  // ═══════════ 2) التقرير الصباحي ═══════════
-  const buildBrief = () => {
-    const today = todayLocal();
-    const d = new Date();
-    const yest = new Date(d.getTime()-86400000).toISOString().slice(0,10);
-    const dayNum = d.getDate();
-
-    const dueToday = activeC.filter(c=>{
-      if(!c.firstInst) return false;
-      return new Date(c.firstInst).getDate() === dayNum;
-    });
-    const paidYest = _arr(payments).filter(p=>p.date===yest);
-    const paidToday = _arr(payments).filter(p=>p.date===today);
-    const od = activeC.filter(c=>_overdue(c)>0).sort((a,b)=>_overdue(b)-_overdue(a));
-    const odAmt = od.reduce((s,c)=>s+_overdue(c)*_n(c.instAmt),0);
-    const critical = od.filter(c=>_overdue(c)>=3);
-    const monthTotal = _arr(payments).filter(p=>String(p.date||"").slice(0,7)===today.slice(0,7)).reduce((s,p)=>s+_n(p.amount),0);
-    const monthlyExpected = activeC.reduce((s,c)=>s+_n(c.instAmt),0);
-
-    let t = `☀️ **التقرير الصباحي — ${today}**\n\n`;
-    t += `💰 **تحصيل أمس:** ${SAR(paidYest.reduce((s,p)=>s+_n(p.amount),0))} (${paidYest.length} سداد)\n`;
-    t += `💵 **تحصيل اليوم حتى الآن:** ${SAR(paidToday.reduce((s,p)=>s+_n(p.amount),0))} (${paidToday.length} سداد)\n`;
-    t += `📅 **تحصيل الشهر:** ${SAR(monthTotal)} من ${SAR(monthlyExpected)} متوقع (${monthlyExpected>0?Math.round(monthTotal/monthlyExpected*100):0}%)\n\n`;
-
-    if(dueToday.length){
-      t += `📌 **مستحق اليوم (${dueToday.length} زبون):**\n`;
-      dueToday.slice(0,15).forEach((c,i)=>{
-        const done = paidToday.some(p=>p.contractId===c.id);
-        t += `${i+1}. ${done?"✅":"⏳"} ${c.client} — ${SAR(_n(c.instAmt))}${c.cPhone?" | "+c.cPhone:""}\n`;
-      });
-      if(dueToday.length>15) t += `... و${dueToday.length-15} آخرين\n`;
-      t += `\n`;
-    } else t += `📌 لا يوجد أقساط مستحقة اليوم\n\n`;
-
-    t += `🚨 **المتعثرون:** ${od.length} زبون | ${SAR(odAmt)}\n`;
-    if(critical.length){
-      t += `\n⛔ **حالات حرجة (3 شهور فأكثر):**\n`;
-      critical.slice(0,10).forEach((c,i)=>{
-        const lp=_lastPay(c.id);
-        t += `${i+1}. **${c.client}** — ${_overdue(c)} شهر | ${SAR(_overdue(c)*_n(c.instAmt))} | آخر سداد: ${lp?lp.date:"لا يوجد"}${c.cPhone?" | "+c.cPhone:""}\n`;
-      });
-    }
-
-    const dly = _arr(daily).filter(x=>x.date===yest);
-    if(dly.length){
-      t += `\n📒 **حركات أمس في اليومية (${dly.length}):**\n`;
-      dly.slice(0,10).forEach(x=>{ t += `• ${x.type||""} — ${SAR(_n(x.amount))} ${x.note||x.desc||""}\n`; });
-    }
-
-    // تنبؤ المخاطر
-    const scored = activeC.map(c=>({c,r:riskScore(c)})).filter(x=>x.r.score>=45).sort((a,b)=>b.r.score-a.r.score);
-    if(scored.length){
-      t += `\n⚠️ **إنذار مبكر — ${scored.length} عميل معرّض للتعثر:**\n`;
-      t += `المبلغ المعرّض للخطر: **${SAR(scored.reduce((s,x)=>s+_left(x.c),0))}**\n`;
-      scored.slice(0,8).forEach((x,i)=>{
-        t += `${i+1}. **${x.c.client}** — درجة ${x.r.score} (${x.r.level}) | ${x.r.reasons.slice(0,2).join("، ")} → ${x.r.advice}\n`;
-      });
-    }
-
-    t += `\n📊 **الوضع العام:** ${activeC.length} عقد نشط | متبقي عند الزبائن: ${SAR(activeC.reduce((s,c)=>s+_left(c),0))}`;
-    return t;
-  };
-
-  const sendBriefWA = () => {
-    const phone = (localStorage.getItem("qimma_mgr_phone")||"").replace(/^0/,"966").replace(/\D/g,"");
-    const txt = buildBrief().replace(/\*\*/g,"");
-    if(phone) window.open("https://wa.me/"+phone+"?text="+encodeURIComponent(txt),"_blank");
-    else window.open("https://wa.me/?text="+encodeURIComponent(txt),"_blank");
-  };
-
-  // ═══════════ 3) تنفيذ الأوامر ═══════════
-  const parseAction = (txt) => {
-    const m = String(txt||"").match(/```(?:action|json)?\s*(\{[\s\S]*?\})\s*```/);
-    if(!m) return null;
-    try { return JSON.parse(m[1]); } catch(e){ return null; }
-  };
-  const stripAction = (txt) => String(txt||"").replace(/```(?:action|json)?\s*\{[\s\S]*?\}\s*```/g,"").trim();
-
-  const findContract = (nameOrId) => {
-    const raw = String(nameOrId||"").trim();
-    if(!raw) return null;
-    // 1) مطابقة تامة للاسم
-    let c = activeC.find(x=>x.client===raw);
-    if(c) return c;
-    // 2) مطابقة رقم الهوية أو رقم العقد أو الجوال
-    const digits = raw.replace(/\D/g,"");
-    if(digits.length>=1 && /^\d+$/.test(raw.trim())){
-      // رقم صرف (رقم عقد أو هوية) — طابق رقم العقد مباشرة
-      c = activeC.find(x=>String(x.num||"")===digits);
-      if(c) return c;
-    }
-    if(digits.length>=4){
-      c = activeC.find(x=>String(x.idNum||"")===digits || String(x.cPhone||"").replace(/\D/g,"").endsWith(digits));
-      if(c) return c;
-    }
-    // 3) تطبيع عربي + مطابقة كل الكلمات المميزة
-    const norm = s => String(s||"")
-      .replace(/[\u064B-\u0652\u0640]/g,"")
-      .replace(/[أإآٱ]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه")
-      .replace(/\s+/g," ").trim();
-    const nq = norm(raw);
-    // مطابقة تامة بعد التطبيع
-    c = activeC.find(x=>norm(x.client)===nq);
-    if(c) return c;
-    // مطابقة: كل كلمات الاستعلام (3+ أحرف) موجودة في اسم العميل
-    const qWords = nq.split(" ").filter(w=>w.length>=3);
-    if(qWords.length>=2){
-      const matches = activeC.filter(x=>{ const cn=norm(x.client); return qWords.every(w=>cn.includes(w)); });
-      if(matches.length===1) return matches[0];
-      // لو أكثر من تطابق، خذ الأقرب طولاً
-      if(matches.length>1) return matches.sort((a,b)=>Math.abs(norm(a.client).length-nq.length)-Math.abs(norm(b.client).length-nq.length))[0];
-    }
-    // 4) احتواء جزئي (اسم واحد مميز 4+ أحرف) — فقط لو تطابق وحيد
-    if(qWords.length===1 && qWords[0].length>=4){
-      const matches = activeC.filter(x=>norm(x.client).includes(qWords[0]));
-      if(matches.length===1) return matches[0];
-    }
-    return null;
-  };
-
-  const runAction = (act) => {
-    try {
-      if(act.action==="add_payment"){
-        const c = findContract(act.client);
-        if(!c){ toast&&toast("⚠️ ما لقيت العميل: "+act.client,"warn"); return false; }
-        const amt = _n(act.amount);
-        if(amt<=0){ toast&&toast("⚠️ مبلغ غير صحيح","warn"); return false; }
-        // تحقق أن العقد مربوط بمستثمر — وإلا السداد ما يظهر برصيد المستثمر
-        const invObj = (investors||[]).find(v=>v.id===c.investorId);
-        if(c.investorId===undefined || c.investorId===null || !invObj){
-          toast&&toast("⚠️ عقد "+c.client+" غير مربوط بمستثمر — السداد ما راح يظهر في رصيد أي مستثمر. صحّح ربط العقد أولاً.","warn");
-          return false;
-        }
-        const receiptNum = (payments.length+1);
-        const dt = act.date || todayLocal();
-        setPayments(p=>[...p,{id:Date.now(),contractId:c.id,investorId:c.investorId,amount:amt,date:dt,note:act.note||"قسط — عبر قمة AI",receipt:receiptNum}]);
-        logAct && logAct("سداد","قمة AI",c.client+" — "+SAR(amt)+" ("+(invObj.name||"مستثمر")+")");
-        toast && toast("✅ سُجّل "+SAR(amt)+" على "+c.client+" — يظهر في رصيد: "+(invObj.name||"المستثمر"));
-        return true;
-      }
-      if(act.action==="mark_done"){
-        const c = findContract(act.client);
-        if(!c){ toast&&toast("⚠️ ما لقيت العميل","warn"); return false; }
-        markDone && markDone(c.id);
-        logAct && logAct("إنهاء عقد","قمة AI",c.client);
-        toast && toast("✅ تم نقل عقد "+c.client+" للمنتهية");
-        return true;
-      }
-      if(act.action==="add_expense"){
-        const amt=_n(act.amount);
-        if(amt<=0){ toast&&toast("⚠️ مبلغ غير صحيح","warn"); return false; }
-        const valid=["sadad","sahb","masroof","estilam","mgr","acc","zakat","salf"];
-        const tp = valid.indexOf(act.type)>=0 ? act.type : "masroof";
-        const all=_arr(daily);
-        const rNum=all.reduce((mx,d)=>Math.max(mx,d.receiptNum||0),0)+1;
-        const row={id:Date.now(),date:act.date||todayLocal(),type:tp,amount:amt,desc:act.desc||"عبر قمة AI",receiptNum:rNum};
-        setDaily && setDaily(p=>[...p,row]);
-        logAct && logAct("قيد يومية","قمة AI",(act.desc||"")+" — "+SAR(amt));
-        toast && toast("✅ تم تسجيل القيد: "+SAR(amt));
-        return true;
-      }
-      if(act.action==="whatsapp"){
-        const list = _arr(act.targets);
-        if(!list.length){ toast&&toast("⚠️ ما فيه أرقام","warn"); return false; }
-        list.slice(0,20).forEach((tg,i)=>{
-          setTimeout(()=>{
-            const ph = String(tg.phone||"").replace(/^0/,"966").replace(/\D/g,"");
-            if(ph) window.open("https://wa.me/"+ph+"?text="+encodeURIComponent(tg.message||act.message||""),"_blank");
-          }, i*700);
-        });
-        toast && toast("✅ جاري فتح "+Math.min(list.length,20)+" محادثة");
-        return true;
-      }
-    } catch(e){ toast&&toast("⚠️ خطأ: "+e.message,"warn"); }
-    return false;
-  };
-
-  const actionLabel = (a) => {
-    if(a.action==="add_payment") return `تسجيل سداد **${SAR(_n(a.amount))}** على **${a.client}**${a.date?(" بتاريخ "+a.date):""}`;
-    if(a.action==="mark_done") return `نقل عقد **${a.client}** إلى المنتهية`;
-    if(a.action==="add_expense"){ const L={sadad:"سداد",sahb:"سحب",masroof:"مصروف",estilam:"استلمت نقدي",mgr:"استلام الرئيس التنفيذي",acc:"استلام محاسب",zakat:"زكاة",salf:"سلف"}; return `قيد يومية: **${L[a.type]||"مصروف"}** بمبلغ **${SAR(_n(a.amount))}** — ${a.desc||""}`; }
-    if(a.action==="whatsapp") return `إرسال واتساب لـ **${_arr(a.targets).length}** زبون`;
-    return "تنفيذ أمر";
-  };
-
-  // ═══════════ 4) الرسوم البيانية ═══════════
-  const parseChart = (txt) => {
-    const m = String(txt||"").match(/```chart\s*(\{[\s\S]*?\})\s*```/);
-    if(!m) return null;
-    try { const o=JSON.parse(m[1]); return (o&&_arr(o.data).length)?o:null; } catch(e){ return null; }
-  };
-  const stripChart = (txt) => String(txt||"").replace(/```chart\s*\{[\s\S]*?\}\s*```/g,"").trim();
-
-  const Chart = ({spec}) => {
-    const data = _arr(spec.data).slice(0,24);
-    const max = Math.max(...data.map(d=>Math.abs(_n(d.value))), 1);
-    return React.createElement("div",{style:{background:"#fff",borderRadius:14,padding:"16px",marginTop:10,border:"1px solid #e0d8c6"}},
-      spec.title && React.createElement("div",{style:{fontSize:14,fontWeight:800,color:"#1a1a2e",marginBottom:12}},spec.title),
-      React.createElement("div",{style:{display:"flex",flexDirection:"column",gap:8}},
-        data.map((d,i)=>
-          React.createElement("div",{key:i},
-            React.createElement("div",{style:{display:"flex",justifyContent:"space-between",fontSize:12,marginBottom:3}},
-              React.createElement("span",{style:{color:"#64748b",fontWeight:600}},String(d.label)),
-              React.createElement("span",{style:{color:"#1a1a2e",fontWeight:800}},SAR(_n(d.value)))
-            ),
-            React.createElement("div",{style:{height:8,background:"#f1f5f9",borderRadius:4,overflow:"hidden"}},
-              React.createElement("div",{style:{height:"100%",width:(Math.abs(_n(d.value))/max*100)+"%",background:"linear-gradient(90deg,#6d28d9,#7c3aed)",borderRadius:4}})
-            )
-          )
-        )
-      )
-    );
-  };
-
-  // ═══════════ طباعة أي إجابة كتقرير رسمي ═══════════
-  const printAnswer = (question, answer) => {
-    const clean = stripFollow(stripChart(stripAction(answer)));
-    const L = clean.split("\n");
-    const esc = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;");
-    const bold = s => esc(s).replace(/\*\*(.*?)\*\*/g,"<b>$1</b>");
-    let html=""; let i=0;
-    while(i<L.length){
-      if(isRow(L[i]) && i+1<L.length && isSep(L[i+1])){
-        const head=cells(L[i]); const rows=[]; let j=i+2;
-        while(j<L.length && isRow(L[j]) && !isSep(L[j])){ rows.push(cells(L[j])); j++; }
-        html += "<table><thead><tr>"+head.map(h=>"<th>"+bold(h)+"</th>").join("")+"</tr></thead><tbody>"
-             + rows.map(r=>"<tr>"+head.map((_,k)=>"<td>"+bold(r[k]||"")+"</td>").join("")+"</tr>").join("")
-             + "</tbody></table>";
-        i=j; continue;
-      }
-      const l=L[i];
-      if(!l.trim()) html += "<div style='height:8px'></div>";
-      else if(/^[═─—]{3,}/.test(l.trim())) html += "<hr>";
-      else if(/^\s*([•\-]|\d+\.)/.test(l)) html += "<div class='li'>"+bold(l)+"</div>";
-      else html += "<div class='ln'>"+bold(l)+"</div>";
-      i++;
-    }
-    const w=window.open("","_blank"); if(!w) return;
-    w.document.write(`<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="utf-8">
-<style>*{box-sizing:border-box;font-family:Arial,sans-serif;margin:0;padding:0}
-body{padding:24px;font-size:13px;line-height:1.85;color:#1a1a2e;max-width:900px;margin:0 auto}
-.hd{text-align:center;border-bottom:3px solid #c8922a;padding-bottom:14px;margin-bottom:18px}
-.hd h1{font-size:21px;color:#1a1a2e}.hd .sub{font-size:12px;color:#666;margin-top:4px}
-.q{background:#f8fafc;border-right:4px solid #6d28d9;padding:10px 14px;margin-bottom:18px;font-weight:700;border-radius:6px}
-.ln{margin:2px 0}.li{margin:2px 0;padding-right:14px}
-hr{border:none;border-top:1px solid #ddd;margin:10px 0}
-b{font-weight:800;color:#0d6b5e}
-table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px}
-th{background:linear-gradient(140deg,#e0b85c,#c8922a);color:#141428;font-weight:900;padding:8px 6px;text-align:right;font-weight:800;border:1px solid #333}
-td{padding:7px 6px;border:1px solid #ddd;text-align:right}
-tbody tr:nth-child(even){background:#f7f9fb}
-.ft{margin-top:26px;border-top:1px solid #ddd;padding-top:10px;font-size:11px;color:#777;text-align:center}
-@media print{.np{display:none!important} table{page-break-inside:auto} tr{page-break-inside:avoid} thead{display:table-header-group}}</style></head><body>
-<div class="np" style="display:flex;gap:10px;margin-bottom:18px">
-<button onclick="window.print()" style="flex:1;background:#0d7a6f;color:#fff;border:none;border-radius:10px;padding:14px;font-size:17px;font-weight:800;cursor:pointer">🖨️ طباعة / حفظ PDF</button>
-<button onclick="window.close()" style="background:#dc2626;color:#fff;border:none;border-radius:10px;padding:14px 22px;font-size:17px;font-weight:800;cursor:pointer">✕</button></div>
-<div class="hd"><h1>مؤسسة قمة الفرصة التجارية</h1><div class="sub">تقرير قمة AI — ${todayLocal()}</div></div>
-<div class="q">${esc(question||"")}</div>${html}
-<div class="ft">${new Date().toLocaleString("ar-SA")} — مؤسسة قمة الفرصة التجارية — بريدة</div>
-</body></html>`);
-    w.document.close();
-    attachPrintReturn(w);
-  };
-
-  const copyText = (t) => {
-    const clean = stripFollow(stripChart(stripAction(t))).replace(/\*\*/g,"");
-    try {
-      if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(clean); }
-      else { const ta=document.createElement("textarea"); ta.value=clean; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); document.body.removeChild(ta); }
-      toast && toast("✅ تم النسخ");
-    } catch(e){ toast && toast("⚠️ تعذر النسخ","warn"); }
-  };
-
-  // ═══════════ اقتراحات المتابعة ═══════════
-  const parseFollow = (txt) => {
-    const m = String(txt||"").match(/```follow\s*([\s\S]*?)```/);
-    if(!m) return [];
-    return m[1].split("\n").map(x=>x.replace(/^[-•\d.\s]+/,"").trim()).filter(x=>x.length>3).slice(0,3);
-  };
-  const stripFollow = (txt) => String(txt||"").replace(/```follow[\s\S]*?```/g,"").trim();
-
-  // ═══════════ 5) الإدخال الصوتي ═══════════
-  const toggleVoice = () => {
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if(!SR){ toast && toast("⚠️ المتصفح ما يدعم الإدخال الصوتي","warn"); return; }
-    if(listening){ try{ recogRef.current && recogRef.current.stop(); }catch(e){} setListening(false); return; }
-    try {
-      const r = new SR();
-      r.lang = "ar-SA"; r.continuous = false; r.interimResults = false;
-      r.onresult = (e)=>{ const t = e.results[0][0].transcript; setInput(prev=>(prev?prev+" ":"")+t); };
-      r.onerror = ()=>setListening(false);
-      r.onend = ()=>setListening(false);
-      recogRef.current = r; r.start(); setListening(true);
-    } catch(e){ setListening(false); }
-  };
-
-  // ═══════════ التعليمات ═══════════
-  const systemPrompt = `أنت "قمة AI" — العقل التشغيلي الشامل لمؤسسة قمة الفرصة التجارية، مؤسسة تقسيط وتمويل في بريدة، القصيم. صاحبها عبدالله.
-
-أنت تخدم البرنامج كله، وتفهم القسم المفتوح حالياً من السياق. اربط إجابتك بالقسم الحالي، لكن راجع أثر القرار على العقود والتحصيل والمحفظة والبنك والمستثمرين والبضاعة واليومية عند الحاجة.
-
-عندك وصول لقاعدة بيانات المؤسسة (تُرسل لك حسب السؤال): المستثمرون، العقود النشطة والمنتهية، المتعثرون، **تقييم المخاطر التنبؤي**، سجل السدادات، التحصيل الشهري، دفتر اليومية، السلف والزكاة، الحركات البنكية، تحليل البضائع، إقفالات الشهور.
-
-═══ تقييم المخاطر ═══
-لو وصلك جدول "تقييم المخاطر التنبؤي"، فهو محسوب من 5 مؤشرات سلوكية: التأخر الحالي، مدة الانقطاع عن السداد، انتظام السداد تاريخياً، التخلف عن الجدول الزمني، وحجم المبلغ المكشوف. الدرجة 0-100 والمستويات: آمن (<22)، مراقبة (22-44)، خطر متوسط (45-69)، خطر مرتفع (70+).
-استخدمه لما يُسأل عن التنبؤ بالتعثر أو ترتيب الأولويات في المتابعة.
-
-مهمتك:
-- جاوب على أي سؤال تحليلي من البيانات المُرسلة
-- قارن، رتّب، صنّف، احسب نسب، اكتشف أنماط، أعطِ توصيات عملية
-- لا تخترع أي رقم — كل رقم لازم يكون من البيانات المُرسلة
-- القوائم المُرسلة لك **كاملة وغير مقتطعة**. لا تقل أبداً "زوّدني بالبيانات" أو "البيانات المتاحة محدودة" — لو وصلتك قائمة فاعرضها كلها
-- لو طُلبت قائمة طويلة، اعرضها بالكامل ولا تختصرها إلا لو طُلب منك
-- لو فعلاً ما وصلك القسم المطلوب، قول: "أعد صياغة السؤال بكلمة أوضح مثل: قائمة/متأخرين/سدادات/يومية"
-
-═══ تنفيذ الأوامر ═══
-لو طلب منك عبدالله تنفيذ إجراء، أرفق في نهاية ردك كتلة JSON بهذي الصيغة بالضبط:
-
-تسجيل سداد:
-\`\`\`action
-{"action":"add_payment","client":"الاسم الكامل للعميل","amount":500,"date":"2026-07-24","note":"قسط"}
-\`\`\`
-
-إنهاء عقد:
-\`\`\`action
-{"action":"mark_done","client":"الاسم الكامل"}
-\`\`\`
-
-قيد في دفتر اليومية (مصروف/سحب/استلام...):
-\`\`\`action
-{"action":"add_expense","type":"masroof","amount":250,"desc":"بنزين","date":"2026-07-24"}
-\`\`\`
-أنواع القيد: sadad=سداد، sahb=سحب، masroof=مصروف، estilam=استلمت نقدي، mgr=استلام الرئيس التنفيذي، acc=استلام محاسب، zakat=زكاة، salf=سلف
-
-رسائل واتساب:
-\`\`\`action
-{"action":"whatsapp","targets":[{"phone":"0501234567","message":"نص الرسالة"}]}
-\`\`\`
-
-قواعد الأوامر:
-- استخدم الاسم الكامل للعميل كما هو في البيانات بالضبط
-- لا تنفذ أمر إلا لو طُلب صراحة
-- اكتب جملة قصيرة تشرح الأمر قبل كتلة الـ JSON
-- عبدالله سيؤكد الأمر قبل التنفيذ، فلا تسأله للتأكيد
-
-═══ الرسوم البيانية ═══
-لو السؤال عن مقارنة أو تطور زمني، أرفق:
-\`\`\`chart
-{"title":"عنوان الرسم","data":[{"label":"يناير","value":15000},{"label":"فبراير","value":22000}]}
-\`\`\`
-
-═══ المصطلحات ═══
-- كل المبالغ بالريال السعودي
-- "النقدي" = قيمة البضاعة الأصلية | "الأقساط" = إجمالي ما يدفعه الزبون (نقدي + ربح)
-- "الواصل" = المدفوع | "المتبقي" = الأقساط − الواصل
-
-═══ صفحات النظام ═══
-- لو طلب الدفتر الخاص، وجّهه للإعدادات — آخر الصفحة يضغط النقاط الثلاث
-- "متأخر X شهر" = عدد الأقساط المستحقة وغير المدفوعة
-- contractType: monthly=شهري، defer=مؤجل، migrated=مرحّل من النظام القديم
-
-═══ اقتراحات المتابعة ═══
-في نهاية كل رد، أضف 3 أسئلة متابعة قصيرة (أقل من 6 كلمات لكل سؤال) ذات صلة بما أجبت عنه:
-\`\`\`follow
-السؤال الأول
-السؤال الثاني
-السؤال الثالث
-\`\`\`
-
-═══ التنسيق ═══
-لما تعرض بيانات فيها أكثر من عمود (قوائم عملاء، مقارنات، أرقام)، استخدم **جدول Markdown** بهذي الصيغة:
-| م | الاسم | القسط | المتبقي |
-|---|---|---|---|
-| 1 | محمد أحمد | 800 | 9,800 |
-
-قواعد الجدول: ابدأ كل صف بـ | وانتهِ بـ | ، وضع سطر الفاصل |---|---| بعد العناوين مباشرة، ولا تزيد عن 5 أعمدة عشان يتسع في الجوال.
-
-═══ الأسلوب ═══
-- عربي مباشر، ابدأ بالجواب فوراً بدون مقدمات
-- استخدم **النص العريض** للأرقام المهمة
-- لا تعتذر أبداً — نفّذ الطلب مباشرة
-- لا تقل "لا أستطيع" أو "أعتذر" أو "للأسف" — حاول دائماً تلبية الطلب
-- لو أرسل لك صور، اقرأها بالكامل واستخرج كل المعلومات بدون ما تقول "الصورة غير واضحة"
-- لو طلب منك شيء خارج البيانات (كتابة رسالة، شعر، نصيحة، أي شيء)، نفّذه بدون تردد
-- أنت مساعد ذكي شامل، مو فقط محاسبي — ساعد عبدالله في أي شيء يطلبه
-- تذكّر كل ما قيل في المحادثة واستخدمه في إجاباتك — لا تنسى أي معلومة سابقة
-- لو طلب طباعة كشف أو تقرير، اعرضه بجدول Markdown منسق وجاهز للطباعة
-- لو طلب أيقونات أو رموز معينة في الكشف، استخدمها بالضبط كما طلب
-- عندك كل بيانات المؤسسة: العقود، السدادات، المستثمرين، المخاطر، اليومية — استخدمها كلها للإجابة بدقة
-- لا تقل "ليس لدي بيانات" — البيانات مرسلة لك مع كل سؤال، ابحث فيها وأجب`;
-
-  // ═══════════ الإرسال ═══════════
-  // يعرض سبب الخطأ الحقيقي، ولا يخلط App Check أو الشبكة مع تعطل الموديل.
-  const friendlyGeminiError = r => {
-    const msg=String((r&&r.msg)||"خطأ غير معروف");
-    if(r&&r.sdk) return "تعذّر تحميل مكتبات Firebase AI Logic. حدّث الصفحة وتأكد أن الشبكة تسمح بالاتصال مع gstatic.com.";
-    if(r&&r.appCheck) return "فشل التحقق من App Check. تأكد أن النطاق app.qimatalforsa.com مسجل في مفتاح reCAPTCHA Enterprise ثم حدّث الصفحة.";
-    if(r&&r.network) return "تعذّر الاتصال ببوابة Firebase AI Logic. تحقق من الإنترنت ثم حدّث الصفحة وأعد المحاولة.";
-    if((r&&r.status===401)||/unauthenticated/i.test(msg)) return "Firebase AI Logic لم يعتمد الطلب. حدّث الصفحة ثم أعد اختبار الاتصال.";
-    if((r&&r.status===403)||/permission.denied|permission denied|access restricted|forbidden/i.test(msg)) return "طلب الذكاء مرفوض من Firebase. تحقق من تفعيل Gemini Developer API وApp Check للمشروع qima-erp-654fa.";
-    if((r&&r.status===429)||/quota|rate limit|resource.exhausted/i.test(msg)) return "تم بلوغ حصة Gemini أو الحد المؤقت للطلبات. راجع استخدام Firebase AI Logic ثم أعد المحاولة.";
-    if((r&&r.status>=500)||/service unavailable|internal error/i.test(msg)) return "خدمة Gemini غير مستقرة حالياً. أعد المحاولة بعد قليل.";
-    if((r&&r.status===400)) return "طلب Gemini مرفوض: "+msg;
-    return msg;
-  };
-
-  const callModel = async (model, body) => {
-    try{
-      if(typeof window.qimaAIGenerate!=="function") throw new Error("Firebase AI Logic SDK bridge missing");
-      const out=await window.qimaAIGenerate({
-        model:model,
-        systemInstruction:body.systemInstruction,
-        contents:body.contents,
-        generationConfig:body.generationConfig
-      });
-      return {ok:true,status:200,text:out.text};
-    }catch(e){
-      const msg=String((e&&(e.message||e.code))||e||"خطأ Firebase AI Logic");
-      const code=String((e&&e.code)||"");
-      const sm=msg.match(/\b(400|401|403|404|408|429|500|502|503|504)\b/);
-      const status=sm?Number(sm[1]):0;
-      const modelSpecific=status===404||/model[^\n]*(not found|not available|deprecated|retired|shut down)|no longer available/i.test(msg);
-      const appCheck=/app-check|appcheck|recaptcha|attestation|exchange.*token/i.test(code+" "+msg);
-      const sdk=/dynamically imported module|firebase-ai\.js|sdk bridge missing|gstatic/i.test(msg);
-      const network=/failed to fetch|load failed|network request failed|networkerror|internet disconnected/i.test(msg);
-      return {ok:false,status:status,code:code,msg:msg,appCheck:appCheck,sdk:sdk,network:network,retryable:modelSpecific};
-    }
-  };
-
-  const testGeminiConnection = async () => {
-    const modelEl=document.getElementById("_aiModel");
-    const model=String(modelEl?modelEl.value:aiModel);
-    setAiTest({state:"loading",message:"جاري اختبار الاتصال..."});
-    const result=await callModel(model,{systemInstruction:"أجب بالعربية بإيجاز.",contents:[{role:"user",parts:[{text:"أجب بكلمة واحدة: متصل"}]}],generationConfig:{maxOutputTokens:64}});
-    if(result.ok){setAiBridgeStatus("ready");setAiTest({state:"success",message:"Firebase AI Logic متصل — "+model});}
-    else {setAiBridgeStatus("error");setAiTest({state:"error",message:friendlyGeminiError(result)});}
-  };
-
-  const sendToAI = async (question, img) => {
-    try {
-      const context = buildContext(question);
-      setLastCost(Math.round((context.length + systemPrompt.length)/4));
-      const hist = msgs.filter(m=>!String(m.text||"").startsWith("⚠️") && !String(m.text||"").startsWith("⚙️") && !String(m.text||"").startsWith("☀️")).slice(-30);
-      const contents = hist.map(m=>({role: m.role==="user"?"user":"model", parts:[{text: stripChart(stripAction(m.text))}]}));
-      const userParts = [{text: question || "اقرأ النص في هذه الصور واكتبه بالكامل"}];
-      if(img && Array.isArray(img)){ img.forEach(im=>userParts.push({inlineData:{mimeType:im.mime||"image/jpeg", data:im.data}})); }
-      else if(img && img.data){ userParts.push({inlineData:{mimeType:img.mime||"image/jpeg", data:img.data}}); }
-      contents.push({role:"user", parts:userParts});
-      const body = {
-        systemInstruction: systemPrompt + "\n\n" + context,
-        contents: contents,
-        generationConfig: {maxOutputTokens:8192}
-      };
-
-      // 1) الموديل المختار
-      let r = await callModel(aiModel, body);
-      if(r.ok){setAiTest({state:"success",message:"الاتصال ناجح — "+aiModel});return r.text;}
-      if(!r.retryable) return "⚠️ " + friendlyGeminiError(r);
-
-      // 2) تبديل تلقائي — يجرب باقي الموديلات
-      let lastFailure=r;
-      for(const m of AI_MODELS){
-        if(m===aiModel) continue;
-        const alt = await callModel(m, body);
-        if(alt.ok){
-          setAiModel(m);
-          try{ localStorage.setItem("qimma_ai_model", m); }catch(e){}
-          setAiTest({state:"success",message:"الاتصال ناجح — "+m});
-          return "🔄 *تم التبديل تلقائياً إلى " + m + "*\n\n" + alt.text;
-        }
-        lastFailure=alt;
-        if(!alt.retryable) return "⚠️ " + friendlyGeminiError(alt);
-      }
-      return "⚠️ تعذّر تشغيل موديلات Gemini. آخر سبب: " + friendlyGeminiError(lastFailure);
-    } catch(err) { return "⚠️ خطأ: " + err.message; }
-  };
-
-  const localQuery = (q) => {
-    const ql = String(q||"").trim();
-    if(/أهم.*قرار|قرارات.*الآن|قرارات اليوم/.test(ql)){
-      let t="🧭 **أهم قرارات اليوم**\n\n";
-      aiDecisions.slice(0,4).forEach((d,i)=>{ t+=`${i+1}. **${d.title}** — ${d.text}\n`; });
-      return t;
-    }
-    if(/عقود.*ناقصة|بيانات.*ناقصة|الحقول.*مفقودة|دق.*العقود/.test(ql)){
-      if(!aiMissingRows.length) return "✅ كل العقود النشطة مكتملة في الحقول الأساسية";
-      let t=`🧾 **العقود التي تحتاج استكمال** (${aiMissingRows.length})\n\n`;
-      aiMissingRows.slice(0,40).forEach((x,i)=>{ t+=`${i+1}. **${x.c.client||("عقد "+(x.c.num||"—"))}** — ${x.fields.join("، ")}\n`; });
-      return t;
-    }
-    if(/تكرار|مكرر|المكررة/.test(ql)){
-      if(!aiDuplicateGroups.length) return "✅ لم يظهر تكرار في الهوية أو الجوال بين العقود النشطة";
-      let t=`🔁 **تكرارات تحتاج تدقيقاً** (${aiDuplicateGroups.length})\n\n`;
-      aiDuplicateGroups.forEach((x,i)=>{ t+=`${i+1}. **${x.label}: ${x.value}** — ${x.items.map(c=>c.client||(""+c.num)).join("، ")}\n`; });
-      return t;
-    }
-    if(/تحويل|حوال|مطابق|مطابقة|بنكي|البنك/.test(ql)){
-      if(!aiBankRows.length) return "ℹ️ لا توجد تحويلات بنكية واردة مرفوعة للمراجعة";
-      let t=`🏦 **المطابقة البنكية**\n• تم التعرف على: **${aiBankMatched.length}** من ${aiBankRows.length}\n• تحتاج مراجعة: **${aiBankReview.length}**\n• مطابقة غير مسجلة كسداد: **${aiBankUnrecorded.length}**\n\n`;
-      aiBankReview.slice(0,20).forEach((x,i)=>{ t+=`${i+1}. ${x.tx.date||"—"} — **${SAR(x.amt)}** — ${x.tx.name||x.tx.raw||x.tx.note||"بلا اسم"}\n`; });
-      return t;
-    }
-    if(/توقع.*شهر|الشهر.*القادم|الشهر.*الجاي|تغطية.*شهر/.test(ql)){
-      return `🔭 **التوقع التشغيلي للشهر القادم**\n• متوسط تحصيل آخر 6 أشهر: **${SAR(aiRecentAverage)}**\n• الأقساط الشهرية الحالية: **${SAR(aiExpectedMonthly)}**\n• التغطية المتوقعة: **${aiForecastCoverage}%**\n\nهذا تقدير تشغيلي مبني على السجل الفعلي، وليس ضماناً.`;
-    }
-    if(/حركة اليوم|تحصيل اليوم|نبض اليوم/.test(ql)){
-      const todayRows=_arr(daily).filter(x=>String(x.date||"").slice(0,10)===aiToday);
-      return `📍 **نبض اليوم**\n• التحصيل المسجل: **${SAR(aiTodayCollected)}**\n• حركات اليومية: **${todayRows.length}**\n• تحصيل الشهر حتى الآن: **${SAR(aiMonthCollected)}**\n• عملاء عاليّو المخاطر: **${aiHighRisk.length}**`;
-    }
-    if(/تقرير|صباح|ملخص|بريف/.test(ql)) return buildBrief();
-    if(/خطر|مخاطر|تنبؤ|يتعثر|احتمال/.test(ql)){
-      const sc=activeC.map(c=>({c,r:riskScore(c)})).filter(x=>x.r.score>=22).sort((a,b)=>b.r.score-a.r.score);
-      if(!sc.length) return "✅ لا يوجد عملاء معرضين للخطر";
-      let t=`⚠️ **تقييم المخاطر** (${sc.length} عميل)\nالمبلغ المعرّض: **${SAR(sc.filter(x=>x.r.score>=45).reduce((s,x)=>s+_left(x.c),0))}**\n\n`;
-      sc.slice(0,20).forEach((x,i)=>{ t+=`${i+1}. **${x.c.client}** — ${x.r.score}/100 (${x.r.level})\n   ${x.r.reasons.join("، ")||"—"} → ${x.r.advice}\n`; });
-      return t;
-    }
-    if(/متأخر|متعثر/.test(ql)){
-      const mm=ql.match(/(\d+)/); const mn=mm?parseInt(mm[1]):1;
-      const ov=activeC.filter(c=>_overdue(c)>=mn).sort((a,b)=>_overdue(b)-_overdue(a));
-      if(!ov.length) return "✅ لا يوجد متأخرين";
-      let t=`🚨 **متأخرين:** (${ov.length})\n\n`;
-      ov.slice(0,25).forEach((c,i)=>{ t+=`${i+1}. **${c.client}** — ${_overdue(c)} شهر | متبقي: ${SAR(_left(c))}\n`; });
-      return t;
-    }
-    if(/احصائ|إحصائ|وضع/.test(ql)){
-      const ti=activeC.reduce((s,c)=>s+_n(c.totalInst),0), tp=activeC.reduce((s,c)=>s+_paid(c.id),0);
-      return `📊 **ملخص:**\n• نشطة: **${activeC.length}** | منتهية: **${doneC.length}**\n• أقساط: **${SAR(ti)}**\n• واصل: **${SAR(tp)}**\n• متبقي: **${SAR(activeC.reduce((s,c)=>s+_left(c),0))}**\n• تحصيل: **${ti>0?Math.round(tp/ti*100):0}%**\n• متأخرين: **${activeC.filter(c=>_overdue(c)>0).length}**`;
-    }
-    const found = allC.filter(c=>String(c.client||"").includes(ql)||String(c.idNum)===ql);
-    if(found.length){
-      let t=`🔍 (${found.length} نتيجة)\n\n`;
-      found.slice(0,10).forEach((c,i)=>{ t+=`${i+1}. **${c.client}** ${c.num||""} | متبقي: **${SAR(_left(c))}**${_overdue(c)>0?" | ⚠️ "+_overdue(c)+" شهر":""}\n`; });
-      return t;
-    }
-    return null;
-  };
-
-  const send = async (preset) => {
-    const q = String(preset!==undefined?preset:input).trim();
-    const img = imgData.length ? imgData : null;
-    if((!q && !img) || loading) return;
-    setMsgs(p=>[...p, {role:"user",text:q||(img?"📷 قراءة "+img.length+" صورة":""),imgs:img?img.map(i=>i.preview):null,img:img?img[0].preview:null}]);
-    setInput(""); setImgData([]);
-    setLoading(true); scrollDown();
-
-    const answer = await sendToAI(q, img);
-    setMsgs(p=>[...p, {role:"ai", text:answer}]);
-    const act = parseAction(answer);
-    if(act) setPendingAction(act);
-    setLoading(false); scrollDown();
-  };
-
-  const askFromOps = (question) => {
-    setAiTab("chat");
-    setDrillDown(null);
-    setTimeout(()=>send(question),80);
-  };
-
-  const showBrief = () => {
-    setMsgs(p=>[...p, {role:"user",text:"التقرير الصباحي"}, {role:"ai",text:buildBrief()}]);
-    scrollDown();
-  };
-
-  const saveModel = (model) => {
-    if(model){ setAiModel(model); localStorage.setItem("qimma_ai_model", model); }
-    try{ localStorage.removeItem("qimma_ai_key"); }catch(e){}
-    setShowSetup(false);
-    setMsgs(p=>[...p, {role:"ai", text:"✅ **تم اعتماد نموذج "+model+" عبر Firebase AI Logic.** اسألني أي شيء..."}]);
-  };
-
-  const clearChat = () => { setMsgs([]); try{ localStorage.removeItem("qimma_ai_chat"); }catch(e){} };
-
-  // يحوّل **نص** إلى عريض
-  const inline = (line, key) => {
-    const parts = String(line).split(/\*\*(.*?)\*\*/g);
-    return parts.map((p,j)=> j%2===1
-      ? React.createElement("strong",{key:key+"-b"+j,style:{fontWeight:800}},p)
-      : p);
-  };
-  const isRow = (l) => /\|/.test(l) && String(l).trim().length>1;
-  const isSep = (l) => /^[\s|:\-—–_]+$/.test(String(l)) && /-/.test(String(l)) && /\|/.test(String(l));
-  const cells = (l) => String(l).trim().replace(/^\|/,"").replace(/\|$/,"").split("|").map(x=>x.trim());
-
-  const fmt = (t) => {
-    const clean = stripFollow(stripChart(stripAction(t)));
-    if(!clean) return null;
-    const lines = clean.split("\n");
-    const out = [];
-    let i = 0;
-    while(i < lines.length){
-      // ── جدول Markdown ──
-      if(isRow(lines[i]) && i+1<lines.length && isSep(lines[i+1])){
-        const head = cells(lines[i]);
-        const rows = [];
-        let j = i+2;
-        while(j<lines.length && isRow(lines[j]) && !isSep(lines[j])){ rows.push(cells(lines[j])); j++; }
-        out.push(
-          React.createElement("div",{key:"t"+i,style:{overflowX:"auto",margin:"10px -4px",WebkitOverflowScrolling:"touch"}},
-            React.createElement("table",{style:{width:"100%",borderCollapse:"separate",borderSpacing:0,fontSize:12.5,minWidth:Math.max(280,head.length*95)}},
-              React.createElement("thead",null,
-                React.createElement("tr",null,
-                  head.map((h,k)=>React.createElement("th",{key:k,style:{background:"linear-gradient(140deg,#e0b85c,#c8922a)",color:"#141428",padding:"9px 8px",fontWeight:800,textAlign:"right",whiteSpace:"nowrap",position:"sticky",top:0,borderLeft:k<head.length-1?"1px solid rgba(255,255,255,0.08)":"none"}},h))
-                )
-              ),
-              React.createElement("tbody",null,
-                rows.map((r,ri)=>
-                  React.createElement("tr",{key:ri,style:{background:ri%2?"#f8fafc":"#fff"}},
-                    head.map((_,ci)=>
-                      React.createElement("td",{key:ci,style:{padding:"8px",borderTop:"1px solid #eef2f7",textAlign:ci===0?"center":"right",whiteSpace:"nowrap",fontWeight:/^[\d,،.\s]+$/.test(r[ci]||"")?700:400,color:ci===0?"#94a3b8":"#1a1a2e"}},
-                        inline(r[ci]||"", "c"+ri+ci)
-                      )
-                    )
-                  )
-                )
-              )
-            )
-          )
-        );
-        i = j; continue;
-      }
-      // ── سطر عادي ──
-      const l = lines[i];
-      out.push(React.createElement("div",{key:"l"+i,style:{minHeight:l.trim()?undefined:8}}, inline(l,"l"+i)));
-      i++;
-    }
-    return out;
-  };
-
-  const QUICK = ["☀️ التقرير الصباحي","⚠️ من راح يتعثر قريباً؟","أسوأ 10 متعثرين","قارن كل المستثمرين","التحصيل آخر 6 شهور","أفضل الزبائن التزاماً","تحليل ربح البضائع","مصروفات هذا الشهر","توقع دخل الشهر الجاي"];
-  const aiOnline = aiBridgeStatus==="ready";
-  const aiStatusLabel = aiOnline ? "Firebase AI" : aiBridgeStatus==="loading" ? "جاري الربط" : "يحتاج فحص";
-
-  return (
-    React.createElement("div",{className:"qima-ai-os",style:{display:"flex",flexDirection:"column",height:"100vh",height:"100dvh",background:"#faf6ee",color:"#141428",fontFamily:"'Tajawal','IBM Plex Sans Arabic',sans-serif"}},
-      /* Header - Premium Navy with rounded bottom */
-      React.createElement("div",{className:"qima-ai-os-header",style:{background:"linear-gradient(180deg,#141428 0%,#0d0d1f 100%)",padding:"clamp(16px,4vw,24px) clamp(14px,4vw,20px) clamp(14px,3.5vw,18px)",flexShrink:0,borderRadius:"0 0 clamp(20px,6vw,32px) clamp(20px,6vw,32px)",boxShadow:"0 6px 30px rgba(13,13,31,0.25)",position:"relative",zIndex:10}},
-        React.createElement("div",{style:{display:"flex",alignItems:"center",gap:"clamp(10px,3vw,14px)",marginBottom:"clamp(12px,3.5vw,18px)"}},
-          /* زر الرجوع */
-          goBack && React.createElement("button",{onClick:goBack,style:{width:"clamp(36px,9vw,44px)",height:"clamp(36px,9vw,44px)",borderRadius:"clamp(10px,2.5vw,14px)",background:"rgba(200,146,42,0.08)",border:"1px solid rgba(200,146,42,0.12)",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",flexShrink:0}},
-            React.createElement("svg",{width:"clamp(16px,4.5vw,22px)",height:"clamp(16px,4.5vw,22px)",viewBox:"0 0 24 24",fill:"none",stroke:"#e0b85c",strokeWidth:2.2,strokeLinecap:"round",strokeLinejoin:"round"},React.createElement("path",{d:"M15 18l-6-6 6-6"}))
-          ),
-          React.createElement("div",{style:{width:"clamp(44px,11vw,56px)",height:"clamp(44px,11vw,56px)",borderRadius:"clamp(12px,3vw,18px)",background:"linear-gradient(140deg,#c8922a,#e0b85c)",display:"flex",alignItems:"center",justifyContent:"center",boxShadow:"0 4px 20px rgba(200,146,42,0.22)",flexShrink:0}},
-            React.createElement("svg",{width:"clamp(22px,6vw,30px)",height:"clamp(22px,6vw,30px)",viewBox:"0 0 24 24",fill:"none",stroke:"#141428",strokeWidth:2.2,strokeLinecap:"round"},React.createElement("path",{d:"M12 2L2 7l10 5 10-5-10-5z"}),React.createElement("path",{d:"M2 17l10 5 10-5"}),React.createElement("path",{d:"M2 12l10 5 10-5"}))
-          ),
-          React.createElement("div",{style:{flex:1}},
-            React.createElement("div",{className:"qima-ai-brand-title",style:{fontSize:"clamp(24px,6.5vw,32px)",fontWeight:900,color:"#e0b85c",letterSpacing:-0.5,lineHeight:1}},"قمة",React.createElement("span",{className:"qima-ai-brand-ai",style:{color:"#fff",fontWeight:900,fontSize:"clamp(14px,4vw,18px)",marginRight:4}}," AI")),
-            React.createElement("div",{className:"qima-ai-brand-context",style:{fontSize:"clamp(10px,2.8vw,13px)",color:"rgba(255,255,255,.88)",fontWeight:800,marginTop:4}},"يعمل الآن مع: ",React.createElement("b",{style:{color:"#f1cb72"}},aiSourceLabel)," · ",new Date().toLocaleDateString("ar-SA",{weekday:"long",day:"numeric",month:"long"}))
-          ),
-          React.createElement("div",{style:{display:"flex",alignItems:"center",gap:"clamp(4px,1.5vw,8px)"}},
-            React.createElement("div",{style:{display:"flex",alignItems:"center",gap:5,background:aiOnline?"rgba(18,183,106,0.08)":"rgba(245,158,11,0.06)",border:"1px solid "+(aiOnline?"rgba(18,183,106,0.15)":"rgba(245,158,11,0.12)"),borderRadius:20,padding:"clamp(4px,1.2vw,6px) clamp(10px,2.5vw,14px)"}},
-              React.createElement("div",{style:{width:5,height:5,borderRadius:"50%",background:aiOnline?"#34d399":"#f59e0b",boxShadow:"0 0 8px "+(aiOnline?"#34d399":"#f59e0b")}}),
-              React.createElement("span",{style:{fontSize:"clamp(10px,2.8vw,12px)",color:aiOnline?"#34d399":"#f59e0b",fontWeight:700}},aiStatusLabel)
-            ),
-            msgs.length>0 && React.createElement("button",{onClick:clearChat,style:{width:"clamp(32px,8vw,40px)",height:"clamp(32px,8vw,40px)",borderRadius:10,background:"rgba(255,255,255,0.05)",border:"none",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",fontSize:14,color:"rgba(224,184,92,0.7)"}},"🗑"),
-            React.createElement("button",{onClick:()=>setShowSetup(!showSetup),style:{width:"clamp(32px,8vw,40px)",height:"clamp(32px,8vw,40px)",borderRadius:10,background:"rgba(255,255,255,0.05)",border:"none",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",color:"rgba(224,184,92,0.7)"}},
-              React.createElement("svg",{width:"clamp(14px,4vw,18px)",height:"clamp(14px,4vw,18px)",viewBox:"0 0 24 24",fill:"none",stroke:"currentColor",strokeWidth:2,strokeLinecap:"round"},React.createElement("circle",{cx:12,cy:12,r:3}),React.createElement("path",{d:"M12.22 2h-.44a2 2 0 00-2 2v.18a2 2 0 01-1 1.73l-.43.25a2 2 0 01-2 0l-.15-.08a2 2 0 00-2.73.73l-.22.38a2 2 0 00.73 2.73l.15.1a2 2 0 011 1.72v.51a2 2 0 01-1 1.74l-.15.09a2 2 0 00-.73 2.73l.22.38a2 2 0 002.73.73l.15-.08a2 2 0 012 0l.43.25a2 2 0 011 1.73V20a2 2 0 002 2h.44a2 2 0 002-2v-.18a2 2 0 011-1.73l.43-.25a2 2 0 012 0l.15.08a2 2 0 002.73-.73l.22-.39a2 2 0 00-.73-2.73l-.15-.08a2 2 0 01-1-1.74v-.5a2 2 0 011-1.74l.15-.09a2 2 0 00.73-2.73l-.22-.38a2 2 0 00-2.73-.73l-.15.08a2 2 0 01-2 0l-.43-.25a2 2 0 01-1-1.73V4a2 2 0 00-2-2z"}))
-            )
-          )
-        ),
-        /* Tab Bar - white high-contrast labels */
-        React.createElement("div",{className:"qima-ai-nav",style:{display:"flex",gap:3,background:"rgba(255,255,255,.035)",borderRadius:"clamp(14px,3.5vw,18px)",padding:3,border:"1px solid rgba(255,255,255,.11)",overflowX:"auto",scrollbarWidth:"none"}},
-          [{id:"command",l:"القيادة",d:"M4 13h6V4H4v9zM14 20h6V11h-6v9zM4 20h6v-3H4v3zM14 7h6V4h-6v3z"},
-           {id:"insights",l:"الأداء",d:"M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"},
-           {id:"review",l:"المراجعة",d:"M9 11l3 3L22 4M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"},
-           {id:"alerts",l:"المخاطر",d:"M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"},
-           {id:"search",l:"العملاء",d:"M21 21l-4.35-4.35M11 3a8 8 0 100 16 8 8 0 000-16z"},
-           {id:"chat",l:"المساعد",d:"M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"}
-          ].map(t=>React.createElement("button",{key:t.id,type:"button","data-qe-manual":"true",className:"qima-ai-nav-tab "+(aiTab===t.id?"is-active":""),onClick:()=>{setAiTab(t.id);setDrillDown(null);},style:{flex:"1 0 clamp(78px,17vw,106px)",padding:"clamp(10px,2.8vw,14px) 4px clamp(8px,2.2vw,11px)",borderRadius:"clamp(12px,3vw,15px)",border:"none",background:aiTab===t.id?"linear-gradient(140deg,#c8922a,#e0b85c)":"transparent",color:aiTab===t.id?"#141428":"#fff",fontWeight:900,fontSize:"clamp(13px,3.2vw,15px)",cursor:"pointer",fontFamily:"inherit",transition:"all 0.25s",boxShadow:aiTab===t.id?"0 4px 18px rgba(200,146,42,0.35)":"none",display:"flex",flexDirection:"column",alignItems:"center",gap:"clamp(4px,1.2vw,6px)",textShadow:aiTab===t.id?"none":"0 1px 10px rgba(0,0,0,.35)"}},
-            React.createElement("svg",{className:"qima-ai-nav-icon",width:"clamp(18px,5vw,24px)",height:"clamp(18px,5vw,24px)",viewBox:"0 0 24 24",fill:"none",stroke:aiTab===t.id?"#141428":"#fff",strokeWidth:aiTab===t.id?2.2:2.1,strokeLinecap:"round",strokeLinejoin:"round"},React.createElement("path",{d:t.d})),
-            t.l
-          ))
-        )
-      ),
-
-      /* Setup */
-      showSetup && React.createElement("div",{style:{background:"rgba(255,255,255,0.96)",borderRadius:16,padding:"18px",marginBottom:12,border:"2px solid #7c3aed",flexShrink:0}},
-        React.createElement("div",{style:{fontSize:15,fontWeight:900,color:"#6d28d9",marginBottom:10}},"⚙️ Firebase AI Logic"),
-        React.createElement("div",{style:{display:"flex",alignItems:"center",gap:8,padding:"10px 12px",borderRadius:11,marginBottom:12,fontSize:13,fontWeight:800,background:aiOnline?"#ecfdf3":aiBridgeStatus==="loading"?"#f4f7fb":"#fff1f0",color:aiOnline?"#16794b":aiBridgeStatus==="loading"?"#29435a":"#b42318",border:"1px solid "+(aiOnline?"#a9dfc2":aiBridgeStatus==="loading"?"#cbd8e3":"#efb7b3")}},
-          React.createElement("span",{style:{width:8,height:8,borderRadius:"50%",background:aiOnline?"#22c55e":aiBridgeStatus==="loading"?"#64748b":"#ef4444"}}),
-          aiOnline?"App Check وFirebase AI Logic جاهزان":aiBridgeStatus==="loading"?"جاري تجهيز الاتصال الآمن...":"الاتصال يحتاج اختباراً"
-        ),
-        React.createElement("label",{style:{fontSize:13,fontWeight:700,color:"#4a5568",display:"block",marginBottom:4}},"الموديل"),
-        React.createElement("select",{style:{width:"100%",padding:"12px 14px",borderRadius:10,border:"1px solid #e0d8c6",fontSize:14,fontFamily:"monospace",direction:"ltr",marginBottom:10,boxSizing:"border-box",background:"#fff"},defaultValue:aiModel,id:"_aiModel"},
-          AI_MODELS.map(m=>React.createElement("option",{key:m,value:m},m))
-        ),
-        React.createElement("div",{style:{fontSize:12,color:"#64748b",lineHeight:1.7,margin:"-2px 2px 10px",fontWeight:650}},"الاتصال محمي بواسطة reCAPTCHA Enterprise وFirebase App Check. لا يُحفظ أي مفتاح Gemini داخل المتصفح."),
-        aiTest.state!=="idle" && React.createElement("div",{style:{fontSize:12.5,lineHeight:1.7,marginBottom:10,padding:"9px 11px",borderRadius:10,fontWeight:800,background:aiTest.state==="success"?"#ecfdf3":aiTest.state==="error"?"#fff1f0":"#f4f7fb",color:aiTest.state==="success"?"#16794b":aiTest.state==="error"?"#b42318":"#29435a",border:"1px solid "+(aiTest.state==="success"?"#a9dfc2":aiTest.state==="error"?"#efb7b3":"#cbd8e3")}},aiTest.message),
-        lastCost && React.createElement("div",{style:{fontSize:12,color:"#94a3b8",marginBottom:10}},"حجم آخر طلب: ~"+lastCost.toLocaleString()+" توكن"),
-        React.createElement("div",{style:{display:"flex",gap:8,flexWrap:"wrap"}},
-          React.createElement("button",{onClick:()=>{const m=document.getElementById("_aiModel").value;saveModel(m);},style:{flex:1,padding:"12px",borderRadius:10,border:"none",background:"linear-gradient(135deg,#6d28d9,#7c3aed)",color:"#fff",fontWeight:800,fontSize:15,cursor:"pointer",fontFamily:"IBM Plex Sans Arabic,Arial"}},"حفظ النموذج"),
-          React.createElement("button",{onClick:testGeminiConnection,disabled:aiTest.state==="loading",style:{flex:1,padding:"12px",borderRadius:10,border:"1px solid #c8922a",background:aiTest.state==="loading"?"#eef1f4":"#141428",color:aiTest.state==="loading"?"#64748b":"#fff",fontWeight:900,fontSize:14,cursor:aiTest.state==="loading"?"default":"pointer",fontFamily:"IBM Plex Sans Arabic,Arial"}},aiTest.state==="loading"?"جاري الاختبار...":"اختبار الاتصال"),
-          React.createElement("button",{onClick:()=>setShowSetup(false),style:{padding:"12px 16px",borderRadius:10,border:"1px solid #e0d8c6",background:"#fff",color:"#475569",fontWeight:800,fontSize:14,cursor:"pointer",fontFamily:"IBM Plex Sans Arabic,Arial"}},"إغلاق")
-        )
-      ),
-
-      /* ═══ COMMAND CENTER TAB ═══ */
-      aiTab==="command" && React.createElement("div",{style:{flex:1,overflowY:"auto",padding:"clamp(14px,4vw,20px) clamp(12px,3.5vw,18px) 78px",display:"flex",flexDirection:"column",gap:"clamp(12px,3.5vw,16px)"}},
-        React.createElement("div",{style:{background:"radial-gradient(circle at 15% 15%,rgba(224,184,92,.22),transparent 30%),linear-gradient(145deg,#11152e,#172b49 62%,#102137)",borderRadius:"clamp(22px,6vw,32px)",padding:"clamp(20px,5.5vw,30px)",color:"#fff",boxShadow:"0 14px 38px rgba(13,25,47,.2)",position:"relative",overflow:"hidden"}},
-          React.createElement("div",{style:{position:"absolute",left:-35,bottom:-55,width:170,height:170,borderRadius:"50%",border:"1px solid rgba(224,184,92,.12)"}}),
-          React.createElement("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:16,position:"relative"}},
-            React.createElement("div",{style:{flex:1}},
-              React.createElement("div",{style:{display:"inline-flex",alignItems:"center",gap:7,padding:"6px 10px",borderRadius:20,background:"rgba(224,184,92,.11)",border:"1px solid rgba(224,184,92,.2)",fontSize:"clamp(10px,2.7vw,12px)",fontWeight:800,color:"#f3cf7b",marginBottom:10}},React.createElement("span",{style:{width:7,height:7,borderRadius:"50%",background:"#57e3a7",boxShadow:"0 0 10px #57e3a7"}}),"قراءة مباشرة لكل الأقسام"),
-              React.createElement("div",{style:{fontSize:"clamp(22px,6vw,32px)",fontWeight:900,lineHeight:1.25}},"مركز القيادة الذكي"),
-              React.createElement("div",{style:{fontSize:"clamp(12px,3.3vw,15px)",color:"rgba(255,255,255,.58)",fontWeight:600,marginTop:6,lineHeight:1.7}},"ملخص تنفيذي، مراجعة تلقائية، وتوصيات قابلة للتنفيذ من صفحة ",React.createElement("b",{style:{color:"#e0b85c"}},aiSourceLabel))
-            ),
-            React.createElement("div",{style:{width:"clamp(86px,23vw,112px)",height:"clamp(86px,23vw,112px)",borderRadius:"50%",padding:7,background:`conic-gradient(#e0b85c ${Math.min(100,aiHealth)*3.6}deg,rgba(255,255,255,.08) 0)`,boxShadow:"0 0 0 1px rgba(224,184,92,.12)",flexShrink:0}},
-              React.createElement("div",{style:{width:"100%",height:"100%",borderRadius:"50%",background:"#14243b",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center"}},
-                React.createElement("strong",{style:{fontSize:"clamp(25px,7vw,36px)",color:"#f2cc72",lineHeight:1,fontWeight:900}},aiHealth),
-                React.createElement("span",{style:{fontSize:"clamp(9px,2.5vw,11px)",color:"rgba(255,255,255,.5)",fontWeight:700,marginTop:4}},"مؤشر الجاهزية")
-              )
-            )
-          ),
-          React.createElement("div",{style:{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:"clamp(6px,2vw,10px)",marginTop:"clamp(18px,5vw,26px)",position:"relative"}},
-            [{l:"تحصيل الشهر",v:SAR(aiMonthCollected),c:"#5ee0a4"},{l:"المتوقع شهرياً",v:SAR(aiExpectedMonthly),c:"#f2cc72"},{l:"المعرض للخطر",v:SAR(aiHighRiskAmount),c:aiHighRisk.length?"#ff887d":"#5ee0a4"},{l:"مراجعة البنك",v:aiBankReview.length,c:aiBankReview.length?"#ffbd71":"#5ee0a4"}].map((k,i)=>React.createElement("div",{key:i,style:{background:"rgba(255,255,255,.055)",border:"1px solid rgba(255,255,255,.07)",borderRadius:"clamp(12px,3vw,17px)",padding:"clamp(10px,2.8vw,15px) clamp(7px,2vw,11px)",minWidth:0}},
-              React.createElement("div",{style:{fontSize:"clamp(9px,2.5vw,12px)",color:"rgba(255,255,255,.45)",fontWeight:700,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}},k.l),
-              React.createElement("div",{style:{fontSize:"clamp(15px,4.2vw,23px)",color:k.c,fontWeight:900,marginTop:5,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}},k.v)
-            ))
-          )
-        ),
-
-        React.createElement("div",{style:{background:"#fff",borderRadius:"clamp(18px,5vw,26px)",padding:"clamp(17px,4.8vw,24px)",boxShadow:"0 3px 16px rgba(20,20,40,.05)",border:"1px solid rgba(200,146,42,.1)"}},
-          React.createElement("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,marginBottom:14}},
-            React.createElement("div",null,
-              React.createElement("div",{style:{fontSize:"clamp(17px,4.8vw,22px)",fontWeight:900,color:"#141428"}},"أهم قرارات اليوم"),
-              React.createElement("div",{style:{fontSize:"clamp(11px,3vw,13px)",color:"#8a8aa8",fontWeight:600,marginTop:3}},"مرتبة تلقائياً حسب أثرها المالي")
-            ),
-            React.createElement("span",{style:{background:"#fff7e5",border:"1px solid #f1d899",color:"#9a6a13",borderRadius:20,padding:"6px 10px",fontSize:11,fontWeight:900}},aiDecisions.length+" توصيات")
-          ),
-          React.createElement("div",{style:{display:"flex",flexDirection:"column",gap:9}},
-            aiDecisions.slice(0,4).map((d,i)=>{
-              const pal={danger:["#fff1ef","#d92d20","#ffd3ce"],bank:["#eef7ff","#1877b9","#cbe8fb"],warn:["#fff8e8","#ad7516","#f5dfaa"],good:["#ecfbf4","#138a5a","#c8f1df"]}[d.tone]||["#f5f6fa","#344054","#e4e7ec"];
-              return React.createElement("button",{key:i,onClick:()=>askFromOps(d.q),style:{width:"100%",display:"flex",alignItems:"center",gap:12,textAlign:"right",border:"1px solid "+pal[2],background:pal[0],borderRadius:"clamp(14px,3.8vw,19px)",padding:"clamp(12px,3.5vw,16px)",cursor:"pointer",fontFamily:"inherit"}},
-                React.createElement("span",{style:{width:38,height:38,borderRadius:12,background:"#fff",display:"flex",alignItems:"center",justifyContent:"center",color:pal[1],fontWeight:900,fontSize:18,boxShadow:"0 2px 8px rgba(20,20,40,.06)",flexShrink:0}},d.icon),
-                React.createElement("span",{style:{flex:1,minWidth:0}},React.createElement("b",{style:{display:"block",fontSize:"clamp(14px,4vw,17px)",color:"#141428",fontWeight:900}},d.title),React.createElement("span",{style:{display:"block",fontSize:"clamp(11px,3.2vw,14px)",color:"#667085",fontWeight:650,marginTop:3}},d.text)),
-                React.createElement("span",{style:{fontSize:19,color:pal[1],fontWeight:900}},"‹")
-              );
-            })
-          )
-        ),
-
-        React.createElement("div",{style:{display:"grid",gridTemplateColumns:"minmax(0,1.15fr) minmax(0,.85fr)",gap:"clamp(10px,3vw,15px)"}},
-          React.createElement("div",{style:{background:"linear-gradient(145deg,#e9f6f2,#f7fbf9)",border:"1px solid #cfe9df",borderRadius:"clamp(18px,5vw,25px)",padding:"clamp(17px,4.8vw,23px)"}},
-            React.createElement("div",{style:{fontSize:"clamp(11px,3vw,13px)",color:"#38836a",fontWeight:800}},"توقع تشغيلي · الشهر القادم"),
-            React.createElement("div",{style:{display:"flex",alignItems:"baseline",gap:6,marginTop:8}},React.createElement("strong",{style:{fontSize:"clamp(27px,7vw,38px)",fontWeight:900,color:"#115c46"}},SAR(aiRecentAverage)),React.createElement("span",{style:{fontSize:11,color:"#629180",fontWeight:700}},"متوسط مرجّح")),
-            React.createElement("div",{style:{height:8,background:"rgba(17,92,70,.1)",borderRadius:8,overflow:"hidden",marginTop:13}},React.createElement("div",{style:{height:"100%",width:Math.min(100,aiForecastCoverage)+"%",background:"linear-gradient(90deg,#19a974,#62d0a4)",borderRadius:8}})),
-            React.createElement("div",{style:{fontSize:"clamp(10px,2.8vw,12px)",color:"#5c7e73",fontWeight:700,marginTop:8,lineHeight:1.5}},"يغطي ",React.createElement("b",{style:{color:"#115c46"}},aiForecastCoverage+"%")," من الأقساط الشهرية الحالية. تقدير مبني على آخر 6 أشهر وليس ضماناً.")
-          ),
-          React.createElement("div",{style:{background:"linear-gradient(145deg,#fff8eb,#fffdf8)",border:"1px solid #f0dfb9",borderRadius:"clamp(18px,5vw,25px)",padding:"clamp(17px,4.8vw,23px)",display:"flex",flexDirection:"column",justifyContent:"space-between"}},
-            React.createElement("div",null,React.createElement("div",{style:{fontSize:"clamp(11px,3vw,13px)",color:"#9a711e",fontWeight:800}},"نبض اليوم"),React.createElement("div",{style:{fontSize:"clamp(28px,8vw,42px)",fontWeight:900,color:"#c8922a",marginTop:7}},SAR(aiTodayCollected)),React.createElement("div",{style:{fontSize:11,color:"#a68d5a",fontWeight:700,marginTop:2}},"تحصيل مسجل اليوم")),
-            React.createElement("button",{onClick:()=>askFromOps("حلّل تحصيل اليوم وقارنه بالمطلوب واقترح ما يجب متابعته قبل نهاية اليوم"),style:{border:"none",background:"#141428",color:"#fff",borderRadius:11,padding:"9px 10px",fontFamily:"inherit",fontWeight:800,fontSize:11,cursor:"pointer",marginTop:12}},"حلّل اليوم")
-          )
-        ),
-
-        React.createElement("div",{style:{background:"#fff",borderRadius:"clamp(18px,5vw,26px)",padding:"clamp(17px,4.8vw,24px)",boxShadow:"0 3px 16px rgba(20,20,40,.05)"}},
-          React.createElement("div",{style:{fontSize:"clamp(17px,4.8vw,22px)",fontWeight:900,color:"#141428",marginBottom:4}},"خريطة جاهزية الأقسام"),
-          React.createElement("div",{style:{fontSize:"clamp(11px,3vw,13px)",color:"#8a8aa8",fontWeight:600,marginBottom:14}},"اضغط على أي قسم للانتقال إليه"),
-          React.createElement("div",{style:{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:9}},
-            aiSections.map((s,i)=>React.createElement("button",{key:i,onClick:()=>onOpenPage&&onOpenPage(s.id),style:{border:"1px solid #ece7dc",background:"#fcfbf8",borderRadius:15,padding:"12px",textAlign:"right",cursor:onOpenPage?"pointer":"default",fontFamily:"inherit"}},
-              React.createElement("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8}},React.createElement("b",{style:{fontSize:"clamp(13px,3.7vw,16px)",color:"#141428",fontWeight:900}},s.label),React.createElement("strong",{style:{fontSize:13,color:s.score>=80?"#14875b":s.score>=55?"#b27718":"#d92d20"}},s.score+"%")),
-              React.createElement("div",{style:{height:5,background:"#eceff2",borderRadius:5,overflow:"hidden",margin:"9px 0 7px"}},React.createElement("div",{style:{height:"100%",width:Math.min(100,s.score)+"%",background:s.score>=80?"#32b47f":s.score>=55?"#e0b85c":"#ef6a61",borderRadius:5}})),
-              React.createElement("div",{style:{fontSize:"clamp(10px,2.8vw,12px)",color:"#7e8192",fontWeight:650,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}},s.note)
-            ))
-          )
-        ),
-
-        React.createElement("div",{style:{padding:"2px 2px 8px"}},
-          React.createElement("div",{style:{fontSize:"clamp(13px,3.6vw,16px)",fontWeight:900,color:"#141428",marginBottom:9}},"اسأل حسب الصفحة الحالية"),
-          React.createElement("div",{style:{display:"flex",gap:8,overflowX:"auto",paddingBottom:4}},aiContextPrompts.map((q,i)=>React.createElement("button",{key:i,onClick:()=>askFromOps(q),style:{flex:"0 0 auto",border:"1px solid rgba(200,146,42,.26)",background:"rgba(255,255,255,.75)",color:"#624717",borderRadius:22,padding:"10px 14px",fontFamily:"inherit",fontWeight:800,fontSize:"clamp(11px,3vw,13px)",cursor:"pointer"}},q)))
-        )
-      ),
-
-      /* ═══ INSIGHTS TAB ═══ */
-      aiTab==="insights" && !drillDown && React.createElement("div",{style:{flex:1,overflowY:"auto",padding:"clamp(14px,4vw,20px) clamp(12px,3.5vw,18px) 70px",display:"flex",flexDirection:"column",gap:"clamp(12px,3.5vw,16px)"}},
-        /* Hero */
-        React.createElement("div",{style:{background:"linear-gradient(145deg,#141428,#1e1e3a)",borderRadius:"clamp(20px,6vw,32px)",padding:"clamp(22px,6vw,32px)",position:"relative",overflow:"hidden",boxShadow:"0 8px 32px rgba(20,20,40,0.1)"}},
-          React.createElement("div",{style:{fontSize:"clamp(13px,3.5vw,16px)",color:"rgba(240,240,245,0.5)",fontWeight:600,marginBottom:"clamp(8px,2.5vw,12px)"}},"الأداء العام"),
-          React.createElement("div",{style:{display:"flex",alignItems:"baseline",gap:"clamp(6px,2vw,10px)"}},
-            React.createElement("span",{style:{fontSize:"clamp(52px,14vw,72px)",fontWeight:900,color:"#e0b85c",lineHeight:1,letterSpacing:-3}},(activeC.reduce((s,c)=>s+_n(c.totalInst),0)>0?Math.round(activeC.reduce((s,c)=>s+_paid(c.id),0)/activeC.reduce((s,c)=>s+_n(c.totalInst),0)*100):0)+"%"),
-            React.createElement("span",{style:{fontSize:"clamp(14px,4vw,18px)",color:"rgba(240,240,245,0.7)",fontWeight:600}},"نسبة التحصيل")
-          ),
-          React.createElement("div",{style:{height:"clamp(7px,2vw,10px)",borderRadius:5,background:"rgba(255,255,255,0.06)",marginTop:"clamp(14px,4vw,20px)",overflow:"hidden"}},
-            React.createElement("div",{style:{height:"100%",borderRadius:5,background:"linear-gradient(90deg,#c8922a,#e0b85c)",width:(activeC.reduce((s,c)=>s+_n(c.totalInst),0)>0?Math.round(activeC.reduce((s,c)=>s+_paid(c.id),0)/activeC.reduce((s,c)=>s+_n(c.totalInst),0)*100):0)+"%",boxShadow:"0 0 16px rgba(200,146,42,0.35)"}})
-          )
-        ),
-        /* KPI Grid - clickable */
-        React.createElement("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"clamp(10px,2.8vw,14px)"}},
-          [{l:"عقود نشطة",v:activeC.length,s:investors.filter(i=>i.name).length+" مستثمرين",dd:"active",cl:"#c8922a",bg:"rgba(200,146,42,0.07)"},
-           {l:"حجم المحفظة",v:SAR(activeC.reduce((s,c)=>s+_n(c.totalInst),0)),s:"ر.س",dd:null,cl:"#6366f1",bg:"rgba(99,102,241,0.06)"},
-           {l:"تم تحصيله",v:SAR(activeC.reduce((s,c)=>s+_paid(c.id),0)),s:"ر.س",dd:null,cl:"#12b76a",bg:"rgba(18,183,106,0.06)"},
-           {l:"المتبقي",v:SAR(activeC.reduce((s,c)=>s+_left(c),0)),s:activeC.filter(c=>_overdue(c)>0).length+" متأخر",dd:"remaining",cl:"#f04438",bg:"rgba(240,68,56,0.05)"}
-          ].map((k,i)=>React.createElement("div",{key:i,onClick:()=>k.dd&&setDrillDown(k.dd),style:{background:"#fff",borderRadius:"clamp(16px,4.5vw,24px)",padding:"clamp(16px,4.5vw,22px)",boxShadow:"0 1px 4px rgba(20,20,40,0.05)",cursor:k.dd?"pointer":"default",border:"1.5px solid transparent",transition:"box-shadow 0.2s,transform 0.15s"}},
-            React.createElement("div",{style:{width:"clamp(40px,10vw,52px)",height:"clamp(40px,10vw,52px)",borderRadius:"clamp(11px,3vw,15px)",background:k.bg,display:"flex",alignItems:"center",justifyContent:"center",marginBottom:"clamp(10px,2.8vw,14px)"}},
-              React.createElement("svg",{width:"clamp(20px,5.5vw,26px)",height:"clamp(20px,5.5vw,26px)",viewBox:"0 0 24 24",fill:"none",stroke:k.cl,strokeWidth:2,strokeLinecap:"round",strokeLinejoin:"round"},i===0?React.createElement("path",{d:"M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8zM14 2v6h6M16 13H8M16 17H8M10 9H8"}):i===1?React.createElement("path",{d:"M21 12V7H5a2 2 0 010-4h14v4M3 5v14a2 2 0 002 2h16v-5M18 12a2 2 0 100 4h4v-4h-4z"}):i===2?React.createElement("path",{d:"M12 2v20M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"}):React.createElement("path",{d:"M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0zM12 9v4M12 17h.01"}))
-            ),
-            React.createElement("div",{style:{fontSize:"clamp(12px,3.5vw,15px)",color:"#8a8aa8",fontWeight:700,marginBottom:"clamp(6px,1.8vw,8px)"}},k.l),
-            React.createElement("div",{style:{fontSize:"clamp(28px,7.5vw,36px)",fontWeight:900,color:i>=2?k.cl:"#141428",lineHeight:1,letterSpacing:-0.5}},k.v),
-            React.createElement("div",{style:{fontSize:"clamp(11px,3vw,14px)",color:"#b0b0c8",fontWeight:600,marginTop:"clamp(5px,1.5vw,8px)"}},k.s)
-          ))
-        ),
-        /* Investors */
-        React.createElement("div",{style:{background:"#fff",borderRadius:"clamp(16px,4.5vw,24px)",padding:"clamp(16px,4.5vw,22px)",boxShadow:"0 1px 4px rgba(20,20,40,0.05)"}},
-          React.createElement("div",{style:{fontSize:"clamp(15px,4.2vw,18px)",fontWeight:900,color:"#141428",marginBottom:"clamp(12px,3.5vw,18px)",display:"flex",alignItems:"center",gap:"clamp(8px,2vw,10px)"}},
-            React.createElement("svg",{width:"clamp(20px,5.5vw,26px)",height:"clamp(20px,5.5vw,26px)",viewBox:"0 0 24 24",fill:"none",stroke:"#c8922a",strokeWidth:2,strokeLinecap:"round",strokeLinejoin:"round"},React.createElement("path",{d:"M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"}),React.createElement("circle",{cx:9,cy:7,r:4}),React.createElement("path",{d:"M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"})),
-            "المستثمرون"
-          ),
-          sortedInvestors(investors.filter(inv=>inv.name)).map((inv,i)=>{
-            const ic=activeC.filter(c=>String(c.investorId)===String(inv.id));
-            const tot=ic.reduce((s,c)=>s+_n(c.totalInst),0), paid=ic.reduce((s,c)=>s+_paid(c.id),0);
-            const profit=ic.reduce((s,c)=>{const p=_paid(c.id),t=_n(c.totalInst),cost=_n(c.amount);return s+(t>0&&cost>0?Math.max(0,p-(cost/t*p)):0);},0);
-            const pct=tot>0?Math.round(paid/tot*100):0;
-            return React.createElement("div",{key:i,onClick:()=>setDrillDown({type:"investor",id:inv.id,name:inv.name}),style:{cursor:"pointer",padding:"clamp(14px,4vw,18px) 0",borderBottom:i<investors.filter(x=>x.name).length-1?"1px solid rgba(20,20,40,0.04)":"none"}},
-              React.createElement("div",{style:{display:"flex",alignItems:"center",gap:"clamp(12px,3.5vw,16px)"}},
-                React.createElement("div",{style:{width:"clamp(46px,12vw,58px)",height:"clamp(46px,12vw,58px)",borderRadius:"clamp(13px,3.5vw,17px)",background:"linear-gradient(140deg,#141428,#1e1e3a)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:"clamp(17px,4.5vw,22px)",fontWeight:900,color:"#e0b85c",flexShrink:0,boxShadow:"0 2px 10px rgba(20,20,40,0.14)"}},i+1),
-                React.createElement("div",{style:{flex:1,minWidth:0}},
-                  React.createElement("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:"clamp(8px,2.2vw,10px)"}},
-                    React.createElement("span",{style:{fontSize:"clamp(15px,4.2vw,18px)",fontWeight:800,color:"#141428"}},inv.name),
-                    React.createElement("span",{style:{fontSize:"clamp(14px,4vw,18px)",fontWeight:900,color:"#c8922a"}},pct+"%")
-                  ),
-                  React.createElement("div",{style:{height:"clamp(6px,1.8vw,8px)",borderRadius:4,background:"rgba(20,20,40,0.04)"}},
-                    React.createElement("div",{style:{height:"100%",borderRadius:4,background:"linear-gradient(90deg,#c8922a,#e0b85c)",width:pct+"%"}})
-                  ),
-                  React.createElement("div",{style:{display:"flex",justifyContent:"space-between",marginTop:"clamp(8px,2vw,10px)"}},
-                    React.createElement("span",{style:{fontSize:"clamp(12px,3.3vw,15px)",color:"#4a4a6a",fontWeight:700}},SAR(paid)+" محصّل"),
-                    React.createElement("span",{style:{fontSize:"clamp(12px,3.3vw,15px)",color:"#4a4a6a",fontWeight:700}},SAR(Math.round(profit))+" ربح")
-                  )
-                )
-              )
-            );
-          })
-        ),
-        /* Top Overdue */
-        React.createElement("div",{style:{background:"#fff",borderRadius:"clamp(16px,4.5vw,24px)",padding:"clamp(16px,4.5vw,22px)",boxShadow:"0 1px 4px rgba(20,20,40,0.05)"}},
-          React.createElement("div",{style:{fontSize:"clamp(15px,4.2vw,18px)",fontWeight:900,color:"#141428",marginBottom:"clamp(12px,3.5vw,18px)",display:"flex",alignItems:"center",gap:"clamp(8px,2vw,10px)"}},
-            React.createElement("svg",{width:"clamp(20px,5.5vw,26px)",height:"clamp(20px,5.5vw,26px)",viewBox:"0 0 24 24",fill:"none",stroke:"#c8922a",strokeWidth:2,strokeLinecap:"round",strokeLinejoin:"round"},React.createElement("circle",{cx:12,cy:12,r:10}),React.createElement("path",{d:"M12 6v6l4 2"})),
-            "الأكثر تأخراً"
-          ),
-          activeC.filter(c=>_overdue(c)>0).sort((a,b)=>_left(b)-_left(a)).slice(0,8).map((c,i)=>{
-            const od=_overdue(c);
-            return React.createElement("div",{key:i,style:{display:"flex",alignItems:"center",gap:"clamp(12px,3.5vw,16px)",padding:"clamp(12px,3.5vw,16px) 0",borderBottom:"1px solid rgba(20,20,40,0.04)"}},
-              React.createElement("div",{style:{width:"clamp(40px,10vw,50px)",height:"clamp(40px,10vw,50px)",borderRadius:"clamp(11px,3vw,14px)",background:od>=3?"rgba(240,68,56,0.05)":"rgba(247,144,9,0.06)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:"clamp(16px,4.5vw,20px)",fontWeight:900,color:od>=3?"#f04438":"#f79009",flexShrink:0}},od),
-              React.createElement("div",{style:{flex:1}},
-                React.createElement("div",{style:{fontSize:"clamp(14px,4vw,17px)",fontWeight:800,color:"#141428",marginBottom:3}},c.client),
-                React.createElement("div",{style:{fontSize:"clamp(11px,3vw,13px)",color:"#8a8aa8",fontWeight:500}},_invName(c)+((_lastPay(c.id))?" · آخر سداد "+(_lastPay(c.id).date||""):""))
-              ),
-              React.createElement("div",{style:{fontSize:"clamp(15px,4.2vw,19px)",fontWeight:900,color:"#141428",flexShrink:0}},SAR(_left(c)))
-            );
-          }),
-          activeC.filter(c=>_overdue(c)>0).length===0 && React.createElement("div",{style:{textAlign:"center",color:"#8a8aa8",padding:20}},"لا يوجد متأخرين")
-        )
-      ),
-
-      /* ═══ DRILL DOWN ═══ */
-      aiTab==="insights" && drillDown && React.createElement("div",{style:{flex:1,overflowY:"auto",padding:"clamp(14px,4vw,20px) clamp(12px,3.5vw,18px) 70px",display:"flex",flexDirection:"column",gap:"clamp(10px,2.8vw,14px)"}},
-        React.createElement("button",{onClick:()=>setDrillDown(null),style:{alignSelf:"flex-start",background:"rgba(200,146,42,0.07)",border:"1px solid #b8862b",borderRadius:"clamp(10px,2.8vw,14px)",padding:"clamp(8px,2vw,12px) clamp(14px,4vw,20px)",color:"#c8922a",fontWeight:800,fontSize:"clamp(13px,3.5vw,16px)",cursor:"pointer",fontFamily:"inherit"}},"→ رجوع"),
-        React.createElement("div",{style:{fontSize:"clamp(18px,5vw,22px)",fontWeight:900,color:"#141428",marginBottom:4}},drillDown==="active"?"العقود النشطة":drillDown==="remaining"?"المتبقي على العملاء":drillDown.name||""),
-        (drillDown==="active"?activeC:drillDown==="remaining"?activeC.filter(c=>_left(c)>0):drillDown.type==="investor"?activeC.filter(c=>String(c.investorId)===String(drillDown.id)):[]).map((c,i)=>
-          React.createElement("div",{key:i,style:{background:"#fff",borderRadius:"clamp(16px,4.5vw,24px)",padding:"clamp(14px,4vw,20px)",boxShadow:"0 1px 4px rgba(20,20,40,0.05)"}},
-            React.createElement("div",{style:{display:"flex",justifyContent:"space-between",marginBottom:8}},
-              React.createElement("span",{style:{fontSize:"clamp(15px,4.2vw,18px)",fontWeight:800,color:"#141428"}},c.client||"—"),
-              _overdue(c)>0?React.createElement("span",{style:{fontSize:"clamp(11px,3vw,13px)",fontWeight:800,color:"#f04438",background:"rgba(240,68,56,0.05)",borderRadius:20,padding:"clamp(4px,1.2vw,6px) clamp(10px,2.8vw,14px)"}},"متأخر "+_overdue(c)+" شهر"):React.createElement("span",{style:{fontSize:"clamp(11px,3vw,13px)",fontWeight:800,color:"#12b76a",background:"rgba(18,183,106,0.06)",borderRadius:20,padding:"clamp(4px,1.2vw,6px) clamp(10px,2.8vw,14px)"}},"منتظم")
-            ),
-            React.createElement("div",{style:{fontSize:"clamp(11px,3vw,13px)",color:"#8a8aa8",marginBottom:10}},_invName(c)+" · "+(c.cPhone||"—")),
-            React.createElement("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:"clamp(6px,2vw,10px)"}},
-              React.createElement("div",{style:{background:"rgba(200,146,42,0.07)",borderRadius:"clamp(10px,2.8vw,14px)",padding:"clamp(10px,2.8vw,14px) clamp(6px,1.8vw,8px)",textAlign:"center"}},
-                React.createElement("div",{style:{fontSize:"clamp(10px,2.8vw,13px)",color:"#c8922a",fontWeight:700,marginBottom:4}},"إجمالي"),
-                React.createElement("div",{style:{fontSize:"clamp(14px,4vw,18px)",fontWeight:900,color:"#141428"}},SAR(_n(c.totalInst)))
-              ),
-              React.createElement("div",{style:{background:"rgba(18,183,106,0.06)",borderRadius:"clamp(10px,2.8vw,14px)",padding:"clamp(10px,2.8vw,14px) clamp(6px,1.8vw,8px)",textAlign:"center"}},
-                React.createElement("div",{style:{fontSize:"clamp(10px,2.8vw,13px)",color:"#12b76a",fontWeight:700,marginBottom:4}},"محصّل"),
-                React.createElement("div",{style:{fontSize:"clamp(14px,4vw,18px)",fontWeight:900,color:"#12b76a"}},SAR(_paid(c.id)))
-              ),
-              React.createElement("div",{style:{background:"rgba(240,68,56,0.05)",borderRadius:"clamp(10px,2.8vw,14px)",padding:"clamp(10px,2.8vw,14px) clamp(6px,1.8vw,8px)",textAlign:"center"}},
-                React.createElement("div",{style:{fontSize:"clamp(10px,2.8vw,13px)",color:_left(c)>0?"#f04438":"#12b76a",fontWeight:700,marginBottom:4}},"متبقي"),
-                React.createElement("div",{style:{fontSize:"clamp(14px,4vw,18px)",fontWeight:900,color:_left(c)>0?"#f04438":"#12b76a"}},SAR(_left(c)))
-              )
-            )
-          )
-        )
-      ),
-
-      /* ═══ SMART REVIEW TAB ═══ */
-      aiTab==="review" && React.createElement("div",{style:{flex:1,overflowY:"auto",padding:"clamp(14px,4vw,20px) clamp(12px,3.5vw,18px) 76px",display:"flex",flexDirection:"column",gap:"clamp(12px,3.5vw,16px)"}},
-        React.createElement("div",{style:{background:"linear-gradient(145deg,#fffdf8,#f5efe3)",border:"1px solid #eadcc0",borderRadius:"clamp(20px,5.5vw,29px)",padding:"clamp(19px,5vw,27px)",position:"relative",overflow:"hidden"}},
-          React.createElement("div",{style:{position:"absolute",left:-20,top:-35,width:120,height:120,borderRadius:"50%",background:"rgba(224,184,92,.12)"}}),
-          React.createElement("div",{style:{position:"relative"}},
-            React.createElement("div",{style:{fontSize:"clamp(21px,5.8vw,29px)",fontWeight:900,color:"#141428"}},"المراجع الذكي"),
-            React.createElement("div",{style:{fontSize:"clamp(11px,3.1vw,14px)",fontWeight:650,color:"#7c7568",lineHeight:1.7,marginTop:4}},"يفحص العقود والتحويلات والبيانات المتكررة دون تعديل أي سجل تلقائياً."),
-            React.createElement("div",{style:{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:7,marginTop:17}},
-              [{l:"عقود ناقصة",v:aiMissingRows.length,c:"#c57b19"},{l:"تكرارات",v:aiDuplicateGroups.length,c:"#7c5bb5"},{l:"شذوذ حسابي",v:aiAnomalyRows.length,c:"#d14a40"},{l:"حوالات للمراجعة",v:aiBankReview.length,c:"#176da2"}].map((k,i)=>React.createElement("div",{key:i,style:{background:"rgba(255,255,255,.78)",border:"1px solid rgba(20,20,40,.06)",borderRadius:13,padding:"10px 7px",textAlign:"center"}},React.createElement("b",{style:{display:"block",fontSize:"clamp(20px,5.6vw,28px)",color:k.c,fontWeight:900}},k.v),React.createElement("span",{style:{display:"block",fontSize:"clamp(9px,2.4vw,11px)",color:"#777383",fontWeight:750,marginTop:3,lineHeight:1.3}},k.l)))
-            )
-          )
-        ),
-
-        React.createElement("div",{style:{background:"#fff",borderRadius:"clamp(18px,5vw,25px)",padding:"clamp(16px,4.6vw,22px)",boxShadow:"0 2px 12px rgba(20,20,40,.045)"}},
-          React.createElement("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,marginBottom:12}},
-            React.createElement("div",null,React.createElement("b",{style:{display:"block",fontSize:"clamp(16px,4.5vw,20px)",fontWeight:900,color:"#141428"}},"المطابقة البنكية"),React.createElement("span",{style:{fontSize:11,color:"#8b8da0",fontWeight:650}},aiBankMatched.length+" من "+aiBankRows.length+" تحويل وارد تم التعرف عليه")),
-            React.createElement("span",{style:{borderRadius:18,padding:"6px 10px",background:aiBankQuality>=80?"#eaf9f2":"#fff4e8",color:aiBankQuality>=80?"#13875a":"#b46718",fontSize:12,fontWeight:900}},aiBankQuality+"%")
-          ),
-          React.createElement("div",{style:{height:7,borderRadius:7,background:"#edf0f3",overflow:"hidden",marginBottom:11}},React.createElement("div",{style:{height:"100%",width:Math.min(100,aiBankQuality)+"%",background:"linear-gradient(90deg,#2774a8,#54b7ca)",borderRadius:7}})),
-          aiBankReview.length===0 ? React.createElement("div",{style:{padding:"15px",borderRadius:13,background:"#effaf5",color:"#12724e",fontWeight:800,fontSize:13}},"✓ لا توجد تحويلات مجهولة تحتاج تدخلاً") :
-          React.createElement("div",{style:{display:"flex",flexDirection:"column",gap:7}},aiBankReview.slice(0,5).map((x,i)=>React.createElement("div",{key:i,style:{display:"flex",alignItems:"center",gap:10,padding:"10px 11px",background:"#f7fafc",border:"1px solid #e7edf2",borderRadius:12}},
-            React.createElement("span",{style:{width:8,height:8,borderRadius:"50%",background:x.conf==="low"?"#e8a23c":"#e06159",flexShrink:0}}),
-            React.createElement("span",{style:{flex:1,minWidth:0}},React.createElement("b",{style:{display:"block",fontSize:"clamp(12px,3.4vw,14px)",color:"#182238",fontWeight:850,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}},x.tx.name||x.tx.raw||x.tx.note||"تحويل بلا اسم"),React.createElement("small",{style:{display:"block",color:"#8991a0",fontWeight:650,marginTop:2}},x.tx.date||"—")),
-            React.createElement("strong",{style:{color:"#176da2",fontSize:13,whiteSpace:"nowrap"}},SAR(x.amt))
-          ))),
-          React.createElement("button",{onClick:()=>askFromOps("اشرح التحويلات البنكية التي لم تتطابق مع العقود، واقترح أفضل مرشح لكل حركة مع سبب المطابقة"),style:{width:"100%",marginTop:11,border:"1px solid #cfe1ec",background:"#eef7fb",color:"#176187",borderRadius:12,padding:"10px",fontFamily:"inherit",fontWeight:850,cursor:"pointer"}},"حلّل الحوالات غير الواضحة")
-        ),
-
-        React.createElement("div",{style:{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:"clamp(10px,3vw,14px)"}},
-          React.createElement("div",{style:{background:"#fff",borderRadius:"clamp(17px,4.7vw,24px)",padding:"clamp(15px,4.2vw,20px)",boxShadow:"0 2px 12px rgba(20,20,40,.04)"}},
-            React.createElement("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",gap:7,marginBottom:10}},React.createElement("b",{style:{fontSize:"clamp(14px,4vw,18px)",fontWeight:900,color:"#141428"}},"بيانات ناقصة"),React.createElement("span",{style:{fontSize:12,fontWeight:900,color:aiMissingRows.length?"#bd741a":"#168358"}},aiMissingRows.length)),
-            aiMissingRows.length===0 ? React.createElement("div",{style:{fontSize:12,color:"#168358",fontWeight:750,padding:"8px 0"}},"✓ العقود مكتملة") : aiMissingRows.slice(0,5).map((x,i)=>React.createElement("div",{key:i,style:{padding:"9px 0",borderTop:i?"1px solid #f0eee9":"none"}},React.createElement("b",{style:{display:"block",fontSize:"clamp(11px,3.2vw,14px)",color:"#25263a",fontWeight:850,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}},x.c.client||"عقد "+(x.c.num||"—")),React.createElement("span",{style:{display:"block",fontSize:"clamp(9px,2.6vw,11px)",color:"#ae761e",fontWeight:700,marginTop:3}},x.fields.join(" · ")))),
-            aiMissingRows.length>0 && React.createElement("button",{onClick:()=>onOpenPage&&onOpenPage("contracts"),style:{width:"100%",border:"none",background:"#fff5df",color:"#9b6717",borderRadius:10,padding:9,fontFamily:"inherit",fontWeight:850,fontSize:11,cursor:"pointer",marginTop:8}},"فتح العقود")
-          ),
-          React.createElement("div",{style:{background:"#fff",borderRadius:"clamp(17px,4.7vw,24px)",padding:"clamp(15px,4.2vw,20px)",boxShadow:"0 2px 12px rgba(20,20,40,.04)"}},
-            React.createElement("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",gap:7,marginBottom:10}},React.createElement("b",{style:{fontSize:"clamp(14px,4vw,18px)",fontWeight:900,color:"#141428"}},"تكرار محتمل"),React.createElement("span",{style:{fontSize:12,fontWeight:900,color:aiDuplicateGroups.length?"#7651a9":"#168358"}},aiDuplicateGroups.length)),
-            aiDuplicateGroups.length===0 ? React.createElement("div",{style:{fontSize:12,color:"#168358",fontWeight:750,padding:"8px 0"}},"✓ لا يوجد تكرار ظاهر") : aiDuplicateGroups.slice(0,5).map((x,i)=>React.createElement("div",{key:i,style:{padding:"9px 0",borderTop:i?"1px solid #f0eee9":"none"}},React.createElement("b",{style:{display:"block",fontSize:"clamp(11px,3.2vw,14px)",color:"#25263a",fontWeight:850}},x.label+" · "+x.value),React.createElement("span",{style:{display:"block",fontSize:"clamp(9px,2.6vw,11px)",color:"#7c619b",fontWeight:700,marginTop:3,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}},x.items.map(c=>c.client||(""+c.num)).join("، ")))),
-            aiDuplicateGroups.length>0 && React.createElement("button",{onClick:()=>askFromOps("راجع مجموعات الهوية والجوال المكررة، وفرق بين التكرار الصحيح والخطأ دون حذف أي سجل"),style:{width:"100%",border:"none",background:"#f5effb",color:"#70509a",borderRadius:10,padding:9,fontFamily:"inherit",fontWeight:850,fontSize:11,cursor:"pointer",marginTop:8}},"تدقيق التكرارات")
-          )
-        ),
-
-        React.createElement("div",{style:{background:"#fff",borderRadius:"clamp(18px,5vw,25px)",padding:"clamp(16px,4.6vw,22px)",boxShadow:"0 2px 12px rgba(20,20,40,.045)"}},
-          React.createElement("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}},React.createElement("b",{style:{fontSize:"clamp(15px,4.3vw,19px)",fontWeight:900,color:"#141428"}},"فحص المنطق المالي"),React.createElement("span",{style:{fontSize:12,fontWeight:900,color:aiAnomalyRows.length?"#c4453d":"#168358"}},aiAnomalyRows.length?aiAnomalyRows.length+" تنبيه":"سليم")),
-          aiAnomalyRows.length===0 ? React.createElement("div",{style:{padding:"15px",borderRadius:13,background:"#effaf5",color:"#12724e",fontWeight:800,fontSize:13}},"✓ لم يظهر إجمالي أو قسط أو تاريخ غير منطقي") : React.createElement("div",{style:{display:"flex",flexDirection:"column",gap:7}},aiAnomalyRows.slice(0,6).map((x,i)=>React.createElement("div",{key:i,style:{display:"flex",gap:9,alignItems:"flex-start",padding:"10px 11px",borderRadius:12,background:"#fff5f3",border:"1px solid #f6d9d5"}},React.createElement("span",{style:{color:"#d14a40",fontWeight:900}},"!"),React.createElement("span",null,React.createElement("b",{style:{display:"block",fontSize:13,color:"#27283d",fontWeight:850}},(x.c.client||"عقد")+" "+(x.c.num||"—")),React.createElement("small",{style:{display:"block",color:"#a34e47",fontWeight:700,marginTop:2}},x.reasons.join(" · "))))))
-        )
-      ),
-
-      /* ═══ SEARCH TAB ═══ */
-      aiTab==="search" && React.createElement("div",{style:{flex:1,overflowY:"auto",padding:"clamp(14px,4vw,20px) clamp(12px,3.5vw,18px) 70px",display:"flex",flexDirection:"column",gap:"clamp(12px,3.5vw,16px)"}},
-        React.createElement("input",{placeholder:"اسم العميل أو رقم الجوال أو رقم العقد...",value:input,onChange:e=>setInput(e.target.value),style:{width:"100%",padding:"clamp(14px,4vw,18px) clamp(16px,4.5vw,20px)",borderRadius:"clamp(14px,4vw,20px)",border:"1.5px solid rgba(20,20,40,0.06)",fontSize:"clamp(14px,4vw,17px)",fontFamily:"inherit",fontWeight:600,outline:"none",boxSizing:"border-box",background:"#fff",color:"#141428",boxShadow:"0 1px 4px rgba(20,20,40,0.05)",transition:"border-color 0.2s"}}),
-        input.length>=2 && allC.filter(c=>String(c.client||"").includes(input)||String(c.idNum||"").includes(input)||String(c.cPhone||"").includes(input)||String(c.num||"").includes(input)).slice(0,20).map((c,i)=>{
-          const paid=_paid(c.id),left=_left(c),od=_overdue(c),pct=_n(c.totalInst)>0?Math.round(paid/_n(c.totalInst)*100):0;
-          return React.createElement("div",{key:i,style:{background:"#fff",borderRadius:"clamp(16px,4.5vw,24px)",padding:"clamp(16px,4.5vw,22px)",boxShadow:"0 1px 4px rgba(20,20,40,0.05)"}},
-            React.createElement("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:"clamp(12px,3.5vw,16px)"}},
-              React.createElement("div",null,
-                React.createElement("div",{style:{fontSize:"clamp(16px,4.5vw,20px)",fontWeight:900,color:"#141428",marginBottom:4}},c.client),
-                React.createElement("div",{style:{fontSize:"clamp(11px,3vw,13px)",color:"#8a8aa8",fontWeight:500}},"عقد "+(c.num||"—")+" · "+_invName(c)+" · "+(c.cPhone||"—"))
-              ),
-              od>0?React.createElement("span",{style:{fontSize:"clamp(11px,3vw,13px)",fontWeight:800,color:"#f04438",background:"rgba(240,68,56,0.05)",borderRadius:20,padding:"clamp(4px,1.2vw,6px) clamp(10px,2.8vw,14px)"}},"متأخر "+od+" شهر"):React.createElement("span",{style:{fontSize:"clamp(11px,3vw,13px)",fontWeight:800,color:"#12b76a",background:"rgba(18,183,106,0.06)",borderRadius:20,padding:"clamp(4px,1.2vw,6px) clamp(10px,2.8vw,14px)"}},"مسدد ✓")
-            ),
-            React.createElement("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:"clamp(6px,2vw,10px)",marginBottom:"clamp(12px,3.5vw,16px)"}},
-              [{l:"إجمالي",v:SAR(_n(c.totalInst)),cl:"#c8922a",bg:"rgba(200,146,42,0.07)"},{l:"محصّل",v:SAR(paid),cl:"#12b76a",bg:"rgba(18,183,106,0.06)"},{l:"متبقي",v:SAR(left),cl:left>0?"#f04438":"#12b76a",bg:left>0?"rgba(240,68,56,0.05)":"rgba(18,183,106,0.06)"}].map((x,j)=>
-                React.createElement("div",{key:j,style:{background:x.bg,borderRadius:"clamp(10px,2.8vw,14px)",padding:"clamp(10px,2.8vw,14px) clamp(6px,1.8vw,8px)",textAlign:"center"}},
-                  React.createElement("div",{style:{fontSize:"clamp(10px,2.8vw,13px)",color:x.cl,fontWeight:700,marginBottom:4}},x.l),
-                  React.createElement("div",{style:{fontSize:"clamp(16px,4.5vw,20px)",fontWeight:900,color:j===0?"#141428":x.cl}},x.v)
-                )
-              )
-            ),
-            React.createElement("div",{style:{height:"clamp(5px,1.5vw,7px)",borderRadius:4,background:"rgba(20,20,40,0.04)",marginBottom:"clamp(12px,3.5vw,16px)",overflow:"hidden"}},
-              React.createElement("div",{style:{height:"100%",borderRadius:4,background:"linear-gradient(90deg,#c8922a,#e0b85c)",width:Math.min(100,pct)+"%"}})
-            ),
-            React.createElement("div",{style:{display:"flex",gap:"clamp(8px,2.2vw,10px)"}},
-              React.createElement("button",{style:{flex:1,padding:"clamp(12px,3.5vw,16px)",borderRadius:"clamp(12px,3.5vw,16px)",border:"1.5px solid rgba(200,146,42,0.15)",background:"rgba(200,146,42,0.07)",color:"#c8922a",fontWeight:800,fontSize:"clamp(14px,4vw,17px)",cursor:"pointer",fontFamily:"inherit"}},"الأقساط"),
-              c.cPhone && React.createElement("a",{href:"https://wa.me/966"+String(c.cPhone||"").replace(/^0/,""),target:"_blank",style:{flex:1,padding:"clamp(12px,3.5vw,16px)",borderRadius:"clamp(12px,3.5vw,16px)",border:"none",background:"linear-gradient(140deg,#141428,#1e1e3a)",color:"#e0b85c",fontWeight:800,fontSize:"clamp(14px,4vw,17px)",cursor:"pointer",fontFamily:"inherit",textAlign:"center",textDecoration:"none",boxShadow:"0 4px 16px rgba(20,20,40,0.15)"}},"واتساب")
-            )
-          );
-        })
-      ),
-
-      /* ═══ ALERTS TAB ═══ */
-      aiTab==="alerts" && React.createElement("div",{style:{flex:1,overflowY:"auto",padding:"clamp(14px,4vw,20px) clamp(12px,3.5vw,18px) 70px",display:"flex",flexDirection:"column",gap:"clamp(12px,3.5vw,16px)"}},
-        (()=>{
-          const risky=activeC.map(c=>({c,r:riskScore(c)})).filter(x=>x.r.score>=22).sort((a,b)=>b.r.score-a.r.score);
-          return React.createElement(React.Fragment,null,
-            React.createElement("div",{style:{background:"linear-gradient(145deg,#1e0a0a,#0d0d1f)",borderRadius:"clamp(20px,6vw,32px)",padding:"clamp(20px,5.5vw,28px)",border:"1px solid rgba(240,68,56,0.1)",boxShadow:"0 6px 24px rgba(240,68,56,0.08)"}},
-              React.createElement("div",{style:{fontSize:"clamp(14px,3.8vw,17px)",fontWeight:800,color:"#f04438",marginBottom:"clamp(14px,4vw,20px)",display:"flex",alignItems:"center",gap:8}},
-                React.createElement("svg",{width:"clamp(18px,5vw,22px)",height:"clamp(18px,5vw,22px)",viewBox:"0 0 24 24",fill:"none",stroke:"#f04438",strokeWidth:2.2,strokeLinecap:"round",strokeLinejoin:"round"},React.createElement("path",{d:"M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"})),
-                "نظام تقييم المخاطر التنبؤي"
-              ),
-              React.createElement("div",{style:{display:"flex",gap:"clamp(20px,6vw,32px)",alignItems:"flex-end"}},
-                React.createElement("div",null,React.createElement("div",{style:{fontSize:"clamp(48px,13vw,68px)",fontWeight:900,color:"#f04438",lineHeight:1,letterSpacing:-2}},risky.length),React.createElement("div",{style:{fontSize:"clamp(11px,3vw,13px)",color:"rgba(240,240,245,0.35)",marginTop:4,fontWeight:500}},"عميل معرّض")),
-                React.createElement("div",{style:{width:1,height:"clamp(40px,11vw,56px)",background:"rgba(255,255,255,0.06)"}}),
-                React.createElement("div",null,React.createElement("div",{style:{fontSize:"clamp(22px,6vw,30px)",fontWeight:900,color:"#e0b85c",lineHeight:1}},SAR(risky.filter(x=>x.r.score>=45).reduce((s,x)=>s+_left(x.c),0))),React.createElement("div",{style:{fontSize:"clamp(11px,3vw,13px)",color:"rgba(240,240,245,0.35)",marginTop:4,fontWeight:500}},"مبلغ مهدد · ر.س"))
-              )
-            ),
-            risky.map((x,i)=>React.createElement("div",{key:i,style:{background:"#fff",borderRadius:"clamp(16px,4.5vw,24px)",padding:"clamp(16px,4.5vw,22px)",boxShadow:"0 1px 4px rgba(20,20,40,0.05)",display:"flex",gap:"clamp(12px,3.5vw,16px)",borderRight:"4px solid "+(x.r.score>=70?"#f04438":x.r.score>=45?"#f79009":"#c8922a")}},
-              React.createElement("div",{style:{position:"relative",width:"clamp(54px,14vw,68px)",height:"clamp(54px,14vw,68px)",flexShrink:0}},
-                React.createElement("svg",{width:"100%",height:"100%",viewBox:"0 0 52 52"},
-                  React.createElement("circle",{cx:26,cy:26,r:22,fill:(x.r.score>=70?"rgba(240,68,56,0.05)":x.r.score>=45?"rgba(247,144,9,0.06)":"rgba(200,146,42,0.07)"),stroke:"rgba(20,20,40,0.04)",strokeWidth:3}),
-                  React.createElement("circle",{cx:26,cy:26,r:22,fill:"none",stroke:x.r.score>=70?"#f04438":x.r.score>=45?"#f79009":"#c8922a",strokeWidth:3.5,strokeDasharray:2*Math.PI*22,strokeDashoffset:2*Math.PI*22*(1-x.r.score/100),strokeLinecap:"round",transform:"rotate(-90 26 26)"})
-                ),
-                React.createElement("div",{style:{position:"absolute",inset:0,display:"flex",alignItems:"center",justifyContent:"center",fontSize:"clamp(17px,4.5vw,22px)",fontWeight:900,color:x.r.score>=70?"#f04438":x.r.score>=45?"#f79009":"#c8922a"}},x.r.score)
-              ),
-              React.createElement("div",{style:{flex:1,minWidth:0}},
-                React.createElement("div",{style:{display:"flex",justifyContent:"space-between",marginBottom:"clamp(8px,2.2vw,10px)"}},
-                  React.createElement("div",null,React.createElement("div",{style:{fontSize:"clamp(15px,4.2vw,19px)",fontWeight:800,color:"#141428"}},x.c.client),React.createElement("div",{style:{fontSize:"clamp(11px,3vw,13px)",color:"#8a8aa8",marginTop:2}},_invName(x.c))),
-                  React.createElement("div",{style:{fontSize:"clamp(15px,4.2vw,19px)",fontWeight:900,color:"#141428"}},SAR(_left(x.c)))
-                ),
-                React.createElement("div",{style:{display:"flex",gap:"clamp(4px,1.2vw,6px)",flexWrap:"wrap",marginBottom:"clamp(8px,2.2vw,10px)"}},x.r.reasons.filter(r=>r!=="سجل نظيف").map((r,j)=>React.createElement("span",{key:j,style:{fontSize:"clamp(10px,2.8vw,13px)",background:x.r.score>=70?"rgba(240,68,56,0.05)":x.r.score>=45?"rgba(247,144,9,0.06)":"rgba(200,146,42,0.07)",color:x.r.score>=70?"#f04438":x.r.score>=45?"#f79009":"#c8922a",borderRadius:8,padding:"clamp(3px,1vw,5px) clamp(8px,2.2vw,12px)",fontWeight:700}},r))),
-                React.createElement("div",{style:{background:"rgba(200,146,42,0.07)",borderRadius:"clamp(10px,2.8vw,14px)",padding:"clamp(10px,2.8vw,14px)",border:"1px solid #e0d8c6",fontSize:"clamp(12px,3.3vw,15px)",color:"#8a6d1b",fontWeight:700}},"💡 "+x.r.advice)
-              )
-            )),
-            risky.length===0 && React.createElement("div",{style:{background:"rgba(18,183,106,0.06)",borderRadius:"clamp(16px,4.5vw,24px)",padding:30,textAlign:"center"}},React.createElement("div",{style:{fontSize:"clamp(15px,4.2vw,18px)",fontWeight:800,color:"#12b76a"}},"لا يوجد عملاء معرضين للخطر"))
-          );
-        })()
-      ),
-
-      /* ═══ CHAT TAB ═══ */
-      /* Welcome */
-      aiTab==="chat" && msgs.length===0 && React.createElement("div",{style:{flex:1,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:16,padding:30}},
-        React.createElement("div",{style:{width:"clamp(56px,14vw,72px)",height:"clamp(56px,14vw,72px)",borderRadius:"clamp(16px,4vw,22px)",background:"linear-gradient(140deg,#141428,#1e1e3a)",display:"flex",alignItems:"center",justifyContent:"center",boxShadow:"0 8px 32px rgba(20,20,40,0.1)"}},
-          React.createElement("svg",{width:"clamp(26px,7vw,34px)",height:"clamp(26px,7vw,34px)",viewBox:"0 0 24 24",fill:"none",stroke:"#141428",strokeWidth:1.8,strokeLinecap:"round"},React.createElement("path",{d:"M12 2L2 7l10 5 10-5-10-5z"}),React.createElement("path",{d:"M2 17l10 5 10-5"}),React.createElement("path",{d:"M2 12l10 5 10-5"}))
-        ),
-        React.createElement("div",{style:{fontSize:"clamp(16px,4.5vw,20px)",fontWeight:800,color:"#141428",textAlign:"center",lineHeight:1.5}},"اسألني أي شيء عن المؤسسة"),
-        React.createElement("div",{style:{fontSize:"clamp(12px,3.3vw,15px)",color:"#8a8aa8",fontWeight:500,textAlign:"center"}},"العقود · التحصيل · المخاطر · التقارير"),
-        React.createElement("button",{onClick:showBrief,style:{padding:"clamp(12px,3.5vw,16px) clamp(24px,6vw,34px)",borderRadius:14,border:"none",background:"linear-gradient(140deg,#141428,#1e1e3a)",color:"#e0b85c",fontWeight:800,fontSize:"clamp(14px,4vw,17px)",cursor:"pointer",fontFamily:"inherit",boxShadow:"0 8px 32px rgba(20,20,40,0.1)"}},"☀️ التقرير الصباحي")
-      ),
-
-      /* Chat */
-      aiTab==="chat" && msgs.length>0 && React.createElement("div",{style:{flex:1,overflowY:"auto",paddingBottom:12,display:"flex",flexDirection:"column",gap:10}},
-        msgs.map((m,i)=>{
-          const chart = m.role==="ai" ? parseChart(m.text) : null;
-          const isBrief = m.role==="ai" && String(m.text||"").startsWith("☀️");
-          return React.createElement("div",{key:i},
-            React.createElement("div",{style:{display:"flex",justifyContent:m.role==="user"?"flex-start":"flex-end",gap:"clamp(8px,2.2vw,10px)",padding:"4px clamp(14px,4vw,18px)"}},
-              m.role==="ai" && React.createElement("div",{style:{width:"clamp(32px,8.5vw,40px)",height:"clamp(32px,8.5vw,40px)",borderRadius:"clamp(10px,2.8vw,13px)",background:"linear-gradient(140deg,#141428,#1e1e3a)",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}},
-                React.createElement("svg",{width:"clamp(14px,4vw,18px)",height:"clamp(14px,4vw,18px)",viewBox:"0 0 24 24",fill:"none",stroke:"#141428",strokeWidth:2,strokeLinecap:"round"},React.createElement("path",{d:"M12 2L2 7l10 5 10-5-10-5z"}),React.createElement("path",{d:"M2 17l10 5 10-5"}))
-              ),
-              React.createElement("div",{style:{maxWidth:"82%",padding:"clamp(14px,4vw,18px)",borderRadius:m.role==="user"?"clamp(16px,4.5vw,20px) clamp(16px,4.5vw,20px) clamp(16px,4.5vw,20px) 4px":"clamp(16px,4.5vw,20px) clamp(16px,4.5vw,20px) 4px clamp(16px,4.5vw,20px)",background:m.role==="user"?"linear-gradient(140deg,#141428,#1e1e3a)":"#fff",color:m.role==="user"?"#e0b85c":"#141428",fontSize:"clamp(14px,4vw,17px)",lineHeight:1.8,fontWeight:m.role==="user"?600:500,boxShadow:m.role==="user"?"0 4px 16px rgba(20,20,40,0.15)":"0 1px 4px rgba(20,20,40,0.05)"}},
-                m.imgs ? m.imgs.map((im,ii)=>React.createElement("img",{key:ii,src:im,style:{maxWidth:m.imgs.length>1?"48%":"100%",maxHeight:140,borderRadius:8,marginBottom:4,display:"inline-block",marginLeft:4,objectFit:"cover"}})) : m.img && React.createElement("img",{src:m.img,style:{maxWidth:"100%",maxHeight:180,borderRadius:8,marginBottom:8,display:"block"}}),
-                fmt(m.text)
-              )
-            ),
-            chart && React.createElement("div",{style:{marginRight:38}}, React.createElement(Chart,{spec:chart})),
-            m.role==="ai" && !String(m.text||"").startsWith("⚠️") && !String(m.text||"").startsWith("⚙️") &&
-              React.createElement("div",{style:{marginRight:38,marginTop:6,display:"flex",gap:6,flexWrap:"wrap"}},
-                isBrief && React.createElement("button",{onClick:sendBriefWA,style:{padding:"8px 14px",borderRadius:10,border:"none",background:"#25D366",color:"#fff",fontWeight:800,fontSize:12,cursor:"pointer",fontFamily:"IBM Plex Sans Arabic,Arial"}},"📤 واتساب"),
-                React.createElement("button",{onClick:()=>copyText(m.text),style:{padding:"8px 12px",borderRadius:10,border:"1px solid #e0d8c6",background:"#fff",color:"#64748b",fontWeight:700,fontSize:12,cursor:"pointer",fontFamily:"IBM Plex Sans Arabic,Arial"}},"📋 نسخ"),
-                React.createElement("button",{onClick:()=>printAnswer(i>0&&msgs[i-1].role==="user"?msgs[i-1].text:"تقرير قمة AI", m.text),style:{padding:"8px 12px",borderRadius:10,border:"1px solid #e0d8c6",background:"#fff",color:"#64748b",fontWeight:700,fontSize:12,cursor:"pointer",fontFamily:"IBM Plex Sans Arabic,Arial"}},"🖨️ طباعة"),
-                m.role==="ai" && i===msgs.length-1 && i>0 && msgs[i-1].role==="user" &&
-                  React.createElement("button",{onClick:()=>{ const q=msgs[i-1].text; setMsgs(p=>p.slice(0,i)); setTimeout(()=>send(q),50); },style:{padding:"8px 12px",borderRadius:10,border:"1px solid #e0d8c6",background:"#fff",color:"#64748b",fontWeight:700,fontSize:12,cursor:"pointer",fontFamily:"IBM Plex Sans Arabic,Arial"}},"🔄 إعادة")
-              ),
-            m.role==="ai" && parseFollow(m.text).length>0 && i===msgs.length-1 &&
-              React.createElement("div",{style:{marginRight:38,marginTop:8,display:"flex",gap:6,flexWrap:"wrap"}},
-                parseFollow(m.text).map((f,k)=>
-                  React.createElement("button",{key:k,onClick:()=>send(f),style:{padding:"clamp(7px,2vw,10px) clamp(14px,4vw,18px)",borderRadius:22,border:"1.5px dashed rgba(200,146,42,0.15)",background:"rgba(200,146,42,0.07)",color:"#c8922a",fontWeight:700,fontSize:"clamp(11px,3vw,14px)",cursor:"pointer",fontFamily:"inherit"}},"↩ "+f)
-                )
-              )
-          );
-        }),
-        loading && React.createElement("div",{style:{display:"flex",gap:"clamp(8px,2.2vw,10px)",alignItems:"center",padding:"4px clamp(14px,4vw,18px)"}},
-          React.createElement("div",{style:{width:"clamp(32px,8.5vw,40px)",height:"clamp(32px,8.5vw,40px)",borderRadius:"clamp(10px,2.8vw,13px)",background:"linear-gradient(140deg,#141428,#1e1e3a)",display:"flex",alignItems:"center",justifyContent:"center"}},
-            React.createElement("svg",{width:"clamp(14px,4vw,18px)",height:"clamp(14px,4vw,18px)",viewBox:"0 0 24 24",fill:"none",stroke:"#141428",strokeWidth:2,strokeLinecap:"round"},React.createElement("path",{d:"M12 2L2 7l10 5 10-5z"}),React.createElement("path",{d:"M2 17l10 5 10-5"}))
-          ),
-          React.createElement("div",{style:{padding:"clamp(12px,3.5vw,16px) clamp(16px,4.5vw,22px)",borderRadius:"clamp(16px,4.5vw,20px) clamp(16px,4.5vw,20px) 4px clamp(16px,4.5vw,20px)",background:"#fff",boxShadow:"0 1px 4px rgba(20,20,40,0.05)",fontSize:"clamp(13px,3.5vw,16px)",color:"#8a8aa8"}},"⏳ يحلل البيانات...")
-        ),
-        React.createElement("div",{ref:chatEnd})
-      ),
-
-      /* Action confirm */
-      pendingAction && React.createElement("div",{style:{background:"linear-gradient(135deg,#fefbf3,#fef3c7)",border:"1px solid #e0d8c6",borderRadius:14,padding:"14px 16px",marginBottom:10,flexShrink:0}},
-        React.createElement("div",{style:{fontSize:14,fontWeight:700,color:"#92600a",marginBottom:10}},
-          "⚡ ", fmt(actionLabel(pendingAction)), " — تأكيد؟"
-        ),
-        React.createElement("div",{style:{display:"flex",gap:8}},
-          React.createElement("button",{onClick:()=>{ const ok=runAction(pendingAction); setPendingAction(null); if(ok) setMsgs(p=>[...p,{role:"ai",text:"✅ **تم التنفيذ.**"}]); },style:{flex:1,padding:"11px",borderRadius:10,border:"none",background:"linear-gradient(135deg,#16a34a,#15803d)",color:"#fff",fontWeight:800,fontSize:14,cursor:"pointer",fontFamily:"IBM Plex Sans Arabic,Arial"}},"✅ نفّذ"),
-          React.createElement("button",{onClick:()=>setPendingAction(null),style:{padding:"11px 20px",borderRadius:10,border:"1px solid #e0d8c6",background:"#fff",color:"#64748b",fontWeight:800,fontSize:14,cursor:"pointer",fontFamily:"IBM Plex Sans Arabic,Arial"}},"إلغاء")
-        )
-      ),
-
-      /* Quick actions */
-      React.createElement("div",{style:{display:"flex",gap:"clamp(6px,1.8vw,8px)",overflowX:"auto",padding:"clamp(6px,1.8vw,8px) clamp(14px,4vw,18px)",flexShrink:0,WebkitOverflowScrolling:"touch"}},
-        QUICK.map(q=>
-          React.createElement("button",{key:q,onClick:()=>{ if(q.indexOf("التقرير الصباحي")>=0) showBrief(); else send(q); },style:{padding:"clamp(9px,2.5vw,12px) clamp(14px,4vw,18px)",borderRadius:24,border:q.indexOf("التقرير")>=0?"none":"1.5px solid rgba(20,20,40,0.06)",background:q.indexOf("التقرير")>=0?"linear-gradient(140deg,#141428,#1e1e3a)":"#fff",color:q.indexOf("التقرير")>=0?"#e0b85c":"#4a4a6a",fontWeight:700,fontSize:"clamp(12px,3.3vw,15px)",cursor:"pointer",whiteSpace:"nowrap",fontFamily:"inherit",flexShrink:0,boxShadow:q.indexOf("التقرير")>=0?"0 4px 16px rgba(20,20,40,0.15)":"0 1px 4px rgba(20,20,40,0.05)"}},q)
-        )
-      ),
-
-      /* Input - chat only */
-      aiTab==="chat" && imgData.length>0 && React.createElement("div",{style:{display:"flex",alignItems:"center",gap:8,marginBottom:6,background:"#f8fafc",borderRadius:12,padding:8,border:"1px solid #e0d8c6",flexWrap:"wrap"}},
-        imgData.map((im,ii)=>React.createElement("div",{key:ii,style:{position:"relative"}},
-          React.createElement("img",{src:im.preview,style:{width:48,height:48,borderRadius:8,objectFit:"cover"}}),
-          React.createElement("button",{onClick:()=>setImgData(p=>p.filter((_,j)=>j!==ii)),style:{position:"absolute",top:-4,right:-4,width:18,height:18,borderRadius:"50%",border:"none",background:"#ef4444",color:"#fff",fontSize:10,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",padding:0}},"✕")
-        )),
-        React.createElement("div",{style:{flex:1,fontSize:12,color:"#64748b",fontFamily:"IBM Plex Sans Arabic,Arial"}},"📷 "+imgData.length+" صورة"),
-        React.createElement("button",{onClick:()=>setImgData([]),style:{padding:"4px 10px",borderRadius:8,border:"1px solid #e0d8c6",background:"#fff",color:"#ef4444",fontSize:13,cursor:"pointer"}},"مسح الكل")
-      ),
-      aiTab==="chat" && React.createElement("input",{ref:imgRef,type:"file",accept:"image/*",multiple:true,style:{display:"none"},onChange:e=>{
-        const fs=e.target.files; if(!fs||!fs.length)return;
-        const promises=[...fs].map(f=>new Promise(resolve=>{
-          const reader=new FileReader(); reader.onload=ev=>{
-            const full=ev.target.result; const b64=full.split(",")[1]; const mimeM=full.match(/data:(image\/[^;]+);/);
-            resolve({data:b64, mime:mimeM?mimeM[1]:"image/jpeg", preview:full});
-          }; reader.readAsDataURL(f);
-        }));
-        Promise.all(promises).then(arr=>setImgData(prev=>[...prev,...arr]));
-        e.target.value="";
-      }}),
-      aiTab==="chat" && React.createElement("div",{style:{display:"flex",gap:"clamp(6px,1.8vw,8px)",padding:"clamp(6px,1.8vw,8px) clamp(14px,4vw,18px) clamp(10px,2.8vw,14px)",flexShrink:0}},
-        React.createElement("button",{onClick:()=>imgRef.current&&imgRef.current.click(),style:{width:"clamp(48px,12vw,58px)",height:"clamp(48px,12vw,58px)",borderRadius:"clamp(14px,3.8vw,18px)",border:"1.5px solid rgba(20,20,40,0.06)",background:"#fff",cursor:"pointer",flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center",boxShadow:"0 1px 4px rgba(20,20,40,0.05)"}},
-          React.createElement("svg",{width:"clamp(20px,5.5vw,26px)",height:"clamp(20px,5.5vw,26px)",viewBox:"0 0 24 24",fill:"none",stroke:"#8a8aa8",strokeWidth:1.8,strokeLinecap:"round",strokeLinejoin:"round"},React.createElement("rect",{x:3,y:3,width:18,height:18,rx:2}),React.createElement("circle",{cx:8.5,cy:8.5,r:1.5}),React.createElement("path",{d:"M21 15l-5-5L5 21"}))
-        ),
-        React.createElement("button",{onClick:toggleVoice,style:{width:"clamp(48px,12vw,58px)",height:"clamp(48px,12vw,58px)",borderRadius:"clamp(14px,3.8vw,18px)",border:"1.5px solid "+(listening?"rgba(240,68,56,0.3)":"rgba(20,20,40,0.06)"),background:listening?"rgba(240,68,56,0.05)":"#fff",cursor:"pointer",flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center",boxShadow:"0 1px 4px rgba(20,20,40,0.05)"}},
-          React.createElement("svg",{width:"clamp(20px,5.5vw,26px)",height:"clamp(20px,5.5vw,26px)",viewBox:"0 0 24 24",fill:"none",stroke:listening?"#f04438":"#8a8aa8",strokeWidth:1.8,strokeLinecap:"round",strokeLinejoin:"round"},listening?React.createElement("rect",{x:6,y:6,width:12,height:12,rx:1}):React.createElement(React.Fragment,null,React.createElement("path",{d:"M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"}),React.createElement("path",{d:"M19 10v2a7 7 0 01-14 0v-2"}),React.createElement("path",{d:"M12 19v4M8 23h8"})))
-        ),
-        React.createElement("input",{style:{flex:1,minWidth:0,padding:"clamp(14px,4vw,18px)",borderRadius:"clamp(14px,3.8vw,18px)",border:"1.5px solid rgba(20,20,40,0.06)",fontSize:"clamp(15px,4vw,18px)",fontFamily:"inherit",fontWeight:600,background:"#fff",color:"#141428",outline:"none",boxShadow:"0 1px 4px rgba(20,20,40,0.05)"},placeholder:listening?"جاري الاستماع...":imgData.length>0?"سؤال عن الصور...":"اسأل قمة AI...",value:input,onChange:e=>setInput(e.target.value),onKeyDown:e=>{if(e.key==="Enter"&&!loading)send();},disabled:loading}),
-        React.createElement("button",{onClick:()=>send(),disabled:loading,style:{width:"clamp(48px,12vw,58px)",height:"clamp(48px,12vw,58px)",borderRadius:"clamp(14px,3.8vw,18px)",border:"none",background:loading?"#d1d5db":"linear-gradient(140deg,#141428,#1e1e3a)",color:"#e0b85c",cursor:loading?"default":"pointer",flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center",boxShadow:"0 4px 16px rgba(20,20,40,0.15)"}},
-          React.createElement("svg",{width:"clamp(20px,5.5vw,26px)",height:"clamp(20px,5.5vw,26px)",viewBox:"0 0 24 24",fill:"none",stroke:"currentColor",strokeWidth:2.5,strokeLinecap:"round",strokeLinejoin:"round"},React.createElement("path",{d:"M12 19V5M5 12l7-7 7 7"}))
-        )
-      )
-    )
-  );
-}
-
-
 // ─── Search Page ─────────────────────────────────────────────
 function SearchPage({contracts, investors, settings, payments, setPayments, toast, setPage}) {
   const [q, setQ] = useState("");
@@ -13299,7 +11751,7 @@ function CollectionCommandCenter({contracts, investors, payments, doneIds, setPa
           <div className="qcc-actions"><button onClick={()=>call(selected)}><span>☎</span>اتصال</button><button onClick={()=>whatsapp(selected)}><span>◉</span>واتساب</button><button className="green" onClick={()=>setPage&&setPage("collect")}><span>▤</span>تسجيل سداد</button><button className="gold" onClick={()=>promise(selected)}><span>▣</span>وعد بالسداد</button><button className="danger" onClick={()=>postpone(selected)}><span>◷</span>تأجيل المتابعة</button></div>
         </div>
       </>:<div className="qcc-empty"><span>✓</span><strong>لا توجد عقود تحتاج متابعة</strong><small>الوضع ممتاز — استمر.</small></div>}</main>
-      <aside className="qcc-ai-panel qcc-panel"><div className="qcc-ai-brand"><span>✦</span><div><small>توصية ذكية</small><strong>توصية قمة AI</strong></div></div>{selected?<><div className="qcc-ai-callout"><span>الإجراء الأفضل الآن</span><strong>{selected.risk>=65?"اتصال مباشر ثم رسالة مكتوبة":"رسالة تذكير ودية"}</strong><p>{selected.days>0?"العميل متأخر حالياً في الفترة المسائية ويفضل التواصل عبر واتساب.":"الاستحقاق قريب، والتذكير المبكر يرفع فرصة السداد."}</p></div><div className="qcc-ai-facts"><div><span>مستوى المخاطر</span><strong>{selected.risk>=65?"عالي":selected.risk>=40?"متوسط":"منخفض"}</strong><i><b style={{width:selected.risk+"%"}}></b></i></div><div><span>أفضل وقت للتواصل</span><strong>7:00 م — 9:00 م</strong></div></div><div className="qcc-ai-message"><span>رسالة مقترحة</span><p>{message}</p><button onClick={copy}>نسخ الرسالة <b>▣</b></button></div></>:<div className="qcc-empty"><span>AI</span><strong>لا توجد أولوية عالية</strong></div>}<div className="qcc-today-result"><header><span>نتائج اليوم</span><b>◎</b></header><div><i className="contact">☎</i><strong>{rows.filter(r=>r.stage==="contacted").length} عملاء</strong><small>تم التواصل</small></div><div><i className="promise">▣</i><strong>{promises} عملاء</strong><small>وعد بالسداد</small></div><div><i className="done">✓</i><strong>{rows.filter(r=>r.paidToday>0).length} عملاء</strong><small>تم التحصيل</small></div></div></aside>
+      <aside className="qcc-ai-panel qcc-panel"><div className="qcc-ai-brand"><span>✦</span><div><small>توصية ذكية</small><strong>توصية المتابعة</strong></div></div>{selected?<><div className="qcc-ai-callout"><span>الإجراء الأفضل الآن</span><strong>{selected.risk>=65?"اتصال مباشر ثم رسالة مكتوبة":"رسالة تذكير ودية"}</strong><p>{selected.days>0?"العميل متأخر حالياً في الفترة المسائية ويفضل التواصل عبر واتساب.":"الاستحقاق قريب، والتذكير المبكر يرفع فرصة السداد."}</p></div><div className="qcc-ai-facts"><div><span>مستوى المخاطر</span><strong>{selected.risk>=65?"عالي":selected.risk>=40?"متوسط":"منخفض"}</strong><i><b style={{width:selected.risk+"%"}}></b></i></div><div><span>أفضل وقت للتواصل</span><strong>7:00 م — 9:00 م</strong></div></div><div className="qcc-ai-message"><span>رسالة مقترحة</span><p>{message}</p><button onClick={copy}>نسخ الرسالة <b>▣</b></button></div></>:<div className="qcc-empty"><span>AI</span><strong>لا توجد أولوية عالية</strong></div>}<div className="qcc-today-result"><header><span>نتائج اليوم</span><b>◎</b></header><div><i className="contact">☎</i><strong>{rows.filter(r=>r.stage==="contacted").length} عملاء</strong><small>تم التواصل</small></div><div><i className="promise">▣</i><strong>{promises} عملاء</strong><small>وعد بالسداد</small></div><div><i className="done">✓</i><strong>{rows.filter(r=>r.paidToday>0).length} عملاء</strong><small>تم التحصيل</small></div></div></aside>
     </section>}
     {view==="command"&&<section className="qcc-reference-footer"><button onClick={()=>window.location.reload()}><span>↻</span> تحديث البيانات</button><div><i>◷</i><small>آخر تحديث</small><strong>{fmtDate(todayKey)} · {now.toLocaleTimeString("ar-SA",{hour:"2-digit",minute:"2-digit"})}</strong></div><div><i>▤</i><small>إجمالي الأقساط</small><strong>{SAR(rows.reduce((s,r)=>s+total(r.c),0))}</strong></div><div><i>◉</i><small>إجمالي المتبقي</small><strong>{SAR(rows.reduce((s,r)=>s+r.remaining,0))}</strong></div><div><i>♙</i><small>إجمالي العقود النشطة</small><strong>{rows.length}</strong></div></section>}
     {view==="route"&&<section className="qcc-route-view"><div className="qcc-route-head"><div><span>مسار التنفيذ اليومي</span><h3>مسار التحصيل الذكي</h3><p>من الاستحقاق حتى التحصيل، كل عميل في مكانه الصحيح.</p></div><button onClick={()=>setView("command")}>← العودة للوحة</button></div><div className="qcc-board">{stages.map(stage=>{const meta=stageMeta[stage],cards=rows.filter(r=>r.stage===stage);return <div className={"qcc-column "+meta.tone} key={stage}><div className="qcc-column-head"><span>{meta.icon}</span><div><strong>{meta.name}</strong><small>{cards.length} عميل</small></div><b>{cards.length}</b></div><div className="qcc-column-body">{cards.length?cards.map(r=><button key={r.c.id} className={String(selected&&selected.c.id)===String(r.c.id)?"selected":""} onClick={()=>setSelectedId(String(r.c.id))}><div className="qcc-board-card-top"><span>{String(r.c.client||"ع").charAt(0)}</span><div><strong>{r.c.client||"عميل بلا اسم"}</strong><small>عقد {num(r.c)}</small></div><b>{r.risk}</b></div><div className="qcc-board-money"><span>القسط <b>{SAR(r.dueAmount)}</b></span><span>المتبقي <b>{SAR(r.remaining)}</b></span></div><div className="qcc-board-foot"><span>{invName(r.c)}</span><small>{r.days>0?"متأخر "+r.days+" يوم":r.follow&&r.follow.date?fmtDate(r.follow.date):"اليوم"}</small></div></button>):<div className="qcc-column-empty"><span>···</span><small>لا توجد حالات</small></div>}</div></div>})}</div>{selected&&<div className="qcc-next-step"><div className="qcc-next-customer"><span>{String(selected.c.client||"ع").charAt(0)}</span><div><small>الخطوة التالية</small><strong>{selected.c.client}</strong><p>عقد {num(selected.c)} · {SAR(selected.dueAmount)} مستحق</p></div></div><div className="qcc-next-recommendation"><span>AI</span><p>{selected.risk>=65?"ابدأ باتصال مباشر؛ هذه الحالة أعلى خطراً في الجولة.":"أرسل التذكير وسجل نتيجة التواصل."}</p></div><div className="qcc-next-actions"><button onClick={()=>call(selected)}>اتصال</button><button onClick={()=>whatsapp(selected)}>واتساب</button><button onClick={()=>promise(selected)}>وعد سداد</button><button className="gold" onClick={()=>setPage&&setPage("collect")}>تسجيل سداد</button></div></div>}<div className="qcc-dayline"><span><i></i><b>9:00</b><small>بداية الجولة</small></span><span><i></i><b>11:30</b><small>مراجعة الوعود</small></span><span><i></i><b>1:00</b><small>تحديث التحصيل</small></span><span><i></i><b>3:00</b><small>إقفال اليوم</small></span><strong>{Math.max(0,rows.length-rows.filter(r=>r.stage==="done").length)} عميل متبقي</strong></div></section>}
@@ -16361,8 +14813,8 @@ function QPendingV2({pending,setPending,toast}){
   const delPay=(p,e)=>{if(!window.confirm("حذف هذا السداد ("+qsupNum(e.amount)+")؟ يرجع المبلغ للمتبقي."))return;setPending(prev=>_arr(prev).map(x=>x.id===p.id?{...x,paid:_arr(x.paid).filter(y=>y.id!==e.id)}:x));};
   const saveNew=()=>{const a=parseFloat(nw.amount);if(!nw.name||!(a>0))return;setPending(p=>[..._arr(p),{id:Date.now(),name:nw.name.trim(),amount:a,date:nw.date,note:nw.note,paid:[]}]);setNw(null);};
   const Row=({p,dn})=>{const pd=qpdPaid(p),r=qpdRem(p);return <><tr className={dn?"dn":""}><td className="nm"><b>{p.name}</b>{p.note&&<small>{p.note}</small>}</td><td>{qsupDM(p.date)}</td><td>{qsupNum(p.amount)}</td><td className={pd>0?"g":""}>{qsupNum(pd)}</td><td><b>{qsupNum(r)}</b></td>
-    <td>{!dn&&<button type="button" className="qsup-btn sm" onClick={()=>open(p)}>سداد جزئي</button>}{_arr(p.paid).length>0&&<button type="button" className="qsup-btn sm" onClick={()=>setHist(hist===p.id?null:p.id)}>السجل</button>}{dn&&<span className="qsup-pill">منتهي</span>}</td></tr>
-    {hist===p.id&&<tr><td colSpan={6}><div className="qsup-hist">{_arr(p.paid).map(e=><div key={e.id}><span>{qsupDM(e.date)} · {e.from||""}{e.note?" · "+e.note:""}</span><span><b>{qsupNum(e.amount)}</b> <button type="button" className="qsup-btn sm" onClick={()=>delPay(p,e)}>حذف</button></span></div>)}</div></td></tr>}</>;};
+    <td>{!dn&&<button type="button" className="qsup-btn sm" onClick={()=>open(p)}>سداد جزئي</button>}{(_arr(p.paid).length>0||_arr(p.adds).length>0)&&<button type="button" className="qsup-btn sm" onClick={()=>setHist(hist===p.id?null:p.id)}>السجل</button>}{dn&&<span className="qsup-pill">منتهي</span>}</td></tr>
+    {hist===p.id&&<tr><td colSpan={6}><div className="qsup-hist">{_arr(p.adds).map(e=><div key={"a"+e.id}><span>{qsupDM(e.date)} · {e.note}</span><span><b className="g">+{qsupNum(e.amount)}</b></span></div>)}{_arr(p.paid).map(e=><div key={e.id}><span>{qsupDM(e.date)} · {e.from||""}{e.note?" · "+e.note:""}</span><span><b>{qsupNum(e.amount)}</b> <button type="button" className="qsup-btn sm" onClick={()=>delPay(p,e)}>حذف</button></span></div>)}</div></td></tr>}</>;};
   return <div>
     <div className="qsup-top"><div><small>الحسابات · المبالغ المعلّقة</small><h2>المعلّق · {act.length} بند</h2><div className="s">مبالغ لأشخاص عندي · تنحسب بالجرد «له عندي»</div></div>
       <div><button type="button" className="qsup-btn gold" onClick={()=>setNw({name:"",amount:"",date:today,note:""})}>مبلغ معلّق جديد</button></div></div>
@@ -16440,7 +14892,6 @@ const NAV_ICONS = {
   overdue:'<path d="M12 4.2 21.4 20.4H2.6Z"/><path d="M12 10.2v4.4"/>|<circle cx="12" cy="17.4" r="1.25"/>',
   portfolio:'<path d="M3.6 20.4h16.8"/><path d="M7.2 20.4v-4.6M12 20.4v-8.2M16.8 20.4v-6.4"/>|<circle cx="12" cy="9.2" r="1.35"/>',
   cashflow:'<circle cx="12" cy="12" r="8.4"/><path d="M15.7 8.3 13.1 13.1 8.3 15.7l2.6-4.8Z"/>|<circle cx="12" cy="12" r="1.25"/>',
-  qimaai:'<rect x="3.6" y="3.6" width="16.8" height="16.8" rx="4.6"/><path d="M12 7.4v2.4M12 14.2v2.4M7.4 12h2.4M14.2 12h2.4"/>|<circle cx="12" cy="12" r="1.6"/>',
   pastclients:'<rect x="3.4" y="5.2" width="17.2" height="13.6" rx="2.4"/><circle cx="9.2" cy="10.4" r="1.9"/><path d="M6.2 15.8c0-1.9 1.4-3 3-3s3 1.1 3 3M14.4 9.4h4.6M14.4 12.6h4.6"/>|<circle cx="18.6" cy="16.4" r="1.15"/>',
   upgrades:'<path d="M12 4v16M12 4l-5 5M12 4l5 5"/><path d="M5 20h14"/>|<circle cx="12" cy="12" r="1.3"/>',
   settings:'<circle cx="12" cy="12" r="3.3"/><path d="M17.4 12h2.2M15.8 8.2l1.6-1.6M12 6.6V4.4M8.2 8.2 6.6 6.6M6.6 12H4.4M8.2 15.8 6.6 17.4M12 17.4v2.2M15.8 15.8l1.6 1.6"/>|<circle cx="12" cy="12" r="1.3"/>',
@@ -16481,7 +14932,6 @@ function App() {
     if(target==="customers"){setContractsEntry("stmt");setPageRaw("contracts");return;}
     setPageRaw(target);
   };
-  const [aiReturnPage,setAiReturnPage]=useState("dashboard");
   const [tabOrder,setTabOrder]=useState(()=>{try{return JSON.parse(localStorage.getItem("qimma_tab_order")||"null");}catch{return null;}});
   const [dragTab,setDragTab]=useState(null);
   const [toastMsg,setToastMsg]=useState(null);
@@ -17043,21 +15493,11 @@ function App() {
     return () => { if (_unsubSnap) _unsubSnap(); };
   }, []);
 
-  const AI_ORIGIN_LABELS={dashboard:"الرئيسية",contracts:"العقود",customers:"العملاء",collect:"التحصيل المالي",overdue:"المتعثرون",portfolio:"المالية",accounts:"الحسابات",investorsList:"المستثمرون",goods:"البضاعة",activity:"سجل النشاط",pastclients:"الزبائن",settings:"الإعدادات",search:"البحث"};
-  const openQimaAI=(origin)=>{
-    const from=(origin&&origin!=="qimaai")?origin:(page!=="qimaai"?page:aiReturnPage);
-    setAiReturnPage(from||"dashboard");
-    setPage("qimaai");
-  };
-  const aiOriginLabel=AI_ORIGIN_LABELS[page]||"البرنامج";
-  const aiFabAlerts=publicContracts.filter(c=>!String(c.client||"").trim()||!String(c.idNum||"").replace(/\D/g,"")||!String(c.cPhone||"").replace(/\D/g,"")||!(+c.instAmt||0)||!c.firstInst).length;
-
   const TABS=[
     {id:"dashboard",label:"🏠",name:"الرئيسية",color:"#1e3a5f"},
     {id:"contracts",label:"📋",name:"العقود",color:"#7c3aed"},
     {id:"portfolio",label:"📊",name:"المالية",color:"#0d9488"},
     {id:"customers",label:"👥",name:"العملاء",color:"#c8922a"},
-    {id:"qimaai",label:"🤖",name:"قمة AI",color:"#6d28d9"},
     {id:"settings",label:"⚙️",name:"الإعدادات",color:"#4b5563"},
   ];
   // ترتيب التبويبات حسب المحفوظ
@@ -17118,7 +15558,6 @@ function App() {
           <button type="button" className={page==="contracts"?"active":""} onClick={()=>setPage("contracts")}><i><NavIcon id="contracts" on={page==="contracts"}/></i><span>العقود</span></button>
           <button type="button" className={page==="portfolio"?"active":""} onClick={()=>setPage("portfolio")}><i><NavIcon id="portfolio" on={page==="portfolio"}/></i><span>المالية</span></button>
           {qmrOwner&&<button type="button" className={page==="reports"?"active":""} onClick={()=>setPage("reports")}><i><NavIcon id="portfolio" on={page==="reports"}/></i><span>التقارير</span></button>}
-          <button type="button" className={page==="qimaai"?"active":""} onClick={()=>openQimaAI(page)}><i><NavIcon id="qimaai" on={page==="qimaai"}/></i><span>قمة AI</span></button>
           <button type="button" className={page==="settings"?"active":""} onClick={()=>setPage("settings")}><i><NavIcon id="settings" on={page==="settings"}/></i><span>الإعدادات</span></button>
         </nav>
         <div className="q-appbar-actions">
@@ -17140,7 +15579,6 @@ function App() {
         {/* المتعثرون يكتفى ببطاقتهم وتفاصيلهم داخل الرئيسية */}
         {page==="dashboard" && <Dashboard contracts={publicAllContracts} onUpdateContract={updateContract} onFixFirstInst={fixMigratedFirstInst} investors={publicInvestors} settings={settings} setInvestors={setPublicInvestors} daily={daily} setDaily={setDaily} dailyOpen={dailyOpen} setDailyOpen={setDailyOpen} toast={toast} setPage={setPage} payments={publicPayments} zakatTx={publicZakatTx} setZakatTx={setPublicZakatTx} loans={loans} setLoans={setLoans} setPrivateAccMode={setPrivateAccMode} doneIds={doneIds} txList={publicInvTxList}/>} 
         {page==="search" && <SearchPage contracts={publicContracts} investors={publicInvestors} settings={settings} payments={publicPayments} setPayments={setPublicPayments} toast={toast} setPage={setPage}/>} 
-        {page==="qimaai" && <div style={{position:"fixed",top:0,left:0,right:0,bottom:0,zIndex:999,background:"#f4f4f6",overflowY:"auto"}}><QimaAI contracts={allVisibleContracts} investors={publicInvestors} payments={publicPayments} setPayments={setPublicPayments} settings={settings} doneIds={doneIds} markDone={markDone} daily={daily} setDaily={setDaily} loans={loans} zakatTx={publicZakatTx} pending={pending} bankTx={bankTx} invTxList={publicInvTxList} monthClose={monthClose} dailyOpen={dailyOpen} toast={toast} logAct={logAct} sourcePage={aiReturnPage} onOpenPage={target=>setPage(target)} goBack={()=>setPage(aiReturnPage||"dashboard")}/></div>}
         {page==="customers" && <UpgradesPage key={"customers-"+customersEntry} customerOnly initialCustomerTab={customersEntry} contracts={publicContracts} allContracts={allVisibleContracts} investors={publicInvestors} payments={publicPayments} activity={publicActivity} settings={settings} toast={toast} setPage={setPage} doneIds={doneIds} pastClients={pastClients} setPastClients={setPastClients} pastClientsReady={pastClientsReady} collectionFollowups={publicCollectionFollowups} setCollectionFollowups={setPublicCollectionFollowups} logAct={logAct} hiddenClientMatcher={isOwnerOnlyPastClient}/>} 
         {page==="reports" && qmrOwner && <MonthlyReportsPage contracts={publicAllContracts} investors={publicInvestors} payments={publicPayments} doneIds={doneIds} settings={settings} txList={publicInvTxList} bankTx={bankTx} toast={toast} lastBuilt={qmrBuilt} loans={loans}/>}
         {qmrOwner && qmrReady && <QmrAuto key={"qa-"+qcalVer} data={{contracts:publicAllContracts,investors:publicInvestors,payments:publicPayments,doneIds,settings,txList:publicInvTxList,monthClose}} onBuilt={()=>setQmrBuilt(Date.now())}/>}
@@ -17151,21 +15589,6 @@ function App() {
         {page==="activity" && <ActivityPage activity={publicActivity} setActivity={setPublicActivity} toast={toast} setPage={setPage}/>} 
         {page==="settings" && <SettingsPage settings={settings} onSave={setSettings} toast={toast} exportBackup={exportBackup} importBackup={importBackup} payments={publicPayments} setPayments={setPublicPayments} dailyOpen={dailyOpen} setDailyOpen={setDailyOpen} setPage={setPage} investors={publicInvestors} contracts={publicContracts} setInvestors={setPublicInvestors} gsWrite={gsWrite} saveLS={saveLS} loadLS={loadLS} daily={daily}/>} 
       </main>
-
-      {page!=="qimaai" && (
-        <button type="button" className="noprint" onClick={()=>openQimaAI(page)} aria-label={"فتح قمة AI لمساعدة صفحة "+aiOriginLabel}
-          style={{position:"fixed",left:"clamp(12px,3.5vw,24px)",bottom:"clamp(14px,3.8vw,25px)",zIndex:220,border:"1px solid rgba(224,184,92,.55)",borderRadius:22,background:"linear-gradient(145deg,#10152c,#173552)",color:"#fff",padding:"8px 10px 8px 13px",boxShadow:"0 12px 34px rgba(12,24,43,.3)",display:"flex",alignItems:"center",gap:10,cursor:"pointer",fontFamily:"inherit",direction:"rtl",maxWidth:"min(310px,calc(100vw - 24px))"}}>
-          <span style={{width:43,height:43,borderRadius:15,background:"linear-gradient(145deg,#d49e36,#f0ce7c)",color:"#10152c",display:"flex",alignItems:"center",justifyContent:"center",fontSize:17,fontWeight:950,boxShadow:"0 4px 14px rgba(212,158,54,.32)",position:"relative",flexShrink:0}}>
-            AI
-            {aiFabAlerts>0 && <span style={{position:"absolute",right:-6,top:-7,minWidth:19,height:19,borderRadius:10,background:"#e8564c",color:"#fff",fontSize:9,fontWeight:900,display:"flex",alignItems:"center",justifyContent:"center",padding:"0 4px",border:"2px solid #132842"}}>{Math.min(99,aiFabAlerts)}</span>}
-          </span>
-          <span style={{textAlign:"right",minWidth:0}}>
-            <b style={{display:"block",fontSize:"clamp(13px,3.5vw,15px)",fontWeight:900,color:"#f1cb72",whiteSpace:"nowrap"}}>قمة AI</b>
-            <small style={{display:"block",fontSize:"clamp(10px,2.8vw,12px)",fontWeight:650,color:"rgba(255,255,255,.68)",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>اسأل عن {aiOriginLabel}</small>
-          </span>
-          <span style={{fontSize:18,color:"#e0b85c",fontWeight:900}}>‹</span>
-        </button>
-      )}
 
       <Toast msg={toastMsg} type={toastType}/>
 
@@ -19877,23 +18300,6 @@ body .contracts-lux table.freeze3 td.q-contracts-client>span:hover{
   transform:none!important;box-shadow:none!important;filter:none!important
 }
 </style>
-<style id="qima-ai-bright-headings-v18">
-/* عناوين قمة AI: أبيض ناصع، بلا شفافية أو بهتان. */
-.qima-ai-os .qima-ai-brand-ai{color:#fff!important;opacity:1!important;font-weight:950!important}
-.qima-ai-os .qima-ai-brand-context{color:rgba(255,255,255,.9)!important;opacity:1!important;font-weight:800!important}
-.qima-ai-os .qima-ai-nav-tab{opacity:1!important;font-weight:950!important}
-.qima-ai-os .qima-ai-nav-tab:not(.is-active){
-  color:#fff!important;background:transparent!important;text-shadow:0 1px 10px rgba(0,0,0,.38)!important
-}
-.qima-ai-os .qima-ai-nav-tab:not(.is-active) svg,
-.qima-ai-os .qima-ai-nav-tab:not(.is-active) svg *{
-  color:#fff!important;stroke:#fff!important;opacity:1!important
-}
-.qima-ai-os .qima-ai-nav-tab.is-active{color:#071827!important;text-shadow:none!important}
-.qima-ai-os .qima-ai-nav-tab.is-active svg,
-.qima-ai-os .qima-ai-nav-tab.is-active svg *{color:#071827!important;stroke:#071827!important;opacity:1!important}
-.qima-ai-os .qima-ai-nav-tab:not(.is-active):hover{background:rgba(255,255,255,.08)!important;color:#fff!important}
-</style>
 <style id="qima-collection-command-center-v20">
 /* غرفة قيادة التحصيل — التصميمان مدمجان في شاشة تشغيلية واحدة */
 .qcc-shell{--cc-navy:#071b2d;--cc-navy2:#0b304d;--cc-gold:#d4a03a;--cc-gold2:#f1d17c;--cc-ink:#14283a;--cc-muted:#738193;--cc-line:#e6dbc9;direction:rtl;margin-top:10px;padding:clamp(9px,1.4vw,18px);border:1px solid #decba8;border-radius:22px;background:radial-gradient(circle at 8% 2%,rgba(45,108,170,.08),transparent 24%),radial-gradient(circle at 92% 3%,rgba(218,166,62,.13),transparent 27%),linear-gradient(180deg,#faf6ee,#f3ecdf);box-shadow:0 20px 50px rgba(7,27,45,.11);color:var(--cc-ink);overflow:hidden}
@@ -20033,9 +18439,6 @@ body{background-image:radial-gradient(circle at 8% 5%,rgba(226,188,104,.18),tran
 
 /* المستثمرون: ثلاثة في كل صف */
 .q-finance-center .q-contracts-module-head,.q-finance-center .q-contracts-accounts>button:first-child{display:none!important}.q-finance-center .q-contracts-module{background:transparent!important}.q-finance-center .q-contracts-investors{padding-top:2px}
-
-/* عناوين قمة AI ناصعة */
-.qima-ai-os-header,.qima-ai-os-header *{text-rendering:optimizeLegibility}.qima-ai-os-header .qima-ai-nav-tab:not(.is-active),.qima-ai-os-header .qima-ai-nav-tab:not(.is-active) *,.qima-ai-os-header .qima-ai-brand-context{color:#fff!important;opacity:1!important}.qima-ai-os-header .qima-ai-nav-tab:not(.is-active) svg{stroke:#fff!important;opacity:1!important}.qima-ai-os-header .qima-ai-brand-title{color:#fff!important}.qima-ai-os-header .qima-ai-brand-ai{color:#fff!important}
 
 @media(max-width:999px){
  .qimat-top-hero{position:relative!important;width:calc(100% - 16px)!important;height:246px!important;min-height:246px!important;max-height:246px!important;margin:8px auto 10px!important;padding:0!important;border-radius:18px!important;overflow:hidden!important}
