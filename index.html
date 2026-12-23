@@ -1500,8 +1500,8 @@ const qncVerdict=(person,payments,doneIds)=>{
   let active=0,ended=0,curMax=0,histMax=0,remaining=0,late=0;
   const rows=person.contracts.map(c=>{const pl=_arr(pays[String(c.id)]);const fin=qncFinished(c,pl,doneSet);const paid=pl.reduce((s,p)=>s+(+p.amount||0),0);
     const total=+c.totalInst||0,ia=(+c.instAmt||0)||total;let cm=0,lt=0;
-    if(!fin){active++;remaining+=Math.max(0,total-paid);const due=qltScheduleDue(c,pl,doneSet).filter(i=>i.date&&i.date<=dcut).reduce((s,i)=>s+i.amt,0);lt=Math.max(0,due-paid);cm=lt>0.001&&ia>0?Math.ceil(lt/ia-1e-9):0;late+=cm>=QLT_HARD?Math.max(0,total-paid):lt;if(cm>curMax)curMax=cm;}else ended++;
-    const hm=Math.max(cm,qncMaxMonths(c,pl,doneSet,cut));if(hm>histMax)histMax=hm;
+    if(!fin){active++;remaining+=Math.max(0,total-paid);const due=qltScheduleDue(c,pl,doneSet).filter(i=>i.date&&i.date<=dcut).reduce((s,i)=>s+i.amt,0);lt=qopLate(c,paid,dcut,Math.max(0,due-paid));cm=lt>0.001&&ia>0?Math.ceil(lt/ia-1e-9):0;late+=cm>=QLT_HARD?Math.max(0,total-paid):lt;if(cm>curMax)curMax=cm;}else ended++;
+    const hm=Math.max(cm,qopOf(c)&&!fin?0:qncMaxMonths(c,pl,doneSet,cut));if(hm>histMax)histMax=hm;
     return {c,fin,paid,total,months:cm,late:lt,hist:hm};});
   const level=curMax>=QLT_HARD?"bad":histMax>=3?"warn":"good";
   return {level,n:rows.length,active,ended,curMax,histMax,remaining,late,rows};
@@ -2200,7 +2200,90 @@ function QPayLog({c,payments,onClose,onSave,onDelete}){
   return (window.ReactDOM&&ReactDOM.createPortal&&document.body)?ReactDOM.createPortal(box,document.body):box;
 }
 
-function ContractsPage({contracts,investors,settings,onDelete,onRestore,onUpdate,payments,setPayments,toast,completionAlert,setCompletionAlert,onSaveNew,setInvTxList,startCollect,setPage,logAct,dailyOpen,doneIds,markDone,unmarkDone,embedded=false}) {
+// ═══ بيانات البرنامج القديم في العقود المرحّلة (23/12 بطلبه): النقدي والإجمالي والواصل وسدادات ما قبل النقل ═══
+// محفوظة داخل العقد في c.oldProg للعرض بس. ما يقرأها أي حساب: لا الأرصدة ولا الجرد ولا النسب ولا البضاعة ولا الشهور.
+// oldProg={no,date,cash,total,pays:[yyyymmdd,مبلغ,...]} والسدادات لين يوم النقل فقط، فما يتكرر سداد مسجل في البرنامجين.
+const qopSum=a=>{let s=0;for(let i=1;i<a.length;i+=2)s+=+a[i]||0;return s;};
+const qopYmd=d=>/^\d{8}$/.test(String(d||""))?String(d).replace(/^(\d{4})(\d\d)(\d\d)$/,"$1-$2-$3"):"";
+const qopOf=c=>{const o=c&&c.contractType==="migrated"&&c.oldProg;if(!o||!(+o.total>0))return null;
+  const pays=[];for(let i=0;i<o.pays.length;i+=2)pays.push({id:"o"+i,date:String(o.pays[i]).replace(/^(\d{4})(\d\d)(\d\d)$/,"$1-$2-$3"),amount:+o.pays[i+1]||0,note:"البرنامج القديم",old:true});
+  const paid=qopSum(o.pays);return {first:qopYmd(o.first),goods:o.goods||"",cash:+o.cash||0,total:(+c.totalInst||0)+paid,paid,pays,date:o.date?String(o.date).replace(/^(\d{4})(\d\d)(\d\d)$/,"$1-$2-$3"):""};};
+const qopPayCyc=p=>{if(!p||p.old)return "";const k=qltPayCyc(String(p.date||"").slice(0,10));return k?qmrCycleName(k):"";};
+const QopWhen=({p,f})=>{const n=qopPayCyc(p),d=(f||qltShowDate)(p.date);return n?<><b style={{display:"block",fontWeight:800}}>{n}</b><small style={{display:"block",fontSize:"0.8em",fontWeight:600,color:"#5a6b7d"}}>سُجل {d}</small></>:<>{d}</>;};
+const qopLast=(c,o)=>{const ia=(+c.instAmt||0)||o.total;return o.first?qltAddMonths(o.first,Math.ceil(o.total/ia-1e-9)-1):"";};
+// نفس دورة القسط بس بيوم القديم (27 بدل 1)
+const qopDay=(o,date)=>{const d=+o.first.slice(8,10),k=qltCycEnd(date),m=d>=21?qltAddMonths(k,-1):k,p=m.split("-").map(Number),x=qltYmd(p[0],p[1],Math.min(d,new Date(p[0],p[1],0).getDate()));return qltCycEnd(x)===k?x:date;};
+// جدول الأقساط الكامل من أول قسط بالقديم. قاعدته 23/12: السداد ما ينتقل لشهر ثاني، يبقى بتاريخه.
+// سداد الجديد على دورته، وسداد القديم على شهر قسطه. واللي بعد آخر قسط (أو قبل أول قسط) يطلع بسطر لحاله بتاريخ السداد
+const qopSchedule=(c,pl,o)=>{
+  const ia=(+c.instAmt||0)||o.total,n=Math.ceil(o.total/ia-1e-9),inst=[],D=+o.first.slice(8,10);
+  for(let k=0;k<n;k++){const date=qltAddMonths(o.first,k);inst.push({no:k+1,date,cyc:qltCycEnd(date),amt:Math.min(ia,o.total-ia*k),paid:0,pl:[]});}
+  const pre=[],post=[],last=inst[n-1];
+  o.pays.concat(_arr(pl).map(p=>({date:String(p.date||"").slice(0,10),amount:+p.amount||0}))).filter(p=>p.amount>0).sort((a,b)=>a.date.localeCompare(b.date)).forEach(p=>{
+    const cyc=p.old?qltCycEnd(p.date):qltPayCyc(p.date);let i=null;
+    if(p.old&&D<21)i=inst.find(x=>x.date.slice(0,7)===p.date.slice(0,7)&&x.date<=p.date);
+    if(!i)i=inst.find(x=>x.cyc===cyc);
+    if(i){i.paid+=p.amount;i.pl.push(p);}else (p.date<o.first?pre:post).push({no:"—",x:p.date<o.first?"قبل أول قسط":"بعد المدة",amt:0,paid:p.amount,pl:[p]});
+  });
+  inst.forEach(i=>{i.un=Math.max(0,i.amt-i.paid);i.extra=Math.max(0,i.paid-i.amt);});
+  return {n,rows:pre.concat(inst,post),end:last.date};
+};
+// المتأخر من أول قسط بالقديم (23/12 بطلبه): المستحق من أول قسط بالقديم لين القطع − (سدادات القديم + الجديد). يرجع null لو العقد ما له بيانات قديمة
+const qopDue=(c,dcut)=>{const o=qopOf(c);if(!o||!o.first)return null;const ia=(+c.instAmt||0)||o.total,n=Math.ceil(o.total/ia-1e-9);let k=0;while(k<n&&qltAddMonths(o.first,k)<=dcut)k++;return {due:Math.min(o.total,k*ia),old:o.paid,first:o.first};};
+const qopLate=(c,paid,dcut,late)=>{const d=qopDue(c,dcut);if(!d)return late;return paid>=(+c.totalInst||0)-0.01?0:Math.max(0,d.due-d.old-paid);};
+const qopWords=s=>new Set(qltNorm(s).split(" ").filter(w=>w.length>2));
+// بيانات العميل والكفيل من القديم (23/12): تنحط في الخانات الفاضية بس، والموجود ما يتغير
+const qopEmpty=v=>!String(v==null?"":v).replace(/[\s\-_.—0]/g,"");
+const qopTxt=v=>{const t=String(v||"").trim();return qopEmpty(t)?"":t;};
+function qopPerson(c,t,more){
+  const ID=v=>/^[12]\d{9}$/.test(String(v||""))?String(v):"",MOB=v=>/^05\d{8}$/.test(String(v||""))?String(v):"";
+  const id=ID(t[5]),x=(id&&more[id])||{},o={};
+  const set=(k,v)=>{if(v&&qopEmpty(c[k]))o[k]=v;};
+  if(id&&!qopEmpty(c.idNum)&&String(c.idNum).replace(/\D/g,"")!==id)return o;
+  set("idNum",id);set("idType",id?(id[0]==="1"?"هوية وطنية":"إقامة"):"");set("nationality",id[0]==="1"?"سعودي":"");
+  if(qopEmpty(c.phone))set("cPhone",MOB(t[6]));set("job",qopTxt(t[8])||x.job);set("address",qopTxt(t[9])||x.address);
+  // الكفيل كفيل العقد نفسه، وما ينجاب من عقد ثاني. ولو فيه كفيل مسجل هنا ما ينلمس
+  if(!qltHasGuar(c)){set("gName",qopTxt(t[10]));if(o.gName){set("gId",ID(t[11]));set("gPhone",MOB(t[12]));set("gJob",qopTxt(t[14]));}}
+  return o;
+}
+// يجهز البيانات من قسم «القديم» (المتكامل). ما ياخذ إلا العقد المطابق: الرقم والاسم، والإجمالي القديم − سداداته = إجمالي العقد هنا بالريال
+// وأي شهر مسجل سداده في الجديد ما ينجاب من القديم: لو طاح سداد قديم في نفس دورة سداد جديد أو بعدها، العقد ما يتعبى ويطلع اسمه
+const qopCyc=d=>{const x=+String(d).replace(/\D/g,"").slice(0,8);return Math.floor(x/10000)*12+Math.floor(x/100)%100+(x%100>20?1:0);};
+function qopBuild(raw,contracts,payments){
+  const first={};_arr(payments).forEach(p=>{if(!p||!p.date||!(+p.amount>0))return;const k=String(p.contractId),m=qopCyc(p.date);if(!(first[k]<=m))first[k]=m;});
+  const T={};raw.progs.t.c.forEach(x=>{T[String(x[0])]=x;});const map={},skip=[],more={};
+  ["t","m"].forEach(k=>raw.progs[k].c.slice().reverse().forEach(x=>{const id=String(x[5]||"");if(id.length!==10)return;const m=more[id]||(more[id]={});if(!m.job)m.job=qopTxt(x[8]);if(!m.address)m.address=qopTxt(x[9]);}));
+  _arr(contracts).forEach(c=>{
+    if(!c||c.deleted||c.contractType!=="migrated"||c.oldProg)return;
+    const no=String(reportContractNumber(c)),t=T[no],tot=+c.totalInst||0;
+    const bad=()=>skip.push(no+" "+String(c.client||"").trim());if(!t){bad();return;}
+    const a=qopWords(c.client);let same=0;qopWords(t[4]).forEach(w=>{if(a.has(w))same++;});
+    if(same<2){bad();return;}const info=qopPerson(c,t,more);
+    const need=(+t[16]||0)-tot,f=raw.progs.t.p[no]||[],pays=[];let s=0;
+    for(let i=0;i<f.length&&s<need;i+=3){pays.push(f[i],f[i+1]);s+=+f[i+1]||0;}
+    if(s!==need||+t[19]||!(+t[15]>0)||(pays.length&&qopCyc(pays[pays.length-2])>=first[String(c.id)])){bad();if(Object.keys(info).length)map[String(c.id)]={info};return;}
+    map[String(c.id)]={op:{no,date:t[3]||0,first:t[20]||0,goods:String(t[22]||""),cash:+t[15],total:+t[16],pays},info};
+  });
+  return {map,skip};
+}
+function QopFill({contracts,payments,onFill,onBackup,toast}){
+  const owner=useQmrOwner();const [busy,setBusy]=React.useState(false);const [res,setRes]=React.useState(null);
+  const left=_arr(contracts).filter(c=>c&&!c.deleted&&c.contractType==="migrated"&&!c.oldProg&&!isNaN(+reportContractNumber(c))).length;
+  const any=_arr(contracts).some(c=>c&&c.oldProg);
+  if(!owner||!onFill||(!res&&(any||!left)))return null;
+  const go=async()=>{setBusy(true);try{const d=await qoldLoad(true);if(!d)throw new Error("بيانات القديم ما استوردتها في قسم «القديم»");
+    const b=qopBuild(d.raw,contracts,payments),n=Object.values(b.map).filter(x=>x.op).length;if(!n)throw new Error("ما فيه عقود مطابقة");
+    if(!window.confirm("تعبئة "+n+" عقد مرحّل من البرنامج القديم؟\n\nالنقدي والإجمالي والواصل والسدادات القديمة، وبيانات العميل والكفيل في الخانات الفاضية بس.\nما تدخل في الأرصدة ولا النسب ولا البضاعة.\n\nقبل التعبئة تنزل لك نسخة احتياطية كاملة، احتفظ فيها للمقارنة."))return;
+    onBackup&&onBackup();onFill(b.map);const un={};Object.keys(b.map).forEach(i=>{un[i]={undo:b.map[i].info};});setRes({n,skip:b.skip,un});toast&&toast("تعبّت بيانات "+n+" عقد");
+  }catch(e){alert("ما تمت التعبئة: "+(e&&e.message||""));}finally{setBusy(false);}};
+  const undo=()=>{if(!window.confirm("شيل بيانات القديم اللي تعبّت الحين؟"))return;onFill(res.un);setRes(null);};
+  return <div className="qop"><style>{QOP_CSS}</style><div><b>{res?"تعبّت بيانات "+res.n+" عقد مرحّل":"بيانات البرنامج القديم للعقود المرحّلة"}</b>
+    <small>{res?(res.skip.length?"سداداتها ما تطابقت، فما تعبّى إلا بيانات العميل: "+res.skip.join("، "):"كل العقود تعبّت"):"تعبئة النقدي والإجمالي والسدادات وبيانات العميل والكفيل مرة وحدة. تنزل نسخة احتياطية قبلها، وما تدخل في الأرصدة ولا النسب ولا البضاعة."}</small></div>
+    {res?<button type="button" className="o" onClick={undo}>تراجع</button>:<button type="button" disabled={busy} onClick={go}>{busy?"يعبّي...":"تعبئة العقود"}</button>}</div>;
+}
+const QOP_CSS=`.qop{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;background:#fffdf8!important;border:1px solid #c8922a;border-radius:14px;padding:12px 16px;margin-bottom:14px;color:#0b2138!important;direction:rtl}.qop b{display:block;font-size:16px;font-weight:900;color:#0b2138}.qop small{font-size:13px;font-weight:700;color:#6b7280}.qop button{all:unset;cursor:pointer;background:#0b2138;color:#fff;border-radius:10px;padding:10px 20px;font-weight:800;font-size:15px;font-family:inherit}.qop button.o{background:#fff;color:#0b2138;border:1px solid #0b2138}`;
+
+function ContractsPage({onFillOld,onBackup,contracts,investors,settings,onDelete,onRestore,onUpdate,payments,setPayments,toast,completionAlert,setCompletionAlert,onSaveNew,setInvTxList,startCollect,setPage,logAct,dailyOpen,doneIds,markDone,unmarkDone,embedded=false}) {
   const [showNew,setShowNew]=useState(false);
   const [showMigrated,setShowMigrated]=useState(false);
   const [showCollect,setShowCollect]=useState(!!startCollect);
@@ -2233,9 +2316,10 @@ function ContractsPage({contracts,investors,settings,onDelete,onRestore,onUpdate
     const tot = (+c.totalInst||+c.amount||0);
     const paid = _getPaid(payments,c.id);
     const left = isEndedContract(c)?0:Math.max(0,tot-paid); // قاعدة 17/12: العقد المنتهي (بأي طريقة) متبقيه صفر
-    const list = (payments||[]).filter(p=>p.contractId===c.id).sort((a,b)=>new Date(a.date)-new Date(b.date));
+    const op = qopOf(c);
+    const list = (op?op.pays:[]).concat((payments||[]).filter(p=>p.contractId===c.id).sort((a,b)=>new Date(a.date)-new Date(b.date)));
     const payRows = list.length
-      ? list.map((p,i)=>`<tr><td style="border:1px solid #ddd;padding:8px;text-align:center">${i+1}</td><td style="border:1px solid #ddd;padding:8px;text-align:center">${fmtDate(p.date)}</td><td style="border:1px solid #ddd;padding:8px;text-align:center;color:#15803d;font-weight:700">${NUM(p.amount)}</td><td style="border:1px solid #ddd;padding:8px;text-align:center">${p.note||"—"}</td></tr>`).join("")
+      ? list.map((p,i)=>`<tr><td style="border:1px solid #ddd;padding:8px;text-align:center">${i+1}</td><td style="border:1px solid #ddd;padding:8px;text-align:center">${qopPayCyc(p)?"<b>"+qopPayCyc(p)+"</b><br><small style=\"color:#5a6b7d\">سُجل "+qltShowDate(p.date)+"</small>":qltShowDate(p.date)}</td><td style="border:1px solid #ddd;padding:8px;text-align:center;color:#15803d;font-weight:700">${NUM(p.amount)}</td><td style="border:1px solid #ddd;padding:8px;text-align:center">${p.note||"—"}</td></tr>`).join("")
       : `<tr><td colspan="4" style="border:1px solid #ddd;padding:20px;text-align:center;color:#888">لا توجد سدادات مسجلة بعد</td></tr>`;
     const box = (label,val,color)=>`<div style="flex:1;min-width:140px;background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:16px;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.06)"><div style="font-size:14px;color:#555;margin-bottom:6px">${label}</div><div style="font-size:24px;font-weight:900;color:${color}">${NUM(val)}</div></div>`;
     const html = `
@@ -2244,8 +2328,9 @@ function ContractsPage({contracts,investors,settings,onDelete,onRestore,onUpdate
           <div style="font-size:22px;font-weight:900">👤 ${c.client||"—"} — عقد ${c.num||"—"}</div>
         </div>
         <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px">
-          ${box("الإجمالي",tot,"#111")}
-          ${box("الواصل",paid,"#15803d")}
+          ${op?box("النقدي",op.cash,"#111"):""}
+          ${box("الإجمالي",op?op.total:tot,"#111")}
+          ${box("الواصل",op?op.paid+paid:paid,"#15803d")}
           ${box("القسط",(+c.instAmt||0),"#0d7a6f")}
           ${box(isEndedContract(c)?"المتبقي (منتهي)":"المتبقي",left,"#dc2626")}
         </div>
@@ -2254,7 +2339,7 @@ function ContractsPage({contracts,investors,settings,onDelete,onRestore,onUpdate
             <div><b>المستثمر:</b> ${invName}</div>
             <div><b>الجوال:</b> ${c.cPhone||"—"}</div>
             <div><b>رقم الهوية:</b> ${c.idNum||"—"}</div>
-            <div><b>أول قسط:</b> ${c.firstInst?fmtDate(c.firstInst):"—"}</div>
+            <div><b>أول قسط:</b> ${op&&op.first?fmtDate(op.first):c.firstInst?fmtDate(c.firstInst):"—"}</div>
             <div><b>آخر قسط:</b> ${c.lastInst?fmtDate(c.lastInst):"—"}</div>
             <div><b>نوع العقد:</b> ${c.contractType||c.type||"monthly"}</div>
             ${c.gName?`<div><b>الكفيل:</b> ${c.gName}</div>`:""}
@@ -2264,7 +2349,7 @@ function ContractsPage({contracts,investors,settings,onDelete,onRestore,onUpdate
         <div style="background:#fff;border-radius:14px;padding:18px 20px;box-shadow:0 1px 3px rgba(0,0,0,.06)">
           <div style="font-size:17px;font-weight:900;margin-bottom:12px">📋 السدادات السابقة (${list.length})</div>
           <table style="width:100%;border-collapse:collapse;font-size:14px">
-            <thead><tr style="background:#1e2235;color:#fff"><th style="border:1px solid #1e2235;padding:9px">م</th><th style="border:1px solid #1e2235;padding:9px">التاريخ</th><th style="border:1px solid #1e2235;padding:9px">المبلغ</th><th style="border:1px solid #1e2235;padding:9px">ملاحظة</th></tr></thead>
+            <thead><tr style="background:#1e2235;color:#fff"><th style="border:1px solid #1e2235;padding:9px">م</th><th style="border:1px solid #1e2235;padding:9px">الدورة والتاريخ</th><th style="border:1px solid #1e2235;padding:9px">المبلغ</th><th style="border:1px solid #1e2235;padding:9px">ملاحظة</th></tr></thead>
             <tbody>${payRows}</tbody>
           </table>
         </div>
@@ -3156,6 +3241,7 @@ function ContractsPage({contracts,investors,settings,onDelete,onRestore,onUpdate
         );})}
         </div>
       </div>
+      <QopFill contracts={contracts} payments={payments} onBackup={onBackup} onFill={onFillOld} toast={toast}/>
       <div style={{background:"rgba(255,255,255,0.92)",backdropFilter:"blur(12px)",borderRadius:18,border:"1px solid rgba(200,146,42,0.1)",boxShadow:"0 4px 24px rgba(0,0,0,0.04)",overflow:"hidden"}}>
         <div className="q-contracts-management-scroll" style={{overflowX:"auto",maxHeight:"75vh",overflowY:"auto",position:"relative"}}>
           <table className="freeze3 q-contracts-management-table" style={{width:"100%",borderCollapse:"separate",borderSpacing:0,fontSize:14}}>
@@ -3169,7 +3255,7 @@ function ContractsPage({contracts,investors,settings,onDelete,onRestore,onUpdate
                 <tr><td colSpan={15} style={{...styles.td,textAlign:"center",padding:40,color:"#1f2937"}}>لا توجد عقود — أضف عقداً جديداً</td></tr>
               ) : sortedFiltered.map((c,i,arr)=>{
                 const inv=investors.find(x=>String(x.id)===String(c.investorId));
-                const r=calcC(c,settings);
+                const r=calcC(c,settings);const op=qopOf(c);
                 const isOld = baseDateC!=="0000-00-00" && (qcalConDate(c)||"9999") < baseDateC;
                 const prev = i>0 ? arr[i-1] : null;
                 const showSep = baseDateC!=="0000-00-00" && isOld && (i===0 || !prev || (qcalConDate(prev)||"9999") >= baseDateC);
@@ -3184,8 +3270,8 @@ function ContractsPage({contracts,investors,settings,onDelete,onRestore,onUpdate
                       </tr>
                     )}
                     <tr className={isOld?"q-contracts-data-row q-contracts-data-row-old":"q-contracts-data-row"} style={{background:bg}}>
-                    <td className="q-contracts-date" style={{...styles.td,color:"#1f2937"}}>{c.date}</td>
-                    <td className="q-contracts-number" style={{...styles.td,color:"#1f2937"}}>{c.num||i+1}</td>
+                    <td className="q-contracts-date" style={{...styles.td,color:"#1f2937"}}>{op&&op.date||c.date}</td>
+                    <td className="q-contracts-number" style={{...styles.td,color:"#1f2937"}}>{op?reportContractNumber(c):(c.num||i+1)}</td>
                     <td className="q-contracts-client" style={{...styles.td,fontWeight:700,whiteSpace:"nowrap"}}><span onClick={()=>setCardModal(c)} style={{color:"#0f1923",cursor:"pointer",textDecoration:"underline",fontWeight:900}}>{c.client}</span></td>
                     <td className="q-contracts-id" style={{...styles.td,color:"#0f1923"}}>{c.idNum||"—"}</td>
                     <td style={styles.td}>{c.job||"—"}</td>
@@ -3193,11 +3279,11 @@ function ContractsPage({contracts,investors,settings,onDelete,onRestore,onUpdate
                     <td style={styles.td}><span style={{...styles.btnGold(),fontSize:12,padding:"3px 10px",cursor:"default"}}>{c.goods||"—"}</span></td>
                     <td style={{...styles.td,textAlign:"center",fontWeight:700}}>{c.qty||"—"}</td>
                     <td style={styles.td}>{inv?invLabel(inv):"—"}</td>
-                    <td style={styles.td}>{SAR(c.amount)}</td>
-                    <td style={{...styles.td,fontWeight:800,color:"#0f1923"}}>{SAR(c.totalInst||0)}</td>
+                    <td style={styles.td}>{SAR(op?op.cash:c.amount)}</td>
+                    <td style={{...styles.td,fontWeight:800,color:"#0f1923"}}>{SAR(op?op.total:(c.totalInst||0))}</td>
                     <td style={{...styles.td,color:"#0f1923",fontWeight:800}}>{SAR(c.instAmt||0)}</td>
-                    <td className="q-contracts-first-installment" style={{...styles.td,color:"#0f1923",fontWeight:800,fontSize:14}}>{c.firstInst||"—"}</td>
-                    <td style={{...styles.td,color:"#0f1923",fontWeight:800}}>{SAR(r.profit)}</td>
+                    <td className="q-contracts-first-installment" style={{...styles.td,color:"#0f1923",fontWeight:800,fontSize:14}}>{op&&op.first||c.firstInst||"—"}</td>
+                    <td style={{...styles.td,color:"#0f1923",fontWeight:800}}>{SAR(op?op.total-op.cash:r.profit)}</td>
                     <td className="q-contracts-row-actions" style={{...styles.td,whiteSpace:"nowrap"}}>
                       <div className="q-contracts-row-actions-inner" aria-label="إجراءات العقد">
                         <button className="q-contract-action q-contract-action-pay" style={styles.btnGold()} onClick={()=>{setPayModal(c);setPayAmount("");setPayNote("");}}>
@@ -3237,7 +3323,7 @@ function ContractsPage({contracts,investors,settings,onDelete,onRestore,onUpdate
 
 
       {/* Contract Card Modal (بطاقة العقد داخل التطبيق) */}
-      <Modal open={!!cardModal} onClose={()=>setCardModal(null)} title={"👤 "+(cardModal?.client||"")+" — عقد "+(cardModal?.num||"")} titleBg={C.ink} wide>
+      <Modal open={!!cardModal} onClose={()=>setCardModal(null)} title={"👤 "+(cardModal?.client||"")+" — عقد "+(cardModal?(cardModal.num||reportContractNumber(cardModal)):"")} titleBg={C.ink} wide>
         {cardModal && (()=>{
           const c = cardModal;
           const inv = investors.find(i=>String(i.id)===String(c.investorId));
@@ -3245,11 +3331,13 @@ function ContractsPage({contracts,investors,settings,onDelete,onRestore,onUpdate
           const tot = (+c.totalInst||+c.amount||0);
           const paid = _getPaid(payments,c.id);
           const left = isEndedContract(c)?0:Math.max(0,tot-paid);
-          const list = (payments||[]).filter(p=>p.contractId===c.id).sort((a,b)=>new Date(a.date)-new Date(b.date));
-          const box = (label,val,color)=>(
+          const op = qopOf(c);
+          const list = (op?op.pays:[]).concat((payments||[]).filter(p=>p.contractId===c.id).sort((a,b)=>new Date(a.date)-new Date(b.date)));
+          const box = (label,val,color,sub)=>(
             <div style={{flex:1,minWidth:130,background:"#fff",border:"1px solid "+C.border,borderRadius:12,padding:"14px",textAlign:"center"}}>
-              <div style={{fontSize:14,color:"#555",marginBottom:6}}>{label}</div>
-              <div style={{fontSize:22,fontWeight:900,color}}>{SAR(val)}</div>
+              <div style={{fontSize:14,fontWeight:700,color:"#122c45",marginBottom:6}}>{label}</div>
+              <div style={{fontSize:22,fontWeight:900,color:color===C.ink?"#122c45":color}}>{SAR(val)}</div>
+              {sub?<div style={{fontSize:12.5,fontWeight:700,color:"#8a6a22",marginTop:4}}>{sub}</div>:null}
             </div>
           );
           return (
@@ -3260,12 +3348,14 @@ function ContractsPage({contracts,investors,settings,onDelete,onRestore,onUpdate
                   const paid=_getPaid(payments,c.id);
                   const left=isEndedContract(c)?0:Math.max(0,(c.totalInst||0)-paid);
                   const myPays=(payments||[]).filter(p=>p.contractId===c.id).sort((a,b)=>new Date(a.date)-new Date(b.date));
+                  const op=qopOf(c);
                   let msg="📋 *كشف حساب*\n";
                   msg+="👤 *"+c.client+"*\n";
-                  msg+="💰 إجمالي: "+SAR(c.totalInst||0)+" ر.س\n";
-                  msg+="✅ المسدد: "+SAR(paid)+" ر.س\n";
+                  msg+="💰 إجمالي: "+SAR(op?op.total:(c.totalInst||0))+" ر.س\n";
+                  msg+="✅ المسدد: "+SAR(op?op.paid+paid:paid)+" ر.س\n";
                   msg+="🔴 المتبقي: "+SAR(left)+" ر.س\n";
                   msg+="📅 القسط: "+SAR(c.instAmt||0)+" ر.س\n\n";
+                  if(op)op.pays.slice().reverse().forEach(p=>myPays.unshift(p));
                   if(myPays.length>0){
                     msg+="📝 *السدادات:*\n";
                     myPays.forEach((p,i)=>{msg+=(i+1)+". "+p.date+" — "+SAR(p.amount)+(p.note?" ("+p.note+")":"")+"\n";});
@@ -3277,30 +3367,32 @@ function ContractsPage({contracts,investors,settings,onDelete,onRestore,onUpdate
                 <button style={{...styles.btnGold(),flex:1,justifyContent:"center",padding:"10px"}} onClick={()=>setCardModal(null)}>إغلاق</button>
               </div>
               <div style={{display:"flex",gap:10,flexWrap:"wrap",marginBottom:14}}>
-                {box("الإجمالي",tot,C.ink)}
-                {box("الواصل",paid,C.green)}
+                {op?box("النقدي",op.cash,C.ink):null}
+                {box("الإجمالي",op?op.total:tot,C.ink)}
+                {box("الواصل",op?op.paid+paid:paid,C.green,op?"القديم "+SAR(op.paid)+" + الجديد "+SAR(paid):"")}
                 {box("القسط",(+c.instAmt||0),C.teal)}
                 {box(isEndedContract(c)?"المتبقي (منتهي)":"المتبقي",left,C.red)}
               </div>
               <div style={{background:"#fff",border:"1px solid "+C.border,borderRadius:12,padding:"14px 16px",marginBottom:14,fontSize:15,lineHeight:2}}>
                 <div><b>المستثمر:</b> {invName} &nbsp;·&nbsp; <b>الجوال:</b> {c.cPhone||"—"}</div>
-                <div><b>رقم الهوية:</b> {c.idNum||"—"} &nbsp;·&nbsp; <b>أول قسط:</b> {c.firstInst?fmtDate(c.firstInst):"—"}</div>
-                <div><b>آخر قسط:</b> {c.lastInst?fmtDate(c.lastInst):"—"} &nbsp;·&nbsp; <b>نوع العقد:</b> {c.contractType||c.type||"monthly"}</div>
+                <div><b>رقم الهوية:</b> {c.idNum||"—"} &nbsp;·&nbsp; <b>أول قسط:</b> {op&&op.first?fmtDate(op.first):c.firstInst?fmtDate(c.firstInst):"—"}</div>
+                <div><b>آخر قسط:</b> {op&&op.first?fmtDate(qopLast(c,op)):c.lastInst?fmtDate(c.lastInst):"—"} &nbsp;·&nbsp; <b>نوع العقد:</b> {op?"مرحّل من البرنامج القديم":(c.contractType||c.type||"monthly")}</div>
+                {op&&op.date?<div><b>تاريخ العقد:</b> {fmtDate(op.date)}</div>:null}
                 {c.gName&&<div><b>الكفيل:</b> {c.gName}</div>}
                 {c.goods&&<div><b>السلعة:</b> {c.goods}</div>}
               </div>
               <button style={{...styles.btnGold(),width:"100%",justifyContent:"center",fontSize:16,padding:"12px",marginBottom:10}} onClick={()=>{setCardModal(null);setPayModal(c);setPayAmount("");setPayNote("");}}>تعديل السداد</button>
 
-              <h3 style={{color:C.ink,fontWeight:900,marginBottom:10,fontSize:16}}>📋 السدادات السابقة ({list.length})</h3>
+              <h3 style={{color:"#122c45",fontWeight:900,marginBottom:10,fontSize:16}}>📋 السدادات السابقة ({list.length})</h3>
               <table style={{width:"100%",borderCollapse:"collapse",fontSize:14}}>
-                <thead><tr>{["م","التاريخ","المبلغ","ملاحظة"].map(h=><th key={h} style={styles.th}>{h}</th>)}</tr></thead>
+                <thead><tr>{["م","الدورة والتاريخ","المبلغ","ملاحظة"].map(h=><th key={h} style={styles.th}>{h}</th>)}</tr></thead>
                 <tbody>
                   {list.length===0
                     ? <tr><td colSpan={4} style={{...styles.td,textAlign:"center",color:"#888",padding:16}}>لا توجد سدادات مسجلة بعد</td></tr>
                     : list.map((p,i)=>(
                       <tr key={p.id} style={{background:i%2===0?C.white:C.gray}}>
                         <td style={styles.td}>{i+1}</td>
-                        <td style={styles.td}>{fmtDate(p.date)}</td>
+                        <td style={styles.td}><QopWhen p={p}/></td>
                         <td style={{...styles.td,color:C.green,fontWeight:700}}>{SAR(p.amount)}</td>
                         <td style={styles.td}>{p.note||"—"}</td>
                       </tr>
@@ -3424,7 +3516,7 @@ function ContractsPage({contracts,investors,settings,onDelete,onRestore,onUpdate
               ["المبلغ النقدي","amount","number"],["الإجمالي (بالفائدة)","totalInst","number"],["القسط الشهري","instAmt","number"],
               ["تاريخ العقد","date","date"],["تاريخ أول قسط","firstInst","date"]].map(([l,k,t])=>(
               <div key={k}>
-                <label style={{fontSize:14,fontWeight:700,color:C.ink2,display:"block",marginBottom:4}}>{l}</label>
+                <label style={{fontSize:14,fontWeight:700,color:C.ink2,display:"block",marginBottom:4}}>{editC&&editC.oldProg&&(k==="firstInst"||k==="date"||k==="totalInst")?l+" (عند النقل)":l}</label>
                 <input style={styles.input} type={t} value={editForm[k]||""} onChange={e=>setEditForm(f=>({...f,[k]:e.target.value}))}/>
               </div>
             ))}
@@ -12894,7 +12986,7 @@ const qltSchedule=(c,pl)=>{
   const total=+c.totalInst||0, ia=(+c.instAmt||0)||total;const inst=[];
   if(!(total>0)||!c.firstInst)return inst;
   const n=Math.ceil(total/ia-1e-9);
-  for(let k=0;k<n;k++){const amt=Math.min(ia,total-ia*k);const date=qltAddMonths(c.firstInst,k);inst.push({no:k+1,date,cyc:qltCycEnd(date),amt,paid:0,un:amt,pd:""});}
+  const _o=qopOf(c);for(let k=0;k<n;k++){const amt=Math.min(ia,total-ia*k);let date=qltAddMonths(c.firstInst,k);if(_o&&_o.first)date=qopDay(_o,date);inst.push({no:k+1,date,cyc:qltCycEnd(date),amt,paid:0,un:amt,pd:""});}
   // قاعدة عبدالله (15/12/2026): كل سداد يبقى في شهره بمبلغه كامل، ما تنتقل الزيادة لشهر ثاني.
   // الشهر اللي ما دخل فيه شي يطلع «لم يسدد»، والمتأخر يُحسب على الإجمالي (المستحق − كل المسدد) في qltBuildRows.
   _arr(pl).slice().sort((a,b)=>String(a.date||"").localeCompare(String(b.date||""))).forEach(p=>{
@@ -12960,7 +13052,7 @@ const qltBuildRows=(contracts,investors,payments,doneIds,cut)=>{
     const inst=qltScheduleDue(c,pl,doneSet);
     // المتأخر على الإجمالي: (الأقساط اللي حلت لين تاريخ القطع) − كل الواصل. والأشهر = الأشهر اللي مكتوب قدامها «لم يسدد»
     const dcut=qltDueOf(cut);const dueToCut=inst.filter(i=>i.date&&i.date<=dcut).reduce((s,i)=>s+i.amt,0);
-    const late=Math.max(0,dueToCut-paid);
+    const late=qopLate(c,paid,dcut,Math.max(0,dueToCut-paid));
     rows.push({c,id,opp:o,client:String(c.client||"").trim(),key:qltNorm(c.client),num:reportContractNumber(c),total,ia,paid,remaining:Math.max(0,total-paid),gc:gBy[qltNorm(c.client)]||null,late:late>0.001?late:0,months:late>0.001?Math.ceil(late/(ia||late)-1e-9):0,inst,pays:pl,lastPay:pl.length?pl[pl.length-1]:null,phone:qltPhone(c),idNum:String(c.idNum||"")});
   });
   return rows;
@@ -13226,7 +13318,7 @@ const QCF2_CSS=`.qcf2{font-family:"IBM Plex Sans Arabic",Tajawal,Arial,sans-seri
 .qcf2-b{all:unset;cursor:pointer;border:1px solid rgba(233,198,117,.55);color:#f3d58f;border-radius:11px;padding:9px 15px;font-weight:900;font-size:14px;background:rgba(255,255,255,.04);font-family:inherit;text-align:center}
 .qcf2-b.g{background:linear-gradient(140deg,#e9c675,#c8922a);color:#0b1d2d;border-color:#e9c675}
 .qcf2-b[disabled]{opacity:.6;cursor:wait}
-.qcf2-strip{position:relative;margin-top:18px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:rgba(255,255,255,.05);border:1px solid rgba(233,198,117,.3);border-radius:14px}
+.qcf2-strip{position:relative;margin-top:18px;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));background:rgba(255,255,255,.05);border:1px solid rgba(233,198,117,.3);border-radius:14px}
 .qcf2-strip div{text-align:center;padding:12px 8px}
 .qcf2-strip div+div{border-right:1px solid rgba(233,198,117,.25)}
 .qcf2-strip small{display:block;color:#b9c6d3;font-weight:800;font-size:13px}
@@ -13258,7 +13350,7 @@ const QCF2_CSS=`.qcf2{font-family:"IBM Plex Sans Arabic",Tajawal,Arial,sans-seri
 .qcf2-edit{all:unset;cursor:pointer;display:block;text-align:center;border:1.5px solid #0b2138;border-radius:10px;padding:7px;font-weight:900;font-size:13.5px;margin-top:10px;color:#0b2138;font-family:inherit;box-sizing:border-box;width:100%}
 @media(max-width:900px){.qcf2-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:620px){.qcf2-hero{padding:16px}.qcf2-id h2{font-size:21px}.qcf2-mono{width:50px;height:50px;font-size:18px}.qcf2-meta{gap:8px;font-size:12.5px}
-.qcf2-strip{grid-template-columns:repeat(2,minmax(0,1fr))}.qcf2-strip div:first-child{grid-column:span 2}.qcf2-strip div+div{border-right:0}.qcf2-strip div{border-top:1px solid rgba(233,198,117,.25)}.qcf2-strip div:first-child{border-top:0}.qcf2-strip b{font-size:21px}
+.qcf2-strip{grid-template-columns:repeat(2,minmax(0,1fr))}.qcf2-strip div+div{border-right:0}.qcf2-strip div{border-top:1px solid rgba(233,198,117,.25)}.qcf2-strip div:nth-child(-n+2){border-top:0}.qcf2-strip b{font-size:21px}
 .qcf2-acts{width:100%;display:grid;grid-template-columns:1fr 1fr}.qcf2-b{padding:9px 6px;font-size:13px}.qcf2-paper{padding:8px}.qcf2-seg button{padding:7px 10px;font-size:13px}}
 `;
 function ClientStatementPage({contracts, allContracts, investors, payments, doneIds, initialKey, toast, collectionFollowups, setCollectionFollowups, logAct, onEditData, crumb, pastClients, setPastClients, pastClientsReady=true, hiddenClientMatcher=null, initialMode="act"}){
@@ -13308,7 +13400,8 @@ function ClientStatementPage({contracts, allContracts, investors, payments, done
     const lbl=l=>l.some(qltHard)?(l.some(r=>!qltHard(r)&&r.late>0)?"المتعثر والمتأخر":"المتعثر (كامل المتبقي)"):"المتأخر حتى "+qltDueDM(cut);
     const idn=rs.map(r=>r.idNum).find(Boolean)||"";
     const idMasked=idn.length>6?idn.slice(0,3)+"••••"+idn.slice(-3):(idn||"—");
-    const allPays=rs.flatMap(r=>r.pays.map(p=>({p,r}))).sort((a,b)=>String(b.p.date||"").localeCompare(String(a.p.date||"")));
+    const opB={};rs.forEach(r=>{const o=qopOf(r.c);if(o)opB[r.id]=o;});const opSum=rs.reduce((s,r)=>s+(opB[r.id]?opB[r.id].paid:0),0),opN=rs.reduce((s,r)=>s+(opB[r.id]?opB[r.id].pays.length:0),0);
+    const allPays=rs.flatMap(r=>(opB[r.id]?opB[r.id].pays:[]).concat(r.pays).map(p=>({p,r}))).sort((a,b)=>String(b.p.date||"").localeCompare(String(a.p.date||"")));
     const fileName="كشف_"+sel.name.replace(/[\\/:*?"<>|]/g,"").replace(/\s+/g,"_")+".pdf";
     const stOf=i=>i.un<0.01?[i.extra>0.01?"مسدد +"+NUM(i.extra)+" زيادة":"مسدد","p"]:i.date<=dcut?[i.paid>0?"جزئي — لم يسدد "+NUM(i.un):"لم يسدد","l"]:i.date<=curEnd?[i.paid>0?"مسدد جزئياً":"الدورة الحالية","u"]:[i.paid>0?"مسدد جزئياً":"قادم","u"];
     const readyBlob=pdfReady&&pdfReady.key===sel.key?pdfReady.blob:null;
@@ -13340,11 +13433,11 @@ function ClientStatementPage({contracts, allContracts, investors, payments, done
     const miss=fields.filter(f=>!f[1]).map(f=>f[0]);const compl=Math.round((fields.length-miss.length)/fields.length*100);
     const initials=sel.name.split(/\s+/).filter(Boolean).slice(0,2).map(x=>x.charAt(0)).join(" ");
     const oppsL=[...new Set(rs.map(r=>qltOppLabel(r.opp)))].join("، ");
-    const firstD=rs.map(r=>String(r.c.date||"")).filter(Boolean).sort()[0]||"";
+    const firstD=rs.map(r=>String((opB[r.id]&&opB[r.id].date)||r.c.date||"")).filter(Boolean).sort()[0]||"";
     const curDue=rs.reduce((s,r)=>s+r.inst.filter(i=>i.cyc===curEnd).reduce((t,i)=>t+i.amt,0),0);
     const curPaid=rs.reduce((s,r)=>s+r.inst.filter(i=>i.cyc===curEnd).reduce((t,i)=>t+i.paid,0),0);
     const monthly=rs.reduce((s,r)=>s+(+r.ia||0),0);
-    const dueCut=rs.reduce((s,r)=>s+r.inst.filter(i=>i.date&&i.date<=dcut).reduce((t,i)=>t+i.amt,0),0);
+    const dueCut=rs.reduce((s,r)=>{const d=qopDue(r.c,dcut);return s+(d?d.due:r.inst.filter(i=>i.date&&i.date<=dcut).reduce((t,i)=>t+i.amt,0));},0);
     const cntL=mode==="done"?(rs.length===1?"عقد واحد منتهي":rs.length===2?"عقدين منتهيين":rs.length+" عقود منتهية"):(rs.length===1?"عقد واحد قائم":rs.length===2?"عقدين قائمين":rs.length+" عقود قائمة");
     const jump=k=>{try{const el=sheetRef.current&&sheetRef.current.querySelectorAll(".qst-pg")[k];if(el)el.scrollIntoView({behavior:"smooth",block:"start"});}catch(e){}};
     const callC=()=>{if(!ph){say("لا يوجد رقم جوال مسجل","warn");return;}window.location.href="tel:"+ph;};
@@ -13357,10 +13450,12 @@ function ClientStatementPage({contracts, allContracts, investors, payments, done
           <div className="qcf2-meta"><span>الهوية <b><bdi>{idFull||"—"}</bdi></b></span><span>الجوال <b><bdi>{ph||"—"}</bdi></b></span>{qltGuars(rs).map((g,i)=><span key={"g"+i}>الكفيل <b>{g.name||"—"}</b>{g.phone?<> <a href={"tel:"+g.phone} style={{color:"#e0b85c",fontWeight:900}}><bdi>{g.phone}</bdi></a></>:null}</span>)}<span>{cntL} · {oppsL}</span>{firstD&&<span>عميل من {firstD.slice(5,7)}/{firstD.slice(0,4)}</span>}</div></div></div>
         <div className="qcf2-acts"><button type="button" className="qcf2-b" onClick={callC}>اتصال</button><button type="button" className="qcf2-b" onClick={waC}>واتساب</button><button type="button" className="qcf2-b" onClick={savePdf} disabled={!!busy}>{busy==="pdf"?"جاري التجهيز…":"حفظ الكشف PDF"}</button><button type="button" className="qcf2-b g" onClick={sharePdf} disabled={!!busy}>{readyBlob?"إرسال الكشف واتساب":"جاري تجهيز الكشف…"}</button></div></div>
         <div className="qcf2-strip">
-          <div><small>الإجمالي</small><b>{NUM(T)}</b><i>{rs.length===1?"عقد واحد":rs.length===2?"عقدين":rs.length+" عقود"}</i></div>
-          <div className="g"><small>المسدد</small><b>{NUM(P)}</b><i>{allPays.length} {allPays.length>=3&&allPays.length<=10?"دفعات":"دفعة"}</i></div>
+          {(()=>{const v=rs.map(r=>opB[r.id]?opB[r.id].cash:r.c.contractType==="migrated"?0:+r.c.amount||0),miss=v.filter(x=>!(x>0)).length,sum=v.reduce((a,x)=>a+x,0),o=opB[rs[0].id];
+            return <div><small>النقد</small><b>{sum>0?NUM(sum):"—"}</b><i>{miss?(sum>0?"ناقص نقد "+miss+(miss===1?" عقد":" عقود"):"غير مسجل"):rs.length===1?"عقد "+qltShowDate((o&&o.date)||rs[0].c.date):"مجموع العقود"}</i></div>;})()}
+          <div><small>الإجمالي</small><b>{NUM(T+opSum)}</b><i>{rs.length===1?"عقد واحد":rs.length===2?"عقدين":rs.length+" عقود"}</i></div>
+          <div className="g"><small>المسدد</small><b>{NUM(P+opSum)}</b><i>{opSum>0?"القديم "+NUM(opSum)+" + الجديد "+NUM(P):allPays.length+" "+(allPays.length>=3&&allPays.length<=10?"دفعات":"دفعة")}</i></div>
           <div><small>المتبقي</small><b>{NUM(R)}</b><i>{mode==="done"?"منتهي":"قسط "+NUM(monthly)+" بالشهر"}</i></div>
-          <div className={L>0?"r":""}><small>{lbl(rs)}</small><b>{NUM(L)}</b><i>{mode==="done"?"العقود منتهية":hardN?"متأخر "+qltMonthsText(Math.max(...rs.map(r=>+r.months||0)))+" · فات موعده "+NUM(missL):"المستحق "+NUM(dueCut)+" − الواصل "+NUM(P)}</i></div>
+          <div className={L>0?"r":""}><small>{lbl(rs)}</small><b>{NUM(L)}</b><i>{mode==="done"?"العقود منتهية":hardN?"متأخر "+qltMonthsText(Math.max(...rs.map(r=>+r.months||0)))+" · فات موعده "+NUM(missL):"المستحق "+NUM(dueCut)+" − الواصل "+NUM(P+opSum)}</i></div>
           <div className="gd"><small>قسط الدورة الحالية</small><b>{NUM(mode==="done"?0:curDue)}</b><i>{mode==="done"?"ما عليه أقساط":curPaid>=curDue&&curDue>0?"مسدد":curPaid>0?"مسدد منه "+NUM(curPaid):"يتسجل يوم "+qltShowDate(curEnd).slice(0,5)}</i></div>
         </div></section>
       <div className="qcf2-grid"><div className="qcf2-main"><div className="qcf2-paper">
@@ -13368,7 +13463,7 @@ function ClientStatementPage({contracts, allContracts, investors, payments, done
       <div className="qst-wrap"><div className="qst-sheet" ref={sheetRef}>
         {(()=>{
           const multi=rs.length>1, nPg=multi?rs.length+1:1;
-          const cashOf=r=>(r.c.contractType==="migrated"||!(+r.c.amount>0))?null:+r.c.amount;
+          const cashOf=r=>opB[r.id]?opB[r.id].cash:(r.c.contractType==="migrated"||!(+r.c.amount>0))?null:+r.c.amount;
           const cashAll=rs.reduce((s,r)=>s+(cashOf(r)||0),0), anyMig=rs.some(r=>cashOf(r)===null);
           const Head=({title,sub})=><>
             <QLetterhead title={title} lines={[sub,"تاريخ الإصدار "+qltShowDate(today),"المستحق محسوب حتى قسط "+qltDueDM(cut)+"/"+dcut.slice(0,4)]}/>
@@ -13380,15 +13475,16 @@ function ClientStatementPage({contracts, allContracts, investors, payments, done
             <div><b>{NUM(rem!=null?rem:Math.max(0,t-p))}</b><small>المتبقي</small></div>
             <div className={l>0?"r":""}><b>{NUM(l)}</b><small>{lb}</small></div></div>;
           const Ft=({n})=><div className="qst-ft">{nPg>1?"صفحة "+n+" من "+nPg+" · ":""}يشمل الكشف السدادات المسجلة في النظام حتى تاريخ الإصدار. لأي استفسار تواصل مع مؤسسة قمة الفرصة التجارية.</div>;
-          const PaysTbl=({list,showC})=><table><thead><tr><th>التاريخ</th>{showC?<th>العقد</th>:null}<th>البيان</th><th>المبلغ</th></tr></thead><tbody>
-            {list.length?list.map(({p,r},i)=><tr key={(p.id||"")+"_"+i}><td>{qltShowDate(p.date)}</td>{showC?<td>{r.num}</td>:null}<td>{p.note||"سداد"}</td><td>{NUM(p.amount)}</td></tr>):<tr><td colSpan={showC?4:3}>لا توجد سدادات مسجلة</td></tr>}
+          const PaysTbl=({list,showC})=><table><thead><tr><th>الدورة والتاريخ</th>{showC?<th>العقد</th>:null}<th>البيان</th><th>المبلغ</th></tr></thead><tbody>
+            {list.length?list.map(({p,r},i)=><tr key={(p.id||"")+"_"+i}><td><QopWhen p={p}/></td>{showC?<td>{r.num}</td>:null}<td>{p.note||"سداد"}</td><td>{NUM(p.amount)}</td></tr>):<tr><td colSpan={showC?4:3}>لا توجد سدادات مسجلة</td></tr>}
           </tbody></table>;
-          const pages=rs.map((r,k)=>{const cash=cashOf(r);const n=r.inst.length;return <div className="qst-pg" key={r.id}>
+          const pages=rs.map((r,k)=>{const cash=cashOf(r);const op=opB[r.id],sc=op&&op.first?qopSchedule(r.c,r.pays,op):null,inst=sc?sc.rows:r.inst,n=sc?sc.n:inst.length;return <div className="qst-pg" key={r.id}>
             <Head title={multi?"كشف حساب عقد "+r.num:"كشف حساب عميل"} sub={multi?"العقد "+(k+1)+" من "+rs.length:""}/>
-            <div className="qst-ch"><h3>عقد {r.num}{r.ended?" (منتهي)":""} · {qltOppLabel(r.opp)} · بتاريخ {qltShowDate(r.c.date)} · {n} {n>=3&&n<=10?"أقساط":"قسط"} × {NUM(r.ia)}</h3></div>
-            <Boxes cash={cash} mig={cash===null} t={r.total} p={r.paid} l={qltAmt(r)} lb={lbl([r])} rem={r.remaining}/>
+            <div className="qst-ch"><h3>عقد {r.num}{r.ended?" (منتهي)":""} · {qltOppLabel(r.opp)} · بتاريخ {qltShowDate((opB[r.id]&&opB[r.id].date)||r.c.date)} · {opB[r.id]&&opB[r.id].first?"أول قسط "+qltShowDate(opB[r.id].first)+" · ":""}{n} {n>=3&&n<=10?"أقساط":"قسط"} × {NUM(r.ia)}</h3></div>
+            <Boxes cash={cash} mig={cash===null} t={r.total+(opB[r.id]?opB[r.id].paid:0)} p={r.paid+(opB[r.id]?opB[r.id].paid:0)} l={qltAmt(r)} lb={lbl([r])} rem={r.remaining}/>
             <table><thead><tr><th>م</th><th>الاستحقاق</th><th>القسط</th><th>المسدد</th><th>تاريخ السداد</th><th>الحالة</th></tr></thead><tbody>
-              {r.inst.map(i=>{const [t,cl]=stOf(i);return <tr key={i.no}><td>{i.no}</td><td>{qltShowDate(i.date)}</td><td>{NUM(i.amt)}</td><td>{NUM(i.paid)}</td><td>{i.pd?qltShowDate(i.pd):"—"}</td><td className={"qst-"+cl}>{t}</td></tr>;})}
+              {inst.map((i,q)=>{const [t,cl]=i.x?["مسدد","p"]:stOf(i),pl=i.pl;return <tr key={q}><td>{i.no}</td><td>{i.x||qltShowDate(i.date)}</td><td>{i.x?"—":NUM(i.amt)}</td><td>{NUM(i.paid)}</td><td>{pl?(pl.length?pl.map((p,z)=><div key={z}>{qltShowDate(p.date)}{pl.length>1?" · "+NUM(p.amount):""}</div>):"—"):i.pd?qltShowDate(i.pd):"—"}</td><td className={"qst-"+cl}>{t}</td></tr>;})}
+              {sc&&!r.ended&&r.remaining>0.01&&sc.end<=dcut?<tr><td>—</td><td>بعد المدة</td><td>—</td><td>0</td><td>—</td><td className="qst-u">مفتوح · الباقي {NUM(r.remaining)}</td></tr>:null}
             </tbody></table>
             {!multi&&<><div className="qst-ch"><h3>السدادات المسجلة</h3></div><PaysTbl list={allPays} showC={false}/></>}
             <Ft n={k+1}/>
@@ -13396,11 +13492,11 @@ function ClientStatementPage({contracts, allContracts, investors, payments, done
           if(multi)pages.push(<div className="qst-pg" key="__total">
             <Head title="كشف حساب عميل — الإجمالي" sub="جميع العقود"/>
             <div className="qst-ch"><h3>ملخص جميع العقود ({rs.length})</h3></div>
-            <Boxes cash={cashAll} mig={anyMig} t={T} p={P} l={L} lb={lbl(rs)} rem={R}/>
+            <Boxes cash={cashAll} mig={anyMig} t={T+opSum} p={P+opSum} l={L} lb={lbl(rs)} rem={R}/>
             <div className="qst-h4">تفصيل العقود</div>
             <table><thead><tr><th>العقد</th><th>الفرصة</th><th>التاريخ</th><th>القيمة نقداً</th><th>الإجمالي</th><th>المسدد</th><th>المتبقي</th><th>{hardN?"المتعثر / المتأخر":"المتأخر"}</th></tr></thead><tbody>
-              {rs.map(r=>{const cash=cashOf(r);return <tr key={r.id}><td>{r.num}</td><td>{qltOppLabel(r.opp)}</td><td>{qltShowDate(r.c.date)}</td><td>{cash===null?"— (مرحّل)":NUM(cash)}</td><td>{NUM(r.total)}</td><td>{NUM(r.paid)}</td><td>{NUM(r.remaining)}</td><td className={r.late>0?"qst-l":""}>{NUM(qltAmt(r))}</td></tr>;})}
-              <tr className="qst-tt"><td colSpan="3">الإجمالي</td><td>{NUM(cashAll)}</td><td>{NUM(T)}</td><td>{NUM(P)}</td><td>{NUM(R)}</td><td className={L>0?"qst-l":""}>{NUM(L)}</td></tr>
+              {rs.map(r=>{const cash=cashOf(r);return <tr key={r.id}><td>{r.num}</td><td>{qltOppLabel(r.opp)}</td><td>{qltShowDate((opB[r.id]&&opB[r.id].date)||r.c.date)}</td><td>{cash===null?"— (مرحّل)":NUM(cash)}</td><td>{NUM(r.total+(opB[r.id]?opB[r.id].paid:0))}</td><td>{NUM(r.paid+(opB[r.id]?opB[r.id].paid:0))}</td><td>{NUM(r.remaining)}</td><td className={r.late>0?"qst-l":""}>{NUM(qltAmt(r))}</td></tr>;})}
+              <tr className="qst-tt"><td colSpan="3">الإجمالي</td><td>{NUM(cashAll)}</td><td>{NUM(T+opSum)}</td><td>{NUM(P+opSum)}</td><td>{NUM(R)}</td><td className={L>0?"qst-l":""}>{NUM(L)}</td></tr>
             </tbody></table>
             <div className="qst-h4">السدادات المسجلة</div>
             <PaysTbl list={allPays} showC={true}/>
@@ -14374,14 +14470,18 @@ function qesBuild({contracts,investors,payments,doneIds,settings,txList}){
     const sd=mv[mv.length-1].date,key=qcalPayKey(sd),early=!!last&&qltCycEnd(last)>key;
     if(!(disc>0.01||early))return;
     const old=c.contractType==="migrated"||!!c.isOldContract||!(+c.amount>0);
+    const oe=qopOf(c);if(oe&&oe.first&&!(disc>0.01)&&qltAddMonths(oe.first,Math.ceil(oe.total/ia-1e-9)-1)<=sd)return; // خلص بموعده الأصلي أو بعده وبدون خصم: مو سداد مبكر
     const r={c,id,num:String(reportContractNumber(c)),client:String(c.client||"").trim(),opp:opp[String(c.investorId)],date:String(c.date||"").slice(0,10),sd,key,total,rec,paid,dep,deps:dp,disc,n,last,early,closed,old,moves:mv,
       typo:(dp.find(x=>x.typo)||{}).typo||"",left:last?Math.max(0,Math.round(qesDays(sd,last)/30.44)):0};
-    if(!old){
-      const cash=+c.amount,k=calcC(c,settings||{}),profit=total-cash,his=+k.inst||0,acc=+k.acc||0;
-      const fee=qCardFee(c)||(qIsCardsGoods(c.goods)?cash/5000*50:0);
-      const full=profit-fee-his-acc,net=rec-cash-fee-his-acc,held=Math.max(1,Math.round(qesDays(c.date,sd)/30.44));
-      Object.assign(r,{cash,profit,his,acc,fee,full,net,held,fm:full/n,em:net/held,pct:profit>0?disc/profit:0,lim:profit>0?1-(his+acc)/profit:.7});
-      r.good=r.em>r.fm;r.over=r.pct>=QES_RED-1e-9;r.loss=r.pct>r.lim+1e-9;
+    const op=qopOf(c);
+    if(op){const N=Math.max(1,Math.ceil(op.total/ia-1e-9)),L2=op.first?qltAddMonths(op.first,N-1):last;
+      Object.assign(r,{total:op.total,rec:rec+op.paid,opPaid:op.paid,date:op.date||r.date,n:N,last:L2,left:L2?Math.max(0,Math.round(qesDays(sd,L2)/30.44)):0,lateBy:L2&&L2<sd?Math.round(qesDays(L2,sd)/30.44):0});}
+    if(!old||op){
+      const cash=op?op.cash:+c.amount,k=op?{}:calcC(c,settings||{}),profit=r.total-cash,his=op?profit*0.2:+k.inst||0,acc=op?profit*0.1:+k.acc||0,total=r.total,rec=r.rec,n=r.n;r.calc=true;
+      const fee=op?(qIsCardsGoods(op.goods)?cash/5000*50:0):qCardFee(c)||(qIsCardsGoods(c.goods)?cash/5000*50:0);
+      const full=profit-fee-his-acc,net=rec-cash-fee-his-acc,held=Math.max(1,Math.round(qesDays(op?r.date:c.date,sd)/30.44));
+      Object.assign(r,{cash,profit,his,acc,fee,full,net,held,fm:full/n,em:net/held,pct:profit>0?Math.max(0,disc)/profit:0,lim:profit>0?1-(his+acc)/profit:.7});
+      r.good=r.em>=r.fm-0.005;r.over=r.pct>=QES_RED-1e-9;r.loss=r.pct>r.lim+1e-9;
     }
     rows.push(r);
   });
@@ -14395,37 +14495,37 @@ function QmrEarly({data}){
   const M=all.filter(r=>mon==="all"||r.key===mon),N=M.filter(r=>r.closed&&!r.old),O=M.filter(r=>r.closed&&r.old),W=M.filter(r=>!r.closed);
   const good=N.filter(r=>r.good),bad=N.filter(r=>!r.good),over=N.filter(r=>r.over);
   const nq=qltNorm(q),hit=r=>!nq||qltNorm(r.client).includes(nq)||r.num.includes(nq);
+  const K=f==="old"?O.filter(r=>r.calc):N,kg=K.filter(r=>r.good);
   const base=f==="good"?good:f==="bad"?bad:f==="over"?over:f==="old"?O:f==="wait"?W:N,L=base.filter(hit);
   const tabs=[["all","الكل",N.length],["good","أفضل",good.length],["bad","أسوأ",bad.length],["over","الخصم 50% وفوق",over.length],["wait","ما انقفلت بعد",W.length],["old","عقود البرنامج القديم",O.length]];
   const Line=({l,v,s,c})=><div className={"qes-l "+(c||"")}><span>{l}{s?<small>{s}</small>:null}</span><b>{v}</b></div>;
   const Det=({r})=><div className="qes-d">
-    {!r.old?<div className="qes-two">
+    {r.calc?<div className="qes-two">
       <div className="qes-bx"><h5>لو كمّل مدته</h5><Line l="الإجمالي" v={qmrN(r.total)}/><Line l="النقدي" v={qmrN(-r.cash)}/>{r.fee?<Line l="فرق البطاقات" v={qmrN(-r.fee)}/>:null}<Line l="نسبتك 20%" v={qmrN(-r.his)}/><Line l="المحاسب 10%" v={qmrN(-r.acc)}/><Line c="t" l="صافي المستثمر" v={qmrN(r.full)}/><Line c="m" l="بالشهر" s={"على "+r.n+" شهر"} v={qmrN(r.fm)}/></div>
       <div className={"qes-bx "+(r.good?"g":"r")}><h5>بالسداد المبكر</h5><Line l="المستلم" v={qmrN(r.rec)}/><Line l="النقدي" v={qmrN(-r.cash)}/>{r.fee?<Line l="فرق البطاقات" v={qmrN(-r.fee)}/>:null}<Line l="نسبتك 20%" v={qmrN(-r.his)}/><Line l="المحاسب 10%" v={qmrN(-r.acc)}/><Line c="t" l="صافي المستثمر" v={qmrN(r.net)}/><Line c="m" l="بالشهر" s={"على "+r.held+" شهر"} v={qmrN(r.em)}/></div></div>:null}
     <div className="qes-bx"><h5>كيف تسدد</h5>
-      <Line l="تاريخ العقد" v={qltShowDate(r.date)}/><Line l="آخر مبلغ وصل" v={qltShowDate(r.sd)}/>{r.last?<Line l="كان ينتهي" v={qltShowDate(r.last)} s={r.left?"قبل موعده بـ "+r.left+" شهر":""}/>:null}
-      {r.paid?<Line l="أقساط وسداد مباشر" v={qmrN(r.paid)}/>:null}{r.deps.map((x,i)=><Line key={i} l={"من عقده الجديد "+x.via} s={qltShowDate(x.date)} v={qmrN(x.amt)}/>)}
-      <Line c={r.over?"t rd":"t"} l="الخصم" s={r.old?"":Math.round(r.pct*100)+"% من الربح"} v={r.disc>0.01?qmrN(r.disc):"بدون خصم"}/>
+      <Line l="تاريخ العقد" v={qltShowDate(r.date)}/><Line l="آخر مبلغ وصل" v={qltShowDate(r.sd)}/>{r.last?<Line l="كان ينتهي" v={qltShowDate(r.last)} s={r.left?"قبل موعده بـ "+r.left+" شهر":r.lateBy?"بعد موعده الأصلي بـ "+r.lateBy+" شهر":""}/>:null}
+      {r.paid?<Line l="أقساط وسداد مباشر" v={qmrN(r.paid)}/>:null}{r.opPaid?<Line l="أقساط في البرنامج القديم" v={qmrN(r.opPaid)}/>:null}{r.deps.map((x,i)=><Line key={i} l={"من عقده الجديد "+x.via} s={qltShowDate(x.date)} v={qmrN(x.amt)}/>)}
+      <Line c={r.over?"t rd":"t"} l="الخصم" s={!r.calc?"":Math.round(r.pct*100)+"% من الربح"} v={r.disc>0.01?qmrN(r.disc):"بدون خصم"}/>
       {r.over?<p className="r">{r.loss?"الخصم أكل كل ربح المستثمر، وطلع خسران.":"الخصم نص الربح أو أكثر."}</p>:null}
       {r.typo?<p>الخصم مسجل على رقم {r.typo}، وهو للعقد {r.num}.</p>:null}
       {!r.closed?<p>ما تسجل عليه «سداد وإنهاء»، فما يدخل في المجاميع.</p>:null}
-      {r.old?<p>عقد منقول من البرنامج القديم والنقدي ما هو مسجل فيه، فما ينحسب ربحه بالشهر.</p>:null}
+      {r.old?<p>{r.calc?"عقد من البرنامج القديم. الحسبة للعرض بس وما تدخل في الأرصدة.":"عقد من البرنامج القديم وما له بيانات نقدي، فما ينحسب ربحه بالشهر."}</p>:null}
       {QLT_MY_OPPS.has(r.opp)&&!r.old?<p>الفرصة لك، فصافي المستثمر لك.</p>:null}</div></div>;
-  const tg=r=>r.old?null:<span className={"qes-tg "+(r.good?"g":"r")}>{r.good?"أفضل":"أسوأ"}</span>;
+  const tg=r=>!r.calc?null:<span className={"qes-tg "+(r.good?"g":"r")}>{r.good?"أفضل":"أسوأ"}</span>;
   return <div className="qes"><style>{QES_CSS}</style>
     <div className="qmr-seg qes-mon"><button type="button" className={mon==="all"?"on":""} onClick={()=>setMon("all")}>كل الشهور</button>{months.map(k=><button type="button" key={k} className={mon===k?"on":""} onClick={()=>setMon(k)}>{qmrCycleName(k)}</button>)}</div>
-    <div className="qes-k"><div className="d"><small>سداد مبكر</small><b>{N.length}</b><em>عقد مقفل</em></div>
-      <div><small>أفضل بالشهر</small><b className="g">{good.length}</b><em>{bad.length} أسوأ</em></div>
-      <div><small>مجموع الخصم</small><b>{qmrN(qmrSum(N,r=>r.disc))}</b><em>{qmrSum(N,r=>r.profit)>0?Math.round(100*qmrSum(N,r=>r.disc)/qmrSum(N,r=>r.profit))+"% من ربحها":"—"}</em></div>
-      <div><small>صافي المستثمر</small><b>{qmrN(qmrSum(N,r=>r.net))}</b><em>بعد نسبتك والمحاسب</em></div>
-      <div><small>نسبتك 20%</small><b>{qmrN(qmrSum(N,r=>r.his))}</b><em>كاملة، ما ينقصها الخصم</em></div></div>
+    <div className="qes-k"><div className="d"><small>سداد مبكر</small><b>{K.length}</b><em>{f==="old"?"من البرنامج القديم":"عقد مقفل"}</em></div>
+      <div><small>أفضل بالشهر</small><b className="g">{kg.length}</b><em>{K.length-kg.length} أسوأ</em></div>
+      <div><small>مجموع الخصم</small><b>{qmrN(qmrSum(K,r=>r.disc))}</b><em>{qmrSum(K,r=>r.profit)>0?Math.round(100*qmrSum(K,r=>r.disc)/qmrSum(K,r=>r.profit))+"% من ربحها":"—"}</em></div>
+      <div><small>صافي المستثمر</small><b>{qmrN(qmrSum(K,r=>r.net))}</b><em>بعد نسبتك والمحاسب</em></div>
+      <div><small>نسبتك 20%</small><b>{qmrN(qmrSum(K,r=>r.his))}</b><em>كاملة، ما ينقصها الخصم</em></div></div>
     <div className="qes-f"><div>{tabs.map(([k,t,n])=><button type="button" key={k} className={(f===k?"on ":"")+(k==="over"&&n?"r":"")} onClick={()=>{setF(k);setOpen(null);}}>{t}<b>{n}</b></button>)}</div>
       <input className="qmr-in" value={q} onChange={e=>setQ(e.target.value)} placeholder="اسم العميل أو رقم العقد"/></div>
-    <div className="qes-t"><div className={"qes-r h"+(f==="old"?" o":"")}><span>العميل</span><span>الفرصة</span><span>تاريخ السداد</span>{f==="old"?<><span>الإجمالي</span><span>المستلم</span><span>الخصم</span></>:<><span>الخصم</span><span>من الربح</span><span>لو كمّل بالشهر</span><span>المبكر بالشهر</span><span>النتيجة</span></>}<span></span></div>
-      {L.map(r=><React.Fragment key={r.id}><div className={"qes-r"+(f==="old"?" o":"")+(open===r.id?" op":"")} role="button" tabIndex={0} onClick={()=>setOpen(open===r.id?null:r.id)} onKeyDown={e=>{if(e.key==="Enter")setOpen(open===r.id?null:r.id);}}>
+    <div className="qes-t"><div className="qes-r h"><span>العميل</span><span>الفرصة</span><span>تاريخ السداد</span>{<><span>الخصم</span><span>من الربح</span><span>لو كمّل بالشهر</span><span>المبكر بالشهر</span><span>النتيجة</span></>}<span></span></div>
+      {L.map(r=><React.Fragment key={r.id}><div className={"qes-r"+(open===r.id?" op":"")} role="button" tabIndex={0} onClick={()=>setOpen(open===r.id?null:r.id)} onKeyDown={e=>{if(e.key==="Enter")setOpen(open===r.id?null:r.id);}}>
         <span className="n"><b>{r.client}</b><small>عقد {r.num}</small></span><span data-l="الفرصة">الفرصة {r.opp}</span><span data-l="السداد">{qltShowDate(r.sd)}</span>
-        {f==="old"?<><span data-l="الإجمالي">{qmrN(r.total)}</span><span data-l="المستلم">{qmrN(r.rec)}</span><span data-l="الخصم"><b>{r.disc>0.01?qmrN(r.disc):"بدون"}</b></span></>
-        :r.old?<><span data-l="الخصم"><b>{qmrN(r.disc)}</b></span><span data-l="من الربح">—</span><span data-l="لو كمّل">—</span><span data-l="المبكر">—</span><span>—</span></>
+        {!r.calc?<><span data-l="الخصم"><b>{qmrN(r.disc)}</b></span><span data-l="من الربح">—</span><span data-l="لو كمّل">—</span><span data-l="المبكر">—</span><span>—</span></>
         :<><span data-l="الخصم"><b>{r.disc>0.01?qmrN(r.disc):"بدون"}</b></span><span data-l="من الربح"><b className={r.over?"red":""}>{Math.round(r.pct*100)}%</b></span><span data-l="لو كمّل بالشهر">{qesF(r.fm)}</span><span data-l="المبكر بالشهر"><b className={r.good?"g":"red"}>{qesF(r.em)}</b></span><span className="tg">{tg(r)}</span></>}
         <span className="ar">{open===r.id?"▴":"▾"}</span></div>{open===r.id?<Det r={r}/>:null}</React.Fragment>)}
       {!L.length?<div className="qmr-mut">ما فيه عقود هنا</div>:null}</div>
@@ -15995,6 +16095,9 @@ function App() {
   const saveNewContract = c=>{setContracts(p=>[...p,c]);addPastClientFromContract(c);logAct("إضافة","عقد",(""+c.num+" — "+c.client));};
   // تصحيح لمرة وحدة (15/12/2026 بموافقة عبدالله): سداد يوم الترحيل هو قسط يونيو، فأول قسط ينقدم شهر
   const fixMigratedFirstInst = fixes=>{setContracts(p=>p.map(c=>{const f=fixes[String(c.id)];return f&&c.firstInst===f.from?{...c,firstInst:f.to}:c;}));logAct("تعديل","عقود","تقديم أول قسط شهر لـ "+Object.keys(fixes).length+" عقود");};
+  // بيانات القديم (23/12): النقدي والسدادات في oldProg للعرض بس، وبيانات العميل والكفيل في الخانات الفاضية بس
+  const fillOldProg = map=>{setContracts(p=>p.map(c=>{const k=String(c.id);if(!(k in map))return c;const f=map[k];if(f.undo){const {oldProg,...x}=c;Object.keys(f.undo).forEach(q=>{if(x[q]===f.undo[q])delete x[q];});return x;}
+    const x={...c};Object.keys(f.info||{}).forEach(q=>{if(qopEmpty(x[q]))x[q]=f.info[q];});if(f.op)x.oldProg=f.op;return x;}));logAct("تعديل","عقود","بيانات البرنامج القديم لـ "+Object.keys(map).length+" عقد مرحّل");};
   const updateContract = updated=>{setContracts(p=>p.map(c=>c.id===updated.id?updated:c));logAct("تعديل","عقد",(""+updated.num+" — "+updated.client));};
   const deleteContract = id=>{const c=contracts.find(x=>x.id===id);setContracts(p=>p.map(x=>x.id===id?{...x,deleted:true}:x));logAct("حذف","عقد",(c?(""+c.num+" — "+c.client):""));};
   const restoreContract = id=>{const c=contracts.find(x=>x.id===id);const _td=todayLocal();setContracts(p=>p.map(x=>x.id===id?{...x,deleted:false,date:_td}:x));logAct("استرجاع","عقد",(c?(""+c.num+" — "+c.client+" — بتاريخ اليوم"):""));};
@@ -16003,7 +16106,7 @@ function App() {
 
   const financeCollection=<ApprovedFinancialCollection contracts={publicContracts} investors={publicInvestors} payments={publicPayments} setPayments={setPublicPayments} toast={toast} logAct={logAct} doneIds={doneIds} markDone={markDone} allContracts={publicAllContracts} onOpenLate={()=>setPage("followup")}/>;
   const contractsHub=<ContractsCenter key={"contracts-"+contractsEntry} initialTab={contractsEntry}
-    manageComp={<div className="q-embedded-contracts"><ContractsPage embedded contracts={allVisibleContracts} investors={publicInvestors} settings={settings} onDelete={deleteContract} onRestore={restoreContract} onUpdate={updateContract} payments={publicPayments} setPayments={setPublicPayments} toast={toast} completionAlert={completionAlert} setCompletionAlert={setCompletionAlert} onSaveNew={saveNewContract} setInvTxList={setPublicInvTxList} logAct={logAct} dailyOpen={dailyOpen} doneIds={doneIds} markDone={markDone} unmarkDone={unmarkDone} setPage={setPage}/></div>}
+    manageComp={<div className="q-embedded-contracts"><ContractsPage embedded onFillOld={fillOldProg} onBackup={exportBackup} contracts={allVisibleContracts} investors={publicInvestors} settings={settings} onDelete={deleteContract} onRestore={restoreContract} onUpdate={updateContract} payments={publicPayments} setPayments={setPublicPayments} toast={toast} completionAlert={completionAlert} setCompletionAlert={setCompletionAlert} onSaveNew={saveNewContract} setInvTxList={setPublicInvTxList} logAct={logAct} dailyOpen={dailyOpen} doneIds={doneIds} markDone={markDone} unmarkDone={unmarkDone} setPage={setPage}/></div>}
     newComp={<NewContractPage investors={publicInvestors} settings={settings} contracts={allVisibleContracts} onSave={saveNewContract} toast={toast} setInvTxList={setPublicInvTxList} payments={publicPayments} doneIds={doneIds} pastClients={pastClients}/>} 
     goodsComp={<GoodsPage embedded investors={publicInvestors} contracts={publicAllContracts} toast={toast} gsWrite={gsWrite}/>} 
     collectComp={financeCollection}
