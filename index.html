@@ -5372,7 +5372,7 @@ function JardPage({contracts,goodsContracts,goodsAllContracts,investors,settings
     saveOv(p=>({...p,[selMonth+"_snap"]:s,[selMonth+"_reason"]:r}));
   };
   const saveReason = () => saveOv(p=>({...p,[currentYM+"_reason"]:reasonDraft.trim()}));
-  const mLabel=ym=>{const[y,m]=ym.split("-");return"شهر "+parseInt(m)+" - "+y;};
+  const mLabel=ym=>qp2MLabel(ym);
   const cyc=ym=>{const d=getFiscalCycleDates(ym,_cd);return qp2DM(d.fromStr)+" – "+qp2DM(d.toStr);};
   const hist = [...new Set([currentYM,...Object.keys(overrides).filter(k=>/_(snap|missing)$/.test(k)).map(k=>k.replace(/_(snap|missing)$/,""))])].sort().reverse()
     .map(ym=>{const s=overrides[ym+"_snap"];return {ym,s,missing:+overrides[ym+"_missing"]||0};});
@@ -5384,10 +5384,10 @@ function JardPage({contracts,goodsContracts,goodsAllContracts,investors,settings
     <div className="qmp-jard-page qp2">
       <style>{QP2_CSS}</style>
       <div className="qp2-hd">
-        <div><small>المحفظة الشهرية · الجرد</small><h2>جرد دورة {cyc(selMonth)}</h2>
-          <div className="sub">{isLive?(snap?"معتمد "+String(snap.at).slice(0,10)+" · الأرقام المعروضة مباشرة":"مباشر · ينحفظ كلقطة ثابتة لما تعتمده"):"لقطة محفوظة "+(snap?String(snap.at).slice(0,10):"")}</div></div>
+        <div><small>المحفظة الشهرية · الجرد</small><h2>جرد {mLabel(selMonth)}</h2>
+          <div className="sub">{cyc(selMonth)} · {isLive?(snap?"معتمد "+String(snap.at).slice(0,10)+" · الأرقام المعروضة مباشرة":"مباشر · ينحفظ كلقطة ثابتة لما تعتمده"):"لقطة محفوظة "+(snap?String(snap.at).slice(0,10):"")}</div></div>
         <div className="qp2-act qp2-noprint">
-          <select className="qp2-sel" value={selMonth} onChange={e=>setSelMonth(e.target.value)}>{months.map(m=><option key={m} value={m}>{m===currentYM?"الدورة الحالية":"جرد "+cyc(m)}</option>)}</select>
+          <select className="qp2-sel" value={selMonth} onChange={e=>setSelMonth(e.target.value)}>{months.map(m=><option key={m} value={m}>{m===currentYM?"الدورة الحالية":"جرد "+mLabel(m)}</option>)}</select>
           <button type="button" className="qp2-btn" onClick={()=>window.print()}>طباعة</button>
           {isLive && <button type="button" className="qp2-btn gold" onClick={approve}>{snap?"إعادة اعتماد الجرد":"اعتماد الجرد"}</button>}
         </div>
@@ -6570,8 +6570,10 @@ const qp2Tone=p=>p==null?"":p>=80?"g":p>=60?"a":"r";
 const qp2DM=s=>{const p=String(s||"").slice(0,10).split("-");return p.length===3?p[2]+"/"+p[1]:"—";};
 const qp2EndOfYm=ym=>qltAddMonths(String(ym)+"-20",1);
 const qp2YmOfEnd=end=>qltAddMonths(end,-1).slice(0,7);
-// ym = شهر بداية الدورة. يعرض «شهر 20/12» (نهاية الدورة) مثل باقي البرنامج
-const qp2MLabel=ym=>{const p=String(ym||"").split("-");if(!p[0]||!p[1])return "—";const k=_qcAdd(p[0]+"-"+p[1]+"-20",1);return "شهر 20/"+k.slice(5,7)+(k.slice(0,4)!==String(new Date().getFullYear())?"/"+k.slice(0,4):"");};
+// ym = شهر بداية الدورة. يعرض «دورة 27/11» (يوم القسط) مثل باقي البرنامج
+const qp2MLabel=ym=>{const p=String(ym||"").split("-");if(!p[0]||!p[1])return "—";return "دورة 27/"+p[1]+(p[0]!==String(new Date().getFullYear())?"/"+p[0]:"");};
+// اسم الدورة من تاريخ نهايتها: «27/11»
+const qp2DueName=end=>qltDueDM(end);
 const qp2Range=end=>{const from=qltAddMonths(end,-1).slice(0,8)+"21";return qp2DM(from)+" – "+qp2DM(end);};
 const qp2Bar=(p,w)=>p==null?<span className="qp2-mut">—</span>:<span className="qp2-barw" style={w?{width:w}:null}><span className="qp2-bar"><i className={qp2Tone(p)} style={{width:Math.min(100,Math.max(p>0?3:0,p))+"%"}}/></span><b className={qp2Tone(p)}>{p}%</b></span>;
 
@@ -6772,7 +6774,7 @@ function MonthlyPortfolio({contracts, allContracts, investors, settings, payment
     const prevBase = _do.__base ? {..._do.__base} : null;
     setDailyOpen(p=>({...(p&&typeof p==="object"&&!Array.isArray(p)?p:{}), __base:{date:newBaseDate, amount:carried}, __prevBase:prevBase, __lastClosedYM:closeYM}));
     setClosing(false);
-    toast("تم إقفال دورة "+qp2MLabel(closeYM)+" — الرصيد المرحّل "+SAR(carried));
+    toast("تم إقفال "+qp2MLabel(closeYM)+" — الرصيد المرحّل "+SAR(carried));
   };
   const undoCloseCycle = () => {
     const _do = (dailyOpen && typeof dailyOpen==="object" && !Array.isArray(dailyOpen)) ? dailyOpen : {};
@@ -6895,7 +6897,7 @@ function qp2ListData(E,kind,opp){
   }else if(kind==="last"){
     L=_arr(E.lastL).map(x=>({...x,v:x.due,st:x.col>=x.due-0.01?"سدد":x.col>0?"سدد جزء":"ما سدد"}));
     cols=[["v","المستحق"],["col","الواصل"],["st","الحالة"]];
-    sub="دورة "+qp2Range(E.cut);
+    sub="دورة "+qp2DueName(E.cut)+" ("+qp2Range(E.cut)+")";
   }else if(kind==="rem"){
     E.rows.filter(r=>r.remaining>0.01).forEach(r=>L.push({...base(r),v:r.remaining}));
     cols=[["v","المتبقي"],["late","المتأخر / المتعثر"],["lastPay","آخر سداد"]];
@@ -6990,7 +6992,7 @@ function QP2Indicators({E,onOpen,onClose,onUndo,onPrint,monthClose,stmt}){
   return <div>
     {lst&&<QP2List E={E} kind={lst} stmt={stmt} onClose={()=>setLst(null)}/>}
     <div className="qp2-hd">
-      <div><small>المحفظة الشهرية · المؤشرات</small><h2>الدورة الحالية {qp2Range(E.curEnd)}</h2><div className="sub">{daysLeft===0?"اليوم يوم الإقفال":"باقي "+daysLeft+" يوم على الإقفال"}</div></div>
+      <div><small>المحفظة الشهرية · المؤشرات</small><h2>الدورة الحالية {qp2DueName(E.curEnd)}</h2><div className="sub">{qp2Range(E.curEnd)} · {daysLeft===0?"اليوم يوم الإقفال":"باقي "+daysLeft+" يوم على الإقفال"}</div></div>
       <div className="qp2-act">
         <button type="button" className="qp2-btn" onClick={onPrint}>طباعة</button>
         {onUndo && <button type="button" className="qp2-btn red" onClick={onUndo}>تراجع عن الإقفال</button>}
@@ -7002,7 +7004,7 @@ function QP2Indicators({E,onOpen,onClose,onUndo,onPrint,monthClose,stmt}){
         {E.credit>0&&<div role="button" tabIndex={0} onClick={()=>setShowCredit(v=>!v)} style={{marginTop:10,padding:"8px 10px",borderRadius:10,background:"#e7f6ec",border:"1px solid #bfe5cc",cursor:"pointer"}}><div style={{fontWeight:900,color:"#147a43",fontSize:18}}>{qp2Money(E.credit)}</div><div className="qp2-s" style={{margin:0}}>رصيد مقدم عند {E.creditN} عميل · سددوا أكثر من المستحق لين {qp2DM(E.curEnd)} · <u>{showCredit?"إخفاء الأسماء":"اضغط للأسماء"}</u></div>
           {showCredit&&<div style={{marginTop:8,borderTop:"1px solid #bfe5cc",paddingTop:6}}>{_arr(E.creditL).map((x,i)=><div key={i} style={{display:"flex",justifyContent:"space-between",gap:8,padding:"4px 0",fontSize:13,fontWeight:700,color:"#0b2138",borderBottom:"1px dashed #cfe9d8"}}><span>{x.client} <small style={{color:"#6b7280"}}>{x.num} · الفرصة {x.opp==null?"—":x.opp} · سدد {qp2Money(x.paid)} والمستحق لين {qp2DM(E.curEnd)} {qp2Money(x.due)}</small></span><b style={{color:"#147a43",whiteSpace:"nowrap"}}>{qp2Money(x.v)}</b></div>)}</div>}</div>}</div>
       <div className="qp2-card" {...ck("late")}><div className="qp2-t"><span>المتأخر 1 إلى 3 أشهر</span></div><div className="qp2-v gd">{qp2Money(E.late)}</div><div className="qp2-s">{E.lateN} عقد · أقساط ما سددوها لين قسط {qltDueDM(E.cut)} · ما تعتبر تعثر</div><Hint/></div>
-      <div className="qp2-card" {...ck("last")}><div className="qp2-t"><span>سداد أقساط آخر دورة</span></div><div className={"qp2-v "+qp2Tone(lastP)}>{lastP==null?"—":lastP+"%"}</div><div className="qp2-s">{qp2Money(E.last.col)} من {qp2Money(E.last.due)} · دورة {qp2Range(E.cut)}</div><Hint/></div>
+      <div className="qp2-card" {...ck("last")}><div className="qp2-t"><span>سداد أقساط آخر دورة</span></div><div className={"qp2-v "+qp2Tone(lastP)}>{lastP==null?"—":lastP+"%"}</div><div className="qp2-s">{qp2Money(E.last.col)} من {qp2Money(E.last.due)} · دورة {qp2DueName(E.cut)}</div><Hint/></div>
       <div className="qp2-card" {...ck("rem")}><div className="qp2-t"><span>المتبقي على العملاء</span></div><div className="qp2-v">{qp2Money(E.remaining)}</div><div className="qp2-s">العقود القائمة بس</div><Hint/></div>
     </div>
     <div className="qp2-g qp2-g4">
@@ -7012,7 +7014,7 @@ function QP2Indicators({E,onOpen,onClose,onUndo,onPrint,monthClose,stmt}){
       <div className="qp2-card ntop qp2-ck" onClick={()=>setLst("inv")}><div className="qp2-k">صافي مركز المستثمرين</div><div className="qp2-v">{qp2Money(E.sumInv.bal+E.sumInv.rem)}</div><div className="qp2-s">رصيد {qp2Money(E.sumInv.bal)} + متبقي {qp2Money(E.sumInv.rem)}</div><Hint/></div>
     </div>
     <div className="qp2-g qp2-g3">
-      <div className="qp2-card"><div className="qp2-t"><span>سداد آخر دورة لكل فرصة</span><b>{qp2Range(E.cut)}</b></div>
+      <div className="qp2-card"><div className="qp2-t"><span>سداد آخر دورة لكل فرصة</span><b>دورة {qp2DueName(E.cut)}</b></div>
         {E.lastOpp.map(x=><div className="qp2-orow" key={x.o}><span>الفرصة {x.o}</span>{qp2Bar(qp2Pct(x.col,x.due))}</div>)}
         {E.lastOpp.length===0 && <div className="qp2-mut">ما فيه أقساط في هالدورة</div>}</div>
       <div className="qp2-card"><div className="qp2-t"><span>نسبة السداد لآخر 4 دورات</span></div>
@@ -7265,9 +7267,9 @@ function QP2Bank({bankTx,setBankTx,investors,contracts,payments,doneIds,loans,se
 
   return <div>
     <div className="qp2-hd">
-      <div><small>المحفظة الشهرية · رصيد الحسابات</small><h2>البنوك · دورة {qp2Range(end)}</h2><div className="sub">{rows.length?"آخر حركة "+qp2DM(rows.reduce((m,t)=>{const d=qp2Ymd(t.date);return d>m?d:m;},"")):"ما فيه كشف مرفوع"}</div></div>
+      <div><small>المحفظة الشهرية · رصيد الحسابات</small><h2>البنوك · دورة {qp2DueName(end)}</h2><div className="sub">{qp2Range(end)} · {rows.length?"آخر حركة "+qp2DM(rows.reduce((m,t)=>{const d=qp2Ymd(t.date);return d>m?d:m;},"")):"ما فيه كشف مرفوع"}</div></div>
       <div className="qp2-act">
-        <select className="qp2-sel" value={end} onChange={e=>setEnd(e.target.value)}>{ends.map(e=><option key={e} value={e}>{"دورة "+qp2Range(e)}</option>)}</select>
+        <select className="qp2-sel" value={end} onChange={e=>setEnd(e.target.value)}>{ends.map(e=><option key={e} value={e}>{"دورة "+qp2DueName(e)+" ("+qp2Range(e)+")"}</option>)}</select>
         <button type="button" className="qp2-btn" onClick={onShowAll}>كل الحركات</button>
       </div>
     </div>
@@ -7336,7 +7338,7 @@ function DashboardKpiDetails({mode,onClose,targetRows,manualRows,candidates=[],o
   }).filter(r=>r.rows.length>0);
 
   const meta={
-    target:{title:"أقساط الشهر",eyebrow:"كشف الزبائن",desc:"أسماء الزبائن وأقساطهم المجدولة داخل دورة "+cycleLabel},
+    target:{title:"أقساط الشهر",eyebrow:"كشف الزبائن",desc:"أسماء الزبائن وأقساطهم المجدولة داخل دورة "+qltDueDM(qcalOpenKey())},
     remaining:{title:"باقي الأقساط",eyebrow:"كشف المتبقي",desc:"المبالغ غير المكتملة من أقساط الدورة"},
     done:{title:"المنجز منها",eyebrow:"كشف الإنجاز",desc:"الأقساط المكتملة بالكامل خلال الدورة"},
     progress:{title:"نسبة الإنجاز",eyebrow:"أداء المستثمرين",desc:"تحليل التحصيل والمتبقي لكل مستثمر"},
@@ -7423,7 +7425,7 @@ function DashboardKpiDetails({mode,onClose,targetRows,manualRows,candidates=[],o
       "@page{size:A4 portrait;margin:10mm}*{box-sizing:border-box}body{margin:0;background:#fff;color:#111;font-family:Tahoma,Arial,sans-serif}.actions{display:flex;gap:8px;margin-bottom:14px}.actions button{border:0;border-radius:8px;padding:9px 18px;font-weight:800;cursor:pointer}.print{background:#0b3559;color:#fff}.close{background:#eee;color:#333}"+
       "header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;border-bottom:2px solid #555;padding:0 0 10px;margin-bottom:10px;break-inside:avoid}header>div:first-child{flex:1;min-width:0}h1{margin:0 0 5px;font-size:21px;color:#111}header p{margin:0;font-size:11px;font-weight:700;line-height:1.7;overflow-wrap:anywhere}.brand{max-width:40%;text-align:left;font-size:11px;font-weight:900;line-height:1.6}.summary{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 12px;break-inside:avoid}.summary div{min-width:150px;border:1px solid #bbb;border-radius:7px;padding:8px 10px}.summary small{display:block;font-weight:700}.summary strong{display:block;margin-top:3px;font-size:17px}"+
       "table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:11px}thead{display:table-header-group}th{background:#1c2c38;color:#fff;padding:8px 3px;border:1px solid #444;text-align:center;font-weight:900;white-space:normal}td{padding:8px 4px;border:1px solid #aaa;text-align:center;font-weight:700;vertical-align:middle;line-height:1.6;overflow-wrap:anywhere}tbody tr:nth-child(even){background:#f6f6f6}.qkpi-col-name{text-align:right;font-size:12px;font-weight:900}.qkpi-col-investor{text-align:right}.qkpi-col-index,.qkpi-col-contract,.qkpi-col-amount,.qkpi-col-paid,.qkpi-col-remaining{font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate}.empty{padding:24px;color:#555}tr.grp td{background:#efe5cf!important;text-align:right;font-size:12px;font-weight:900;border-top:2px solid #b8862b}tr.sub td{background:#fff7e3!important;font-weight:900}tr.tot td{background:#1c2c38!important;color:#fff;font-weight:900}footer{margin-top:10px;color:#444;font-size:10px}@media screen{body{width:210mm;max-width:100%;margin:16px auto;padding:10mm}}@media print{.actions{display:none}body{print-color-adjust:exact;-webkit-print-color-adjust:exact}tr{break-inside:avoid;page-break-inside:avoid}}"+
-      "</style></head><body><div class='actions'><button class='print' onclick='window.print()'>طباعة الكشف</button><button class='close' onclick='window.close()'>إغلاق</button></div>"+qlhHtml(meta.title,["الدورة: "+cycleLabel+" · "+investorFilter,"النتائج: "+visibleRows.length])+"<section class='summary'><div><small>"+primaryLabel+"</small><strong>"+nf(primaryValue)+" ر.س</strong></div><div><small>"+secondaryLabel+"</small><strong>"+(mode==="done"?secondaryValue+" قسط":mode==="overdue"?secondaryValue+" عقد":nf(secondaryValue)+" ر.س")+"</strong></div></section><table>"+columns+"<thead><tr>"+head+"</tr></thead><tbody>"+(body||empty)+"</tbody></table><footer>تاريخ الطباعة: "+escapePrint(fmtDate(todayLocal()))+"</footer></body></html>");
+      "</style></head><body><div class='actions'><button class='print' onclick='window.print()'>طباعة الكشف</button><button class='close' onclick='window.close()'>إغلاق</button></div>"+qlhHtml(meta.title,["الدورة: "+qltDueDM(qcalOpenKey())+" ("+cycleLabel+")"+" · "+investorFilter,"النتائج: "+visibleRows.length])+"<section class='summary'><div><small>"+primaryLabel+"</small><strong>"+nf(primaryValue)+" ر.س</strong></div><div><small>"+secondaryLabel+"</small><strong>"+(mode==="done"?secondaryValue+" قسط":mode==="overdue"?secondaryValue+" عقد":nf(secondaryValue)+" ر.س")+"</strong></div></section><table>"+columns+"<thead><tr>"+head+"</tr></thead><tbody>"+(body||empty)+"</tbody></table><footer>تاريخ الطباعة: "+escapePrint(fmtDate(todayLocal()))+"</footer></body></html>");
     printWindow.document.close();
     printWindow.focus();
   };
@@ -7453,7 +7455,7 @@ function DashboardKpiDetails({mode,onClose,targetRows,manualRows,candidates=[],o
         <header className="qkpi-head">
           <button type="button" className="qkpi-close" onClick={onClose} aria-label="إغلاق">×</button>
           <div className="qkpi-head-copy"><span>{meta.eyebrow}</span><h2>{meta.title}</h2><p>{meta.desc}</p>{mode==="overdue"&&onUpdateContract&&<button type="button" onClick={()=>{setAddOpen(v=>!v);setAddQuery("");}} style={{marginTop:10,padding:"8px 16px",border:"1px solid #d9a63b",borderRadius:10,background:addOpen?"rgba(255,255,255,.12)":"linear-gradient(140deg,#e0b85c,#c8922a)",color:addOpen?"#f0cd72":"#141428",fontSize:15,fontWeight:900,cursor:"pointer"}}>{addOpen?"إغلاق الإضافة":"+ إضافة متعثر"}</button>}</div>
-          <div className="qkpi-cycle"><small>الدورة المالية</small><strong>{cycleLabel}</strong></div>
+          <div className="qkpi-cycle"><small>الدورة المالية</small><strong>{qltDueDM(qcalOpenKey())}</strong></div>
         </header>
 
         {mode!=="target"&&mode!=="remaining"&&<section className="qkpi-summary">
@@ -7539,7 +7541,7 @@ function Dashboard({contracts,onUpdateContract,onFixFirstInst,investors,settings
   const months=[...new Set(contracts.map(c=>getPeriod(qcalConDate(c))))].sort().reverse();
   if(!months.length){const now=new Date();months.push(now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0"));}
   const [sel,setSel]=useState(months[0]||"");
-  const mLabel=ym=>{const[y,m]=ym.split("-");return"شهر "+parseInt(m)+" - "+y;};
+  const mLabel=ym=>qp2MLabel(ym);
   const mc=contracts.filter(c=>getPeriod(qcalConDate(c))===sel);
   const tot=mc.reduce((a,c)=>{const r=calcC(c,settings);return{amt:a.amt+c.amount,profit:a.profit+r.profit,admin:a.admin+r.admin,acc:a.acc+r.acc,inst:a.inst+r.inst,net:a.net+r.net};},{amt:0,profit:0,admin:0,acc:0,inst:0,net:0});
 
@@ -7774,7 +7776,7 @@ function Dashboard({contracts,onUpdateContract,onFixFirstInst,investors,settings
         </div>
       )}
       <section className="qhv5-command" aria-label="ملخص الدورة">
-        <div className="qhv5-cycle"><span>دورة الشهر</span><strong>{cycleLabel}</strong><span className="qhv5-cal">▣</span></div>
+        <div className="qhv5-cycle"><span>دورة الشهر</span><strong>{qltDueDM(qcalOpenKey())}</strong><small style={{opacity:.75,marginInlineStart:8}}>{cycleLabel}</small><span className="qhv5-cal">▣</span></div>
         {promToday.length>0&&<button type="button" className="qhv5-promise-bar" onClick={()=>setPromOpenBox(true)}><i>◆</i><span><b>{promToday.length===1?"عندك وعد سداد اليوم":promToday.length===2?"عندك وعدين سداد اليوم":"عندك "+promToday.length+(promToday.length<=10?" وعود":" وعد")+" سداد اليوم"}</b><small>{promToday.slice(0,3).map(p=>p.name+" · "+SARf(p.amount)).join("   |   ")}{promToday.length>3?" وغيرهم":""}</small></span><em>افتح ←</em></button>}
         <div className="qhv5-kpis">
           <button type="button" className={"qhv5-kpi qhv5-kpi-prom"+(promToday.length?" has-today":"")} onClick={()=>setPromOpenBox(true)}>
@@ -7830,7 +7832,7 @@ function Dashboard({contracts,onUpdateContract,onFixFirstInst,investors,settings
                 <span style={{fontSize:38,fontWeight:800,lineHeight:1,letterSpacing:"-.5px"}}>{SARf(amt)}</span>
                 <span style={{fontSize:14,opacity:.92,fontWeight:700}}>ر.س · {cnt} قسط</span>
               </div>
-              <div className="q-monthly-installments-cycle" style={{fontSize:12,opacity:.9,marginTop:8,fontWeight:600}}>دورة {cycleLabel} · مرتبة حسب قيمة القسط</div>
+              <div className="q-monthly-installments-cycle" style={{fontSize:12,opacity:.9,marginTop:8,fontWeight:600}}>دورة {qltDueDM(qcalOpenKey())} · مرتبة حسب قيمة القسط</div>
               <div className="q-monthly-installments-summary">
                 <div><small>إجمالي الدورة</small><strong>{SARf(targetAmount)} ر.س</strong></div>
                 <div><small>تم إنجازه</small><strong>{SARf(doneAmount)} ر.س</strong></div>
@@ -7888,7 +7890,7 @@ function Dashboard({contracts,onUpdateContract,onFixFirstInst,investors,settings
                         e.stopPropagation();
                         const fmt=v=>(v||0).toLocaleString("en-US",{maximumFractionDigits:0});
                         let html="<html dir='rtl'><head><meta charset='utf-8'><title>اللي ما سددوا</title><style>*{font-family:Arial}body{padding:20px;color:#000}h2{text-align:center;margin-bottom:16px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #000;padding:8px 10px;text-align:right;font-weight:600}th{font-weight:900;border-bottom:2px solid #000}@media print{button{display:none!important}}</style></head><body>";
-                        html+="<h2>🚫 اللي ما سددوا — دورة "+cycleLabel+"</h2>";
+                        html+="<h2>🚫 اللي ما سددوا — دورة "+qltDueDM(qcalOpenKey())+"</h2>";
                         html+="<table><thead><tr><th>م</th><th>العميل</th><th>المستثمر</th><th>القسط</th><th>رقم العقد</th></tr></thead><tbody>";
                         unpaidRows.forEach((r,i)=>{
                           const c2=r.c;
@@ -11893,13 +11895,13 @@ function ApprovedFinancialCollection({contracts,investors,payments,setPayments,t
   const views=[["due","ما سدد",lists.due.length],["paid","سدد",lists.paid.length],["all","الكل",lists.all.length]];
   return <div className="qcl">
     <style>{QCL_CSS}</style>
-    <div className="qcl-top"><small>العقود · التحصيل</small><h2>تحصيل الدورة {sm(cycFrom)} – {sm(curEnd)}</h2>
-      <p>{curEnd>=today?(()=>{const a=today.split("-").map(Number),b=curEnd.split("-").map(Number);const n=Math.round((new Date(b[0],b[1]-1,b[2])-new Date(a[0],a[1]-1,a[2]))/86400000);return n===0?"اليوم إقفال الدورة":"باقي "+(n===1?"يوم واحد":n===2?"يومين":n<=10?n+" أيام":n+" يوم")+" على الإقفال";})():""}</p></div>
+    <div className="qcl-top"><small>العقود · التحصيل</small><h2>تحصيل دورة {qltDueDM(curEnd)}</h2>
+      <p>{sm(cycFrom)} – {sm(curEnd)} · {curEnd>=today?(()=>{const a=today.split("-").map(Number),b=curEnd.split("-").map(Number);const n=Math.round((new Date(b[0],b[1]-1,b[2])-new Date(a[0],a[1]-1,a[2]))/86400000);return n===0?"اليوم إقفال الدورة":"باقي "+(n===1?"يوم واحد":n===2?"يومين":n<=10?n+" أيام":n+" يوم")+" على الإقفال";})():""}</p></div>
     <div className="qcl-pg"><div className="qcl-pl"><div><small>محصّل من مستحق الدورة</small><b>{NUM(Cv)} <span>من {NUM(D)}</span></b></div><b className="g">{pct}%</b></div>
       <div className="qcl-bar"><i style={{width:Math.max(pct,2)+"%"}}/></div>
       <div className="qcl-pm"><span>سدد {nPaid} من {cyc.length} قسط</span><span>الباقي {NUM(Math.max(0,D-Cv))}</span></div></div>
     <div className="qcl-two"><button type="button" onClick={()=>onOpenLate&&onOpenLate()}><small>المتعثر 4 أشهر وأكثر · كامل المتبقي</small><b className="r">{NUM(sp4.hard)}</b><span>{sp4.hardN} عقد · والمتأخر 1-3 أشهر {NUM(sp4.late)} · ◆ فتح المتابعة</span></button>
-      <div><small>الدورة السابقة {sm(prevFrom)} – {sm(cut)}</small><b>{prev.pct}%</b><span>{NUM(prev.col)} من {NUM(prev.due)}</span></div></div>
+      <div><small>الدورة السابقة {qltDueDM(cut)}</small><b>{prev.pct}%</b><span>{NUM(prev.col)} من {NUM(prev.due)}</span></div></div>
     <div className="qcl-chips"><button type="button" className={opp==="all"?"on":""} onClick={()=>setOpp("all")}>كل الفرص</button>
       {oppKeys.map(k=><button type="button" key={k} className={opp===k?"on":""} onClick={()=>setOpp(k)}>{k==="?"?"غير محدد":"الفرصة "+k}</button>)}</div>
     <div className="qcl-seg">{views.map(([k,l,n])=><button type="button" key={k} className={view===k?"on":""} onClick={()=>setView(k)}>{l} {n}</button>)}</div>
@@ -13591,7 +13593,7 @@ function ManagerBoard({contracts, investors, payments, doneIds, settings, txList
     <style>{QMB_CSS}</style>
     <div className="qmb-topbar"><button type="button" className="qmb-backbtn" onClick={onClose}>› رجوع للرئيسية</button><button type="button" className="qmb-x" onClick={onClose} aria-label="إغلاق">✕</button></div>
     <div className="qmb-hd"><small>الرئيسية · لوحة المدير</small><h2>لوحة المدير</h2>
-      <p>وضع كل فرصة بنظرة · المتأخر ونسبة التحصيل حسب آخر دورة مقفلة {qltShowDate(cycStart)} – {qltShowDate(cut)}</p></div>
+      <p>وضع كل فرصة بنظرة · المتأخر ونسبة التحصيل حسب آخر دورة مقفلة {qltDueDM(cut)}</p></div>
     <div className="qmb-k"><div><small>الرصيد النقدي (كل الفرص)</small><strong>{money(all.bal)}</strong></div><div><small>المتبقي على العملاء</small><strong>{NUM(Math.round(all.rem))}</strong></div><div><small>المتعثر 4 أشهر وأكثر</small><strong className="red">{NUM(Math.round(all.hard))}</strong></div><div><small>تحصيل الدورة المقفلة</small><strong>{pct(all)==null?"—":pct(all)+"%"}</strong><em>{NUM(Math.round(all.col))} من {NUM(Math.round(all.due))}</em></div></div>
     <Group title="فرصك" list={mine}/>
     <Group title="فرص المستثمرين" list={others}/>
@@ -13727,7 +13729,7 @@ function InvestorStatement({inv, contracts, investors, payments, txList, setting
       <div className="qis-k"><div><b className={cls(bal)}>{sg(bal)}</b><small>الرصيد</small></div><div><b>{NUM(Math.round(data.rem))}</b><small>المتبقي على العملاء</small></div>
         <div className="qis-hl"><b>{sg(bal+data.rem)}</b><small>صافي المركز (الرصيد + المتبقي)</small></div>
         <div><b>{NUM(Math.round(data.late))}</b><small>متأخر 1-3 أشهر{data.lateN?" ("+data.lateN+" عقد)":""}</small></div><div><b className={data.hard?"qis-neg":""}>{NUM(Math.round(data.hard))}</b><small>متعثر، كامل المتبقي{data.hardN?" ("+data.hardN+" عقد)":""}</small></div></div>
-      <div className="qis-cy"><Seg h={"الدورة "+qltShowDate(cycStart).slice(0,5)+" – "+qltShowDate(cut).slice(0,5)} s={data.last} from={cycStart} to={cut}/>
+      <div className="qis-cy"><Seg h={"دورة "+qltDueDM(cut)+" · "+qltShowDate(cycStart).slice(0,5)+" – "+qltShowDate(cut).slice(0,5)} s={data.last} from={cycStart} to={cut}/>
         <Seg h={"من "+qltShowDate(curFrom).slice(0,5)+" لين اليوم"} s={data.cur} from={curFrom} to={null} pending/></div>
       <h3>حركات الحساب</h3>
       <table><thead><tr><th>التاريخ</th><th>النوع</th><th>البيان</th><th>المبلغ</th><th>الرصيد</th></tr></thead><tbody>
@@ -13824,7 +13826,8 @@ const qmrKey=cut=>String(cut||"").slice(0,7); // "2026-11" = الدورة الل
 const qmrStart=cut=>qcalStart(cut);
 const QMR_MONTHS=["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
 // بطلبه 18/12: الأشهر بالأرقام بس («شهر 20/11») بدون أسماء الأشهر، في كل البرنامج
-const qmrCycleName=cut=>{const p=String(cut||"").split("-").map(Number);return p.length>=3&&p[1]?("شهر "+qltPad(p[2])+"/"+qltPad(p[1])):"—";};
+// 23/12 بطلبه: الدورة تتسمى بيوم قسطها («دورة 27/11») بدل يوم نهايتها 20/12، في كل البرنامج. الحساب والمفاتيح ما تغيرت
+const qmrCycleName=cut=>{const d=qltDueOf(cut);return d?"دورة "+qltDueDM(cut):"—";};
 const qmrDM=s=>{const p=String(s||"").slice(0,10).split("-");return p.length===3?p[2]+"/"+p[1]:"—";};
 
 function qmrBuild({contracts,investors,payments,doneIds,settings,txList,cut}){
@@ -13939,7 +13942,7 @@ function QmrPage({title,lines,children,foot}){
     <div className="qmr-foot"><span>مؤسسة قمة الفرصة التجارية — التقارير الشهرية</span><span>{foot}</span></div></div>;
 }
 const QmrK=({l,v,s,cls})=><div className={"qmr-k "+(cls||"")}><small>{l}</small><b>{v}</b>{s?<em>{s}</em>:null}</div>;
-const qmrCycLine=snap=>"الدورة من "+qltShowDate(snap.start)+" إلى "+qltShowDate(snap.cut);
+const qmrCycLine=snap=>qmrCycleName(snap.cut)+" · من "+qltShowDate(snap.start)+" إلى "+qltShowDate(snap.cut);
 
 // ◆ المحافظ الاستثمارية + السلف اللي على عبدالله للمؤسسة (اختياره 18/12: سلفته بس تنقص من الثروة)
 // extra = {portfolio:رقم, myLoans:[ids]} محفوظ في qima_owner/extra. السلفة لين تاريخ cut: الأصل + الإضافات − السداد (بتواريخها)
@@ -14058,13 +14061,13 @@ function qmrPagesFlow(snap,paper){
   const Row=({x})=><tr><td className="n">{qmrOppName(x.o)}</td>{x.flow.map((v,k)=><td key={k}>{qmrD(v)}</td>)}<td><b>{qmrD(qmrSum(x.flow,v=>v))}</b></td><td>{qmrD(x.late)}</td></tr>;
   const Sub=({L,label})=><tr className="sub"><td className="n">{label}</td>{E.map((e,k)=><td key={k}>{qmrN(col(L,k))}</td>)}<td>{qmrN(E.reduce((a,e,k)=>a+col(L,k),0))}</td><td>{qmrN(qmrSum(L,x=>x.late))}</td></tr>;
   return [<QmrPage key="f" title="٦) التدفق النقدي المتوقع" lines={["6 دورات من "+qltShowDate(qltAddMonths(snap.cut,0).slice(0,8)+"21")+" إلى "+qltShowDate(E[5])]} foot="التدفق النقدي">
-    <h3 className="qmr-h">التحصيل المتوقع لكل دورة (21 ← 20)</h3>
+    <h3 className="qmr-h">التحصيل المتوقع لكل دورة</h3>
     <div className="qmr-bars">{E.map((e,k)=><div key={k} className="qmr-bar"><span className="qmr-bv">{qmrN(tot[k])}</span>
       <div className="qmr-stack" style={{height:Math.round(150*tot[k]/mx)+"px"}}>{hasP&&paperFlow[k]>0?<i className="pp" style={{flex:paperFlow[k]}}></i>:null}<i className="iv" style={{flex:invF[k]||0.0001}}></i><i className="mn" style={{flex:mineF[k]||0.0001}}></i></div>
-      <span className="qmr-bl">{qmrDM(qltAddMonths(e,-1).slice(0,8)+"21")} ← {qmrDM(e)}</span></div>)}</div>
+      <span className="qmr-bl">{qmrCycleName(e)}</span></div>)}</div>
     <div className="qmr-leg"><i className="mn"></i>فرصك <i className="iv"></i>فرص المستثمرين {hasP?<><i className="pp"></i>الأقساط الورقية</>:null}</div>
-    <h3 className="qmr-h">التفصيل حسب الفرصة (الدورة تنتهي في)</h3>
-    <table className="qmr-t sm"><thead><tr><th>الفرصة</th>{E.map(e=><th key={e}>{qltShowDate(e)}</th>)}<th>مجموع 6 دورات</th><th>أقساط ما انسددت حتى {qltDueDM(snap.cut)}</th></tr></thead><tbody>
+    <h3 className="qmr-h">التفصيل حسب الفرصة (كل دورة بيوم قسطها)</h3>
+    <table className="qmr-t sm"><thead><tr><th>الفرصة</th>{E.map(e=><th key={e}>{qltDueDM(e)}</th>)}<th>مجموع 6 دورات</th><th>أقساط ما انسددت حتى {qltDueDM(snap.cut)}</th></tr></thead><tbody>
       {act(g.mine).map(x=><Row key={x.o} x={x}/>)}<Sub L={act(g.mine)} label="مجموع فرص عبدالله"/>
       {act(g.inv).map(x=><Row key={x.o} x={x}/>)}<Sub L={act(g.inv)} label="مجموع فرص المستثمرين"/>
       <tr className="tot"><td className="n">إجمالي البرنامج</td>{E.map((e,k)=><td key={k}>{qmrN(mineF[k]+invF[k])}</td>)}<td>{qmrN(E.reduce((a,e,k)=>a+mineF[k]+invF[k],0))}</td><td>{qmrN(qmrSum(_arr(snap.opps),x=>x.late))}</td></tr>
@@ -14333,6 +14336,119 @@ function QmrBankBox({bank,setBank,cycEnd,bankTx,toast}){
   </div>;
 }
 
+// ═══ السداد المبكر (تبويب في التقارير): كل عقد تسدد قبل مدته بتفاصيله، مباشر من البرنامج ═══
+// الطريقة (قاعدته 21/12): التكلفة = النقدي + فرق البطاقات (50 لكل 5,000، أو الفرق الفعلي إذا العقد فيه سعر البطاقة).
+// نسبته 20% والمحاسب 10% على كامل الربح (الإجمالي − النقدي)، والخصم كله من المستثمر.
+// بالشهر: لو كمّل ÷ عدد الأقساط، وبالسداد المبكر ÷ الشهور من كتابة العقد لآخر مبلغ وصل.
+const QES_RED=0.5; // بطلبه 23/12: الخصم 50% من الربح وفوق = أحمر
+const QES_SET=/سداد وإنهاء|تصفية/;
+const QES_DEP=/العميل:\s*(.*?)\s*\|\s*عقد رقم\s*(\d+)(?:\s*\|\s*عبر العقد الجديد\s*(\d+))?/;
+const qesWords=s=>new Set(qltNorm(s).split(" ").filter(w=>w.length>2));
+const qesSame=(a,b)=>{const B=qesWords(b);let n=0;qesWords(a).forEach(w=>{if(B.has(w))n++;});return n;};
+const qesDays=(a,b)=>Math.round((Date.parse(String(b).slice(0,10))-Date.parse(String(a).slice(0,10)))/864e5);
+function qesBuild({contracts,investors,payments,doneIds,settings,txList}){
+  const doneSet=new Set(_arr(doneIds).map(String)),opp={},pays={},byNum={};
+  _arr(investors).forEach(i=>{opp[String(i.id)]=opportunityNumber(i);});
+  _arr(payments).forEach(p=>{if(p){const k=String(p.contractId);(pays[k]=pays[k]||[]).push(p);}});
+  const C=_arr(contracts).filter(c=>c&&!c.deleted&&opp[String(c.investorId)]!==0);
+  C.forEach(c=>{const n=String(reportContractNumber(c));(byNum[n]=byNum[n]||[]).push(c);});
+  const isSet=c=>_arr(pays[String(c.id)]).some(p=>QES_SET.test(String(p.note||"")));
+  // مبالغ انسددت من عقد جديد: تنربط بالعقد القديم برقمه واسم العميل
+  const deps={};
+  Object.keys(txList||{}).forEach(k=>_arr(txList[k]).forEach(x=>{
+    const m=String(x&&x.note||"").match(QES_DEP);if(!m)return;
+    const num=String(x.settledContractNum||m[2]),ch=(byNum[num]||[]).map(c=>[qesSame(c.client,m[1]),c]).sort((a,b)=>b[0]-a[0])[0];
+    let c=ch&&ch[0]>=2?ch[1]:null,typo="";
+    if(!c){const key=s=>String(s).split("").sort().join("");const L=C.filter(y=>qesSame(y.client,m[1])>=3&&key(reportContractNumber(y))===key(num)&&isSet(y));if(L.length===1){c=L[0];typo=num;}}
+    if(!c)return;const id=String(c.id);(deps[id]=deps[id]||[]).push({date:String(x.date||"").slice(0,10),amt:+x.amount||0,via:x.sourceContractNum||m[3]||"",typo});
+  }));
+  const rows=[];
+  C.forEach(c=>{
+    const id=String(c.id),pl=_arr(pays[id]),dp=_arr(deps[id]),set=isSet(c);if(!set&&!dp.length)return;
+    const closed=set||doneSet.has(id)||!!c.done||c.status==="done";
+    const total=+c.totalInst||0,ia=(+c.instAmt||0)||total;if(!(total>0))return;
+    const mv=pl.map(p=>({date:String(p.date||"").slice(0,10),amt:+p.amount||0,via:""})).concat(dp).filter(x=>x.amt>0).sort((a,b)=>a.date.localeCompare(b.date));
+    if(!mv.length)return;
+    const paid=pl.reduce((s,p)=>s+(+p.amount||0),0),dep=dp.reduce((s,x)=>s+x.amt,0),rec=paid+dep,disc=total-rec;
+    const n=Math.max(1,Math.ceil(total/ia-1e-9)),last=c.firstInst?qltAddMonths(String(c.firstInst).slice(0,10),n-1):"";
+    const sd=mv[mv.length-1].date,key=qcalPayKey(sd),early=!!last&&qltCycEnd(last)>key;
+    if(!(disc>0.01||early))return;
+    const old=c.contractType==="migrated"||!!c.isOldContract||!(+c.amount>0);
+    const r={c,id,num:String(reportContractNumber(c)),client:String(c.client||"").trim(),opp:opp[String(c.investorId)],date:String(c.date||"").slice(0,10),sd,key,total,rec,paid,dep,deps:dp,disc,n,last,early,closed,old,moves:mv,
+      typo:(dp.find(x=>x.typo)||{}).typo||"",left:last?Math.max(0,Math.round(qesDays(sd,last)/30.44)):0};
+    if(!old){
+      const cash=+c.amount,k=calcC(c,settings||{}),profit=total-cash,his=+k.inst||0,acc=+k.acc||0;
+      const fee=qCardFee(c)||(qIsCardsGoods(c.goods)?cash/5000*50:0);
+      const full=profit-fee-his-acc,net=rec-cash-fee-his-acc,held=Math.max(1,Math.round(qesDays(c.date,sd)/30.44));
+      Object.assign(r,{cash,profit,his,acc,fee,full,net,held,fm:full/n,em:net/held,pct:profit>0?disc/profit:0,lim:profit>0?1-(his+acc)/profit:.7});
+      r.good=r.em>r.fm;r.over=r.pct>=QES_RED-1e-9;r.loss=r.pct>r.lim+1e-9;
+    }
+    rows.push(r);
+  });
+  return rows.sort((a,b)=>b.sd.localeCompare(a.sd)||(+b.num||0)-(+a.num||0));
+}
+const qesF=v=>(Math.abs(v%1)>0.005&&Math.abs(v)<1000?(v<0?"\u2212":"")+Math.abs(v).toFixed(0):qmrN(v));
+function QmrEarly({data}){
+  const all=React.useMemo(()=>{try{return qesBuild(data);}catch(e){console.warn("السداد المبكر:",e&&e.message);return [];}},[data.contracts,data.investors,data.payments,data.doneIds,data.settings,data.txList]);
+  const [mon,setMon]=React.useState("all");const [f,setF]=React.useState("all");const [q,setQ]=React.useState("");const [open,setOpen]=React.useState(null);
+  const months=[...new Set(all.map(r=>r.key))].sort().reverse();
+  const M=all.filter(r=>mon==="all"||r.key===mon),N=M.filter(r=>r.closed&&!r.old),O=M.filter(r=>r.closed&&r.old),W=M.filter(r=>!r.closed);
+  const good=N.filter(r=>r.good),bad=N.filter(r=>!r.good),over=N.filter(r=>r.over);
+  const nq=qltNorm(q),hit=r=>!nq||qltNorm(r.client).includes(nq)||r.num.includes(nq);
+  const base=f==="good"?good:f==="bad"?bad:f==="over"?over:f==="old"?O:f==="wait"?W:N,L=base.filter(hit);
+  const tabs=[["all","الكل",N.length],["good","أفضل",good.length],["bad","أسوأ",bad.length],["over","الخصم 50% وفوق",over.length],["wait","ما انقفلت بعد",W.length],["old","عقود البرنامج القديم",O.length]];
+  const Line=({l,v,s,c})=><div className={"qes-l "+(c||"")}><span>{l}{s?<small>{s}</small>:null}</span><b>{v}</b></div>;
+  const Det=({r})=><div className="qes-d">
+    {!r.old?<div className="qes-two">
+      <div className="qes-bx"><h5>لو كمّل مدته</h5><Line l="الإجمالي" v={qmrN(r.total)}/><Line l="النقدي" v={qmrN(-r.cash)}/>{r.fee?<Line l="فرق البطاقات" v={qmrN(-r.fee)}/>:null}<Line l="نسبتك 20%" v={qmrN(-r.his)}/><Line l="المحاسب 10%" v={qmrN(-r.acc)}/><Line c="t" l="صافي المستثمر" v={qmrN(r.full)}/><Line c="m" l="بالشهر" s={"على "+r.n+" شهر"} v={qmrN(r.fm)}/></div>
+      <div className={"qes-bx "+(r.good?"g":"r")}><h5>بالسداد المبكر</h5><Line l="المستلم" v={qmrN(r.rec)}/><Line l="النقدي" v={qmrN(-r.cash)}/>{r.fee?<Line l="فرق البطاقات" v={qmrN(-r.fee)}/>:null}<Line l="نسبتك 20%" v={qmrN(-r.his)}/><Line l="المحاسب 10%" v={qmrN(-r.acc)}/><Line c="t" l="صافي المستثمر" v={qmrN(r.net)}/><Line c="m" l="بالشهر" s={"على "+r.held+" شهر"} v={qmrN(r.em)}/></div></div>:null}
+    <div className="qes-bx"><h5>كيف تسدد</h5>
+      <Line l="تاريخ العقد" v={qltShowDate(r.date)}/><Line l="آخر مبلغ وصل" v={qltShowDate(r.sd)}/>{r.last?<Line l="كان ينتهي" v={qltShowDate(r.last)} s={r.left?"قبل موعده بـ "+r.left+" شهر":""}/>:null}
+      {r.paid?<Line l="أقساط وسداد مباشر" v={qmrN(r.paid)}/>:null}{r.deps.map((x,i)=><Line key={i} l={"من عقده الجديد "+x.via} s={qltShowDate(x.date)} v={qmrN(x.amt)}/>)}
+      <Line c={r.over?"t rd":"t"} l="الخصم" s={r.old?"":Math.round(r.pct*100)+"% من الربح"} v={r.disc>0.01?qmrN(r.disc):"بدون خصم"}/>
+      {r.over?<p className="r">{r.loss?"الخصم أكل كل ربح المستثمر، وطلع خسران.":"الخصم نص الربح أو أكثر."}</p>:null}
+      {r.typo?<p>الخصم مسجل على رقم {r.typo}، وهو للعقد {r.num}.</p>:null}
+      {!r.closed?<p>ما تسجل عليه «سداد وإنهاء»، فما يدخل في المجاميع.</p>:null}
+      {r.old?<p>عقد منقول من البرنامج القديم والنقدي ما هو مسجل فيه، فما ينحسب ربحه بالشهر.</p>:null}
+      {QLT_MY_OPPS.has(r.opp)&&!r.old?<p>الفرصة لك، فصافي المستثمر لك.</p>:null}</div></div>;
+  const tg=r=>r.old?null:<span className={"qes-tg "+(r.good?"g":"r")}>{r.good?"أفضل":"أسوأ"}</span>;
+  return <div className="qes"><style>{QES_CSS}</style>
+    <div className="qmr-seg qes-mon"><button type="button" className={mon==="all"?"on":""} onClick={()=>setMon("all")}>كل الشهور</button>{months.map(k=><button type="button" key={k} className={mon===k?"on":""} onClick={()=>setMon(k)}>{qmrCycleName(k)}</button>)}</div>
+    <div className="qes-k"><div className="d"><small>سداد مبكر</small><b>{N.length}</b><em>عقد مقفل</em></div>
+      <div><small>أفضل بالشهر</small><b className="g">{good.length}</b><em>{bad.length} أسوأ</em></div>
+      <div><small>مجموع الخصم</small><b>{qmrN(qmrSum(N,r=>r.disc))}</b><em>{qmrSum(N,r=>r.profit)>0?Math.round(100*qmrSum(N,r=>r.disc)/qmrSum(N,r=>r.profit))+"% من ربحها":"—"}</em></div>
+      <div><small>صافي المستثمر</small><b>{qmrN(qmrSum(N,r=>r.net))}</b><em>بعد نسبتك والمحاسب</em></div>
+      <div><small>نسبتك 20%</small><b>{qmrN(qmrSum(N,r=>r.his))}</b><em>كاملة، ما ينقصها الخصم</em></div></div>
+    <div className="qes-f"><div>{tabs.map(([k,t,n])=><button type="button" key={k} className={(f===k?"on ":"")+(k==="over"&&n?"r":"")} onClick={()=>{setF(k);setOpen(null);}}>{t}<b>{n}</b></button>)}</div>
+      <input className="qmr-in" value={q} onChange={e=>setQ(e.target.value)} placeholder="اسم العميل أو رقم العقد"/></div>
+    <div className="qes-t"><div className={"qes-r h"+(f==="old"?" o":"")}><span>العميل</span><span>الفرصة</span><span>تاريخ السداد</span>{f==="old"?<><span>الإجمالي</span><span>المستلم</span><span>الخصم</span></>:<><span>الخصم</span><span>من الربح</span><span>لو كمّل بالشهر</span><span>المبكر بالشهر</span><span>النتيجة</span></>}<span></span></div>
+      {L.map(r=><React.Fragment key={r.id}><div className={"qes-r"+(f==="old"?" o":"")+(open===r.id?" op":"")} role="button" tabIndex={0} onClick={()=>setOpen(open===r.id?null:r.id)} onKeyDown={e=>{if(e.key==="Enter")setOpen(open===r.id?null:r.id);}}>
+        <span className="n"><b>{r.client}</b><small>عقد {r.num}</small></span><span data-l="الفرصة">الفرصة {r.opp}</span><span data-l="السداد">{qltShowDate(r.sd)}</span>
+        {f==="old"?<><span data-l="الإجمالي">{qmrN(r.total)}</span><span data-l="المستلم">{qmrN(r.rec)}</span><span data-l="الخصم"><b>{r.disc>0.01?qmrN(r.disc):"بدون"}</b></span></>
+        :r.old?<><span data-l="الخصم"><b>{qmrN(r.disc)}</b></span><span data-l="من الربح">—</span><span data-l="لو كمّل">—</span><span data-l="المبكر">—</span><span>—</span></>
+        :<><span data-l="الخصم"><b>{r.disc>0.01?qmrN(r.disc):"بدون"}</b></span><span data-l="من الربح"><b className={r.over?"red":""}>{Math.round(r.pct*100)}%</b></span><span data-l="لو كمّل بالشهر">{qesF(r.fm)}</span><span data-l="المبكر بالشهر"><b className={r.good?"g":"red"}>{qesF(r.em)}</b></span><span className="tg">{tg(r)}</span></>}
+        <span className="ar">{open===r.id?"▴":"▾"}</span></div>{open===r.id?<Det r={r}/>:null}</React.Fragment>)}
+      {!L.length?<div className="qmr-mut">ما فيه عقود هنا</div>:null}</div>
+    <div className="qmr-note2"><i className="qmr-dm">◆</i>اضغط على العقد يفتح لك تفاصيله. نسبتك والمحاسب 30% على كامل الربح، والخصم كله من المستثمر.</div>
+  </div>;
+}
+const QES_CSS=`
+.qmr .qes-mon{display:flex;width:fit-content;max-width:100%;overflow-x:auto;margin-bottom:12px}.qmr .qes-mon button{white-space:nowrap;flex:none}
+.qes-k{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:12px}.qes-k>div{background:#fffdf8;border:1px solid #e4d9c5;border-radius:16px;padding:12px 16px}.qes-k small{display:block;color:#6b7280;font-weight:700;font-size:13px}.qes-k b{display:block;font-size:26px;font-weight:900}.qes-k em{font-style:normal;font-size:12.5px;color:#8a6a22;font-weight:800}
+.qes-k .d{background:#0b2138;color:#fff;border-color:#c8922a}.qes-k .d small{color:#c9d3dd}.qes-k .d em{color:#e0b85c}.qes .g{color:#138a62}
+.qes-f{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px}.qes-f>div{display:flex;gap:6px;flex-wrap:wrap}.qmr .qes-f .qmr-in{width:260px;max-width:100%;font-size:15px;padding:9px 12px}
+.qmr .qes-f button{all:unset;cursor:pointer;border:1px solid #d9cdb5;border-radius:20px;padding:6px 14px;font-weight:800;font-size:14px;background:#fff;font-family:inherit;color:#0b2138}.qes-f button b{margin-right:7px;color:#8a6a22}.qmr .qes-f button.r b{color:#c74848}.qmr .qes-f button.on{background:#0b2138;color:#fff;border-color:#0b2138}.qmr .qes-f button.on b{color:#e0b85c}
+.qes-t{background:#fff;border:1px solid #e4d9c5;border-radius:16px;overflow:hidden}
+.qes-r{display:grid;grid-template-columns:minmax(200px,2.2fr) 1fr 1.1fr .9fr .8fr 1.1fr 1.1fr .8fr 24px;gap:8px;align-items:center;padding:11px 16px;border-bottom:1px solid #f0e8d8;font-weight:700;font-size:15px;cursor:pointer;text-align:center}.qes-r.o{grid-template-columns:minmax(200px,2.2fr) 1fr 1.1fr 1fr 1fr 1fr 24px}
+.qes-r.h{background:#fbf8f1;color:#6b7280;font-size:13px;cursor:default;border-bottom:2px solid #0b2138}.qes-r>span:first-child{text-align:right}.qes-r.op{background:#fff9ec}.qes-r .n b{display:block;font-size:15.5px;font-weight:800}.qes-r .n small{color:#8a6a22;font-size:12.5px;font-weight:800}.qes-r .ar{color:#c8922a}
+.qes-tg{display:inline-block;border-radius:8px;padding:3px 12px;font-size:13px;font-weight:800}.qes-tg.g{background:#e3f4ec;color:#138a62}.qes-tg.r{background:#fde8e6;color:#c74848}
+.qes-d{display:grid;grid-template-columns:2fr 1.1fr;gap:12px;padding:14px 16px;background:#fff9ec;border-bottom:1px solid #e4d9c5}.qes-two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.qes-bx{background:#fff;border:1px solid #e4d9c5;border-radius:14px;padding:10px 14px}.qmr .qes-bx h5{margin:0 0 6px;font-size:15px;font-weight:900;color:#0b2138}.qes-bx.g{border:2px solid #7cc7a5}.qes-bx.r{border:2px solid #e79a92}.qes-bx.g .m b{color:#138a62}.qes-bx.r .m b{color:#c74848}
+.qes-l{display:flex;justify-content:space-between;gap:8px;padding:5px 0;font-size:14px;font-weight:700;color:#4b5563}.qes-l b{color:#0b2138;white-space:nowrap}.qes-l small{display:inline-block;color:#8a94a3;font-size:12px;margin-right:8px}.qes-l b,.qes-r span[data-l] b{unicode-bidi:isolate}.qes-l b,.qes-r span[data-l] b{direction:ltr;display:inline-block}.qes-l.t{border-top:1px solid #0b2138;margin-top:3px;font-weight:800;color:#0b2138}.qes-l.rd b,.qes-l.rd small{color:#c74848}.qes-l.m{font-size:16px;font-weight:900;color:#0b2138}.qes-l.m b{font-size:19px}
+.qes-bx p{margin:6px 0 0;font-size:13px;font-weight:700;color:#8a6a22}.qes-bx p.r{color:#c74848}
+@media(max-width:900px){.qes-k{grid-template-columns:1fr 1fr}.qes-k .d{grid-column:1/-1}.qes-r.h{display:none}.qes-r,.qes-r.o{grid-template-columns:1fr 1fr 1fr;padding:12px 14px;gap:8px 6px}.qes-r .n{grid-column:1/-1;padding-left:80px}.qes-r{position:relative}.qes-r .tg{position:absolute;left:40px;top:14px}.qes-r .ar{position:absolute;left:14px;top:14px}.qes-r span[data-l]:before{content:attr(data-l);display:block;font-size:11.5px;color:#8a94a3;font-weight:700}.qes-d,.qes-two{grid-template-columns:1fr}.qmr .qes-f .qmr-in{width:100%}}
+`;
+
 function MonthlyReportsPage({contracts,investors,payments,doneIds,settings,txList,bankTx,toast,lastBuilt,loans}){
   const [extra,setExtra]=React.useState(null);const [arch,setArch]=React.useState(null);const [paper,setPaper]=React.useState(null);const [bank,setBank]=React.useState(null);
   const [err,setErr]=React.useState("");const [sel,setSel]=React.useState(null);const [view,setView]=React.useState(null);const [busy,setBusy]=React.useState(false);
@@ -14405,10 +14521,10 @@ function MonthlyReportsPage({contracts,investors,payments,doneIds,settings,txLis
        :<div className="qmr-kp1">{arch?"التقارير ما انبنت للحين":"يحمّل..."}{arch&&!arch[qmrKey(lastCut)]?<button type="button" className="qmr-b g" disabled={busy} onClick={buildNow}>{busy?"يبني...":"ابنِ تقارير "+qmrCycleName(lastCut)+" الحين"}</button>:null}</div>}
     </div>
     {err?<div className="qmr-err">{err}</div>:null}
-    <div className="qmr-tabs">{[["mgr","لوحة المدير","وضع كل فرصة بنظرة"],["rep","التقارير الثمانية","فتح · PDF · طباعة · الأرشيف"],["data","بيانات تعبيها انت","الأقساط الورقية · أرصدة البنك يوم 20"]].map(([k,t,d])=>
+    <div className="qmr-tabs">{[["mgr","لوحة المدير","وضع كل فرصة بنظرة"],["rep","التقارير الثمانية","فتح · PDF · طباعة · الأرشيف"],["early","السداد المبكر","كل عقد تسدد قبل مدته بتفاصيله"],["data","بيانات تعبيها انت","الأقساط الورقية · أرصدة البنك يوم 20"]].map(([k,t,d])=>
       <button type="button" key={k} className={tab===k?"on":""} onClick={()=>setTab(k)}><span><i>◆</i>{t}</span><small>{d}</small></button>)}</div>
     {tab==="mgr"?<>
-      <div className="qmr-mhd">الرصيد النقدي = الحين · المتعثر = 4 أشهر وأكثر بكامل المتبقي · المتأخر والتحصيل حسب آخر دورة مقفلة {qmrDM(qltAddMonths(mgrCut,-1).slice(0,8)+"21")} – {qltShowDate(mgrCut)}</div>
+      <div className="qmr-mhd">الرصيد النقدي = الحين · المتعثر = 4 أشهر وأكثر بكامل المتبقي · المتأخر والتحصيل حسب آخر دورة مقفلة {qltDueDM(mgrCut)}</div>
       <div className="qmr-g2"><Grp title="فرصك" list={mgr.filter(x=>QLT_MY_OPPS.has(x.o))}/><Grp title="فرص المستثمرين" list={mgr.filter(x=>!QLT_MY_OPPS.has(x.o))}/></div>
       <div className="qmr-note2"><i className="qmr-dm">◆</i>الأرقام بين قوسين = رصيد بالسالب. الرصيد بنفس طريقة حساب الجرد.</div>
     </>:null}
@@ -14419,6 +14535,7 @@ function MonthlyReportsPage({contracts,investors,payments,doneIds,settings,txLis
         <div className="qmr-rl"><h4>التقرير التحليلي <span>٥ إلى {QMR_AR[QMR_REPORTS.length-1]}</span></h4>{QMR_REPORTS.slice(4).map((r,i)=>Row(r,i+4))}</div></div>
       <div className="qmr-note2"><i className="qmr-dm">◆</i>تختار الشهر من فوق (الأرشيف)، وكل شهر ينضاف لحاله أول ما تقفله من المحفظة الشهرية. «فتح» يعرض التقرير بشكله الرسمي.</div>
     </>:<div className="qmr-mut">{arch?"التقارير ما انبنت للحين":"يحمّل..."}</div>):null}
+    {tab==="early"?<QmrEarly data={{contracts,investors,payments,doneIds,settings,txList}}/>:null}
     {tab==="data"?<>
       <div className="qmr-note2" style={{marginTop:0,marginBottom:10}}><i className="qmr-dm">◆</i>لو عبيتها بعد إغلاق الشهر تتحدث التقارير لحالها.</div>
       {paper&&bank?<>
@@ -14493,7 +14610,7 @@ const QMR_CSS=`
 .qmr-kp>div{background:rgba(255,255,255,.06);border:1px solid rgba(224,184,92,.3);border-radius:14px;padding:12px 14px}.qmr-kp small{display:block;color:#c9d3dd;font-size:13px;font-weight:700}.qmr-kp b{font-size:26px;display:block;margin-top:2px;color:#fff}.qmr-kp em{font-style:normal;font-size:12.5px;color:#e0b85c;font-weight:800}
 .qmr-kp .gd{background:linear-gradient(135deg,#c8922a,#e0b85c);border:0}.qmr-kp .gd small,.qmr-kp .gd em{color:#0b2138}.qmr-kp .gd b{color:#0b2138;font-size:30px}
 .qmr-kp1{margin-top:14px;position:relative;color:#e0b85c;font-weight:800;display:flex;gap:10px;align-items:center}
-.qmr-tabs{display:grid;grid-template-columns:repeat(3,1fr);background:#0b2138;border-radius:16px;padding:6px;gap:6px;margin:16px 0}
+.qmr-tabs{display:grid;grid-template-columns:repeat(4,1fr);background:#0b2138;border-radius:16px;padding:6px;gap:6px;margin:16px 0}
 .qmr .qmr-tabs button{all:unset;cursor:pointer;text-align:center;padding:11px 8px;border-radius:12px;color:#cfd8e2;font-weight:800;font-size:17px;font-family:inherit;display:block}.qmr-tabs button small{display:block;font-size:12px;color:#8fa1b5;font-weight:700}
 .qmr .qmr-tabs button.on{background:#fff;color:#0b2138;box-shadow:inset 0 -4px 0 #c8922a}.qmr-tabs button.on small{color:#8a6a22}.qmr-tabs i{color:#c8922a;font-style:normal;font-size:11px;margin-left:6px}
 .qmr-g2{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
@@ -14513,7 +14630,7 @@ const QMR_CSS=`
 .qmr .qmr-b.g{background:#e0b85c!important;color:#0b2138!important;border-color:#e0b85c!important}
 @media(max-width:1100px){.qmr-g2{grid-template-columns:1fr}}
 @media(max-width:900px){.qmr-kp{grid-template-columns:1fr 1fr}}
-@media(max-width:760px){.qmr-mtw{display:none}.qmr-mc{display:block}.qmr .qmr-tabs button{font-size:14px;padding:9px 4px}.qmr-tabs button small{font-size:10.5px}}
+@media(max-width:760px){.qmr-tabs{grid-template-columns:1fr 1fr}.qmr-mtw{display:none}.qmr-mc{display:block}.qmr .qmr-tabs button{font-size:14px;padding:9px 4px}.qmr-tabs button small{font-size:10.5px}}
 @media(max-width:480px){.qmr-tabs button small{display:none}.qmr-rr{grid-template-columns:32px 1fr auto}.qmr-ra{grid-column:1/-1}.qmr-hh h1{font-size:22px}.qmr-kp b{font-size:21px}.qmr-kp .gd b{font-size:24px}.qmr-hero2{padding:14px}}
 
 .qmr{font-family:"IBM Plex Sans Arabic",Tajawal,Arial,sans-serif;color:#0b2138;max-width:1240px;margin:0 auto}
