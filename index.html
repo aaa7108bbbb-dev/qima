@@ -14761,6 +14761,7 @@ const qoldDig=s=>String(s==null?"":s).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨�
 const qoldNorm=s=>qltNorm(qoldDig(s)).replace(/[\u064B-\u0652\u0640]/g,"").toLowerCase();
 // كلمات البحث: لو كتب رقم جوال بمسافات أو +966 يتحول لصيغة 05
 const qoldTokens=q=>{let t=qoldNorm(q);if(/^[\d\s+\-()]+$/.test(t))t=t.replace(/\D/g,"");return t.split(" ").filter(Boolean).map(x=>x.replace(/^(?:\+|00)?966(?=5\d{8}$)/,"0"));};
+const QOLD_NAMES={m:"البرنامج الأول : 1403",t:"البرنامج الثاني : المتكامل"};
 function qoldIndex(raw,adds){
   const M=(adds&&adds.m)||{},ST=(adds&&adds.st)||{},byKey={};
   Object.keys(M).forEach(id=>{const a=M[id];if(!a)return;const k=a.p+":"+a.no;(byKey[k]=byKey[k]||[]).push({id,d:+a.d,a:+a.a,w:a.w,mine:true});});
@@ -14781,7 +14782,7 @@ function qoldIndex(raw,adds){
     const G={};pr.inv.forEach(i=>{G[i[0]]={file:i[0],name:i[1],n:0,act:0,cash:0,prof:0,tot:0,paid:0,rem:0,moved:0,rows:[]};});
     rows.forEach(r=>{const g=G[r.file]||(G[r.file]={file:r.file,name:"ملف "+r.file,n:0,act:0,cash:0,prof:0,tot:0,paid:0,rem:0,moved:0,rows:[]});
       g.n++;g.cash+=r.cash;g.prof+=r.prof;g.tot+=r.tot;g.paid+=r.paid;g.rows.push(r);if(r.moved)g.moved++;else if(!r.done){g.act++;g.rem+=r.rem;}});
-    out[pk]={pk,name:pr.name,rows,inv:Object.values(G).sort((a,b)=>b.n-a.n),paid:qmrSum(rows,r=>r.paid),done:rows.filter(r=>r.done).length,moved:rows.filter(r=>r.moved&&!r.done).length,
+    out[pk]={pk,name:QOLD_NAMES[pk]||pr.name,payers:rows.filter(r=>r.paid>0).length,rows,inv:Object.values(G).sort((a,b)=>b.n-a.n),paid:qmrSum(rows,r=>r.paid),done:rows.filter(r=>r.done).length,moved:rows.filter(r=>r.moved&&!r.done).length,
       wp:live.filter(r=>r.paid>0),np:live.filter(r=>!(r.paid>0)),live};
   });
   return out;
@@ -14865,10 +14866,20 @@ const QOLD_CSS=`
 .qold-form{background:#fffaf0;border:2px solid #d8a63f;border-radius:16px;padding:14px 16px;margin-bottom:14px;display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}.qold-form label{font-size:14.5px;font-weight:800;display:block;flex:1 1 170px}.qold .qold-form input,.qold .qold-form select{display:block;width:100%;margin-top:5px;padding:11px;border:1px solid #cdb98f;border-radius:10px;font:700 17px inherit;font-family:inherit;background:#fff;color:#0b2138}
 .qold-more{text-align:center;padding:14px}.qold-mt{text-align:center;padding:34px 16px;font-size:17px;font-weight:700;color:#5a6b7d;background:#fff;border:1px solid #e0d3bd;border-radius:14px}.qold-h{font-size:18px!important;font-weight:900!important;margin:18px 2px 10px!important}
 .qold-end{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px;padding-top:14px;border-top:1px solid #e0d3bd;align-items:center;font-size:14px;font-weight:600;color:#5a6b7d}
+.qold .qold-kb{display:block;width:100%;background:#fff;border:1px solid #e0d3bd;border-radius:14px;padding:12px 8px;text-align:center;color:#0b2138;transition:none}.qold .qold-kb.w{border:2px solid #c8922a;background:#fffaf0}.qold .qold-kb:hover{border-color:#c8922a}.qold .qold-kb.on{background:#0b2036!important;border-color:#0b2036!important;color:#fff!important}.qold .qold-kb.on small,.qold .qold-kb.on b{color:#fff!important}.qold .qold-kb.on i{color:#eac46f!important}.qold .qold-kb:focus-visible{outline:3px solid #c8922a;outline-offset:2px}
+.qold-sb{padding:14px 18px 4px}.qold-pb{height:16px;border-radius:10px;background:#efc9c1;overflow:hidden}.qold-pb span{display:block;height:100%;background:#1a6b41}.qold-sb p{display:flex;justify-content:space-between;margin:8px 0;font-size:16px}.qold-sb b,.qold-sm b{font-weight:800}.qold-st .gr{color:#1a6b41!important;font-weight:800!important}.qold-st .r{color:#a5321f!important}.qold .qold-t tr.cu td{background:#fffaf0}.qold-sm{display:none}
 @media(max-width:1000px){.qold-k{grid-template-columns:repeat(3,minmax(0,1fr))}.qold-in{grid-template-columns:1fr 1fr}}
-@media(max-width:760px){.qold-k{grid-template-columns:1fr 1fr;gap:9px}.qold-k b{font-size:21px}.qold-k .w{grid-column:span 2}.qold-list .qold-tw{display:none}.qold-list .qold-mc{display:block}.qold .qold-t{font-size:14px}.qold .qold-t th,.qold .qold-t td{padding:9px 4px}.qold .qold-b{flex:1 1 40%;padding:11px 8px;font-size:15px}.qold .qold-sw button{font-size:16px}.qold .qold-fl button,.qold .qold-fl select{padding:7px 12px;font-size:14px}}
+@media(max-width:760px){.qold-st .qold-t{display:none!important}.qold-sm{display:block;padding:0 14px 12px}.qold-sm>div{border-top:1px solid #eee4d3;padding:10px 0}.qold-sm>div.tt{border-top:2px solid #0b2036}.qold-sm p{display:flex;justify-content:space-between;margin:5px 0 0;font-size:15.5px;font-weight:600}.qold-sm p b{font-size:17px}.qold-k{grid-template-columns:1fr 1fr;gap:9px}.qold-k b{font-size:21px}.qold-k .w{grid-column:span 2}.qold-list .qold-tw{display:none}.qold-list .qold-mc{display:block}.qold .qold-t{font-size:14px}.qold .qold-t th,.qold .qold-t td{padding:9px 4px}.qold .qold-b{flex:1 1 40%;padding:11px 8px;font-size:15px}.qold .qold-sw button{font-size:16px}.qold .qold-fl button,.qold .qold-fl select{padding:7px 12px;font-size:14px}}
 `;
-const QoldK=({l,v,s,w})=><div className={w?"w":""}><small>{l}</small><b>{v}</b><i>{s||"\u00A0"}</i></div>;
+const QoldK=({l,v,s,w,on,go})=>{const x=<><small>{l}</small><b>{v}</b><i>{s||"\u00A0"}</i></>;return go?<button type="button" data-qe-manual="true" aria-pressed={!!on} className={"qold-kb"+(w?" w":"")+(on?" on":"")} onClick={go}>{x}</button>:<div className={w?"w":""}>{x}</div>;};
+// الإحصائية: المسدد كله مع المتبقي، للبرنامج المفتوح وللبرنامجين مع بعض
+function QoldStat({D,prog}){
+  const V=k=>({n:D[k].name,p:D[k].paid,r:qmrSum(D[k].live,r=>r.rem)}),a=V("m"),b=V("t"),t={n:"المجموع",p:a.p+b.p,r:a.r+b.r},c=prog==="m"?a:b,pc=x=>x.p+x.r>0?(Math.round(x.p/(x.p+x.r)*1000)/10)+"%":"0%";
+  const R=(x,cl)=><tr key={x.n} className={cl}><td className="n">{x.n}</td><td className="gr">{qmrN(x.p)}</td><td className="r">{qmrN(x.r)}</td><td>{qmrN(x.p+x.r)}</td><td>{pc(x)}</td></tr>;
+  return <div className="qold-bx qold-st"><h3>الإحصائية</h3><div className="qold-sb"><div className="qold-pb"><span style={{width:pc(c)}}/></div><p><b>المسدد {pc(c)}</b><b className="r">المتبقي {(100-parseFloat(pc(c))).toFixed(1).replace(".0","")}%</b></p></div>
+    <table className="qold-t"><thead><tr><th>البرنامج</th><th>المسدد</th><th>المتبقي</th><th>المسدد مع المتبقي</th><th>نسبة المسدد</th></tr></thead><tbody>{R(a,prog==="m"?"cu":"")}{R(b,prog==="t"?"cu":"")}{R(t,"tot")}</tbody></table>
+    <div className="qold-sm">{[a,b,t].map(x=><div key={x.n} className={x===t?"tt":x===c?"cu":""}><b>{x.n}</b><p><span>المسدد</span><b className="gr">{qmrN(x.p)}</b></p><p><span>المتبقي</span><b className="r">{qmrN(x.r)}</b></p><p><span>المسدد مع المتبقي</span><b>{qmrN(x.p+x.r)}</b></p></div>)}</div></div>;
+}
 const QoldTag=({r})=>{const s=qoldState(r);return <span className={"qold-tg "+s[0]}>{s[1]}</span>;};
 const QoldTel=({v})=>v?<a href={"tel:"+v}><bdi>{v}</bdi></a>:"—";
 
@@ -14894,10 +14905,11 @@ function QoldPage({toast,owner}){
   const push=v=>{setStack(s=>[...s,v]);setPay(null);window.scrollTo(0,0);},back=()=>{setStack(s=>s.slice(0,-1));setPay(null);window.scrollTo(0,0);};
   const P=D&&D[prog];
   const list=React.useMemo(()=>{if(!P)return [];let r=P.rows;if(file)r=r.filter(x=>x.file===file);
-    if(flt==="act")r=r.filter(x=>!x.done&&!x.moved&&x.paid>0);else if(flt==="np")r=r.filter(x=>!x.done&&!x.moved&&!(x.paid>0));else if(flt==="done")r=r.filter(x=>x.done);else if(flt==="mv")r=r.filter(x=>x.moved&&!x.done);
-    if(dq.trim())return qoldSearch(r,dq);return [...r].sort((a,b)=>flt==="act"?b.lastPay-a.lastPay:(+b.no-+a.no));},[P,dq,flt,file]);
+    if(flt==="act")r=r.filter(x=>!x.done&&!x.moved&&x.paid>0);else if(flt==="np")r=r.filter(x=>!x.done&&!x.moved&&!(x.paid>0));else if(flt==="done")r=r.filter(x=>x.done);else if(flt==="paid")r=r.filter(x=>x.paid>0);else if(flt==="mv")r=r.filter(x=>x.moved&&!x.done);
+    if(dq.trim())return qoldSearch(r,dq);return [...r].sort((a,b)=>flt==="act"?b.lastPay-a.lastPay:flt==="paid"?b.paid-a.paid:(+b.no-+a.no));},[P,dq,flt,file]);
   const other=React.useMemo(()=>D&&dq.trim()?qoldSearch(D[prog==="m"?"t":"m"].rows,dq).length:0,[D,dq,prog]);
   const onQ=v=>{if(v.trim()&&!q.trim())setFlt("all");setQ(v);};
+  const lst=React.useRef(null),show=k=>{setTab("c");setFlt(k);setQ("");setFile("");setTimeout(()=>{const e=lst.current;if(e)window.scrollTo({top:Math.max(0,e.getBoundingClientRect().top+window.scrollY-(((document.querySelector(".q-appbar")||{}).offsetHeight||80)+12)),behavior:"smooth"});},60);};
   const pick=p=>{setProg(p);setFile("");if(!q.trim())setFlt("act");};
   const imp=e=>{const f=e.target.files&&e.target.files[0];e.target.value="";if(!f)return;setBusy("يقرأ الملف...");
     f.text().then(t=>qoldImport(t,(i,n)=>setBusy("يحفظ "+i+" من "+n))).then(()=>{setBusy("");toast&&toast("انحفظت بيانات القديم");load();}).catch(x=>{setBusy("");alert("ما انحفظ: "+((x&&x.message)||"تأكد من الملف والإنترنت"));});};
@@ -14943,12 +14955,12 @@ function QoldPage({toast,owner}){
     </>);
   }
   if(cur&&cur.t==="i"){
-    const g=D[cur.pk].inv.find(x=>x.file===cur.f),rows=g.rows.filter(r=>iflt==="all"||(!r.done&&!r.moved)).sort((a,b)=>b.rem-a.rem||(+b.no-+a.no)),lab=iflt==="all"?"كل العقود":"العقود المستمرة";
+    const g=D[cur.pk].inv.find(x=>x.file===cur.f),rows=g.rows.filter(r=>iflt==="all"||(iflt==="paid"?r.paid>0:!r.done&&!r.moved)).sort((a,b)=>(iflt==="paid"?b.paid-a.paid:b.rem-a.rem)||(+b.no-+a.no)),lab=iflt==="all"?"كل العقود":iflt==="paid"?"العقود اللي عليها سدادات":"العقود المستمرة";
     return wrap(<>
       <div className="qold-bt">{B({className:"qold-b p",disabled:!rows.length,onClick:()=>{if(rows.length>300&&!window.confirm("الكشف فيه "+rows.length+" عقد وياخذ وقت لين يجهز. تكمل؟"))return;setPv({title:"كشف "+g.name,pages:qoldPagesInvestor(g,rows,lab),fileName:"كشف_"+g.name.replace(/\s+/g,"_")+".pdf"});},children:"كشف المستثمر PDF"})}{B({className:"qold-b",onClick:back,children:"رجوع"})}</div>
       <div className="qold-bx"><h3>{g.name} · ملف {g.file} · {D[cur.pk].name}</h3></div>
-      <div className="qold-k"><QoldK l="العقود" v={qmrN(g.n)} s={qmrN(g.act)+" مستمرة"+(g.moved?" · "+g.moved+" في الجديد":"")}/><QoldK l="النقدي" v={qmrN(g.cash)}/><QoldK l="الإجمالي" v={qmrN(g.tot)} s={"الربح "+qmrN(g.prof)}/><QoldK l="المسدد" v={qmrN(g.paid)}/><QoldK w l="المتبقي على جميع الزباين" v={qmrN(g.rem)} s="على العقود المستمرة"/></div>
-      <div className="qold-fl">{B({className:iflt==="act"?"on":"",onClick:()=>setIflt("act"),children:"المستمرة "+qmrN(g.act)})}{B({className:iflt==="all"?"on":"",onClick:()=>setIflt("all"),children:"كل العقود "+qmrN(g.n)})}</div>
+      <div className="qold-k"><QoldK l="العقود" on={iflt==="all"} go={()=>setIflt("all")} v={qmrN(g.n)} s={qmrN(g.act)+" مستمرة"+(g.moved?" · "+g.moved+" في الجديد":"")}/><QoldK l="النقدي" v={qmrN(g.cash)}/><QoldK l="الإجمالي" v={qmrN(g.tot)} s={"الربح "+qmrN(g.prof)}/><QoldK l="المسدد" on={iflt==="paid"} go={()=>setIflt("paid")} v={qmrN(g.paid)} s={qmrN(g.rows.filter(r=>r.paid>0).length)+" عقد عليها سدادات"}/><QoldK w l="المتبقي على جميع الزباين" on={iflt==="act"} go={()=>setIflt("act")} v={qmrN(g.rem)} s="على العقود المستمرة"/></div>
+      <div className="qold-fl">{B({className:iflt==="act"?"on":"",onClick:()=>setIflt("act"),children:"المستمرة "+qmrN(g.act)})}{B({className:iflt==="all"?"on":"",onClick:()=>setIflt("all"),children:"كل العقود "+qmrN(g.n)})}{B({className:iflt==="paid"?"on":"",onClick:()=>setIflt("paid"),children:"عليها سدادات "+qmrN(g.rows.filter(r=>r.paid>0).length)})}</div>
       {rows.length?<QoldRows rows={rows} onOpen={k=>push({t:"c",k})}/>:<div className="qold-mt">ما عليه عقود مستمرة. اضغط «كل العقود» تشوف المنتهية.</div>}
       {pv?<QmrViewer ids={[]} ctx={{fileName:pv.fileName}} pages={pv.pages} title={pv.title} onClose={()=>setPv(null)}/>:null}
     </>);
@@ -14957,11 +14969,12 @@ function QoldPage({toast,owner}){
   const iL=P.inv.filter(g=>!iq.trim()||qoldNorm(g.name+" "+g.file).includes(qoldNorm(iq))),it=k=>qmrSum(iL,k);
   return wrap(<>
     <div className="qold-sw">{["m","t"].map(k=><React.Fragment key={k}>{B({className:prog===k?"on":"",onClick:()=>pick(k),children:<>{D[k].name}<small>{qmrN(D[k].rows.length)} عقد</small></>})}</React.Fragment>)}</div>
-    <div className="qold-k"><QoldK l="كل العقود" v={qmrN(P.rows.length)} s={P.moved?P.moved+" منها في الجديد":""}/><QoldK l="المنتهية" v={qmrN(P.done)} s="المتبقي عليها 0"/><QoldK l="المسدد" v={qmrN(P.paid)} s="كل السنين"/><QoldK l="المتبقي على المستمرة" v={qmrN(wr)} s={P.wp.length+" عقد عليها سدادات"}/><QoldK w l="مستمرة بدون أي سداد" v={qmrN(nr)} s={P.np.length+" عقد"}/></div>
-    <div className="qold-fl">{B({className:tab==="c"?"on":"",onClick:()=>setTab("c"),children:"العقود"})}{B({className:tab==="i"?"on":"",onClick:()=>setTab("i"),children:"المستثمرين"})}</div>
+    <div className="qold-k">{[["all","كل العقود",qmrN(P.rows.length),P.moved?P.moved+" منها في الجديد":qmrN(P.live.length)+" منها مستمرة"],["done","المنتهية",qmrN(P.done),"المتبقي عليها 0"],["paid","المسدد",qmrN(P.paid),qmrN(P.payers)+" عقد عليها سدادات"],["act","المتبقي على المستمرة",qmrN(wr),P.wp.length+" عقد عليها سدادات"],["np","مستمرة بدون أي سداد",qmrN(nr),P.np.length+" عقد"]].map(([k,l,v,x])=><QoldK key={k} w={k==="np"} l={l} v={v} s={x} on={tab==="c"&&flt===k} go={()=>show(k)}/>)}</div>
+    <QoldStat D={D} prog={prog}/>
+    <div className="qold-fl" ref={lst}>{B({className:tab==="c"?"on":"",onClick:()=>setTab("c"),children:"العقود"})}{B({className:tab==="i"?"on":"",onClick:()=>setTab("i"),children:"المستثمرين"})}</div>
     {tab==="c"?<>
       <input className="qold-q" type="search" value={q} onChange={e=>onQ(e.target.value)} placeholder="ابحث بالاسم أو الهوية أو الجوال أو الكفيل أو رقم العقد"/>
-      <div className="qold-fl">{[["all","الكل",P.rows.length],["act","مستمر",P.wp.length],["np","بدون أي سداد",P.np.length],["done","منتهي",P.done]].concat(P.moved?[["mv","موجود في الجديد",P.moved]]:[]).map(([k,l,n])=><React.Fragment key={k}>{B({className:flt===k?"on":"",onClick:()=>setFlt(k),children:l+" "+qmrN(n)})}</React.Fragment>)}
+      <div className="qold-fl">{[["all","الكل",P.rows.length],["act","مستمر",P.wp.length],["np","بدون أي سداد",P.np.length],["done","منتهي",P.done],["paid","عليها سدادات",P.payers]].concat(P.moved?[["mv","موجود في الجديد",P.moved]]:[]).map(([k,l,n])=><React.Fragment key={k}>{B({className:flt===k?"on":"",onClick:()=>setFlt(k),children:l+" "+qmrN(n)})}</React.Fragment>)}
         <select value={file} onChange={e=>setFile(e.target.value)} aria-label="المستثمر"><option value="">كل المستثمرين</option>{P.inv.map(g=><option key={g.file} value={g.file}>{g.name+" · ملف "+g.file}</option>)}</select></div>
       {dq.trim()?<div className="qold-fl"><b>لقينا {qmrN(list.length)} عقد</b>{other?B({onClick:()=>{setProg(prog==="m"?"t":"m");setFile("");setFlt("all");},children:"و"+qmrN(other)+" في "+D[prog==="m"?"t":"m"].name+" ←"}):null}</div>:null}
       <QoldRows rows={list} onOpen={k=>push({t:"c",k})}/></>
