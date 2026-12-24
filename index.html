@@ -14905,7 +14905,7 @@ function useQwLog(owner,ready,toast){
     try{un=window._fbDB.collection("qima_log").orderBy("t","desc").limit(300).onSnapshot(s=>{const L=[];s.forEach(d=>{try{L.push(JSON.parse(d.data().payload));}catch(e){}});if(!alive)return;
       setList(o=>{if(!first){const h=new Set(o.map(e=>e.id)),nw=L.filter(e=>!h.has(e.id)&&qwWho(e.u)!=="انت");if(nw.length)setTimeout(()=>toast&&toast(nw[0].t+(nw[0].n?" · "+nw[0].n:"")+" · "+qwWho(nw[0].u),"warn"),0);}first=false;return L;});},e=>console.warn("سجل التغييرات:",e&&e.message));}catch(e){console.warn("سجل التغييرات:",e&&e.message);}
     return ()=>{alive=false;if(typeof un==="function")un();};},[owner,ready]);
-  const un=seen==null?[]:list.filter(e=>e.at>seen&&qwWho(e.u)!=="انت");
+  const un=seen==null?[]:list.filter(e=>e.at>seen);
   const mark=()=>{const t=list.length?list[0].at:new Date().toISOString();setSeen(t);qmrWrite("logseen",{t}).catch(()=>{});};
   return {list,seen,un,mark};
 }
