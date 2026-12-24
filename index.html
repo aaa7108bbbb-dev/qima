@@ -2207,7 +2207,7 @@ const qopSum=a=>{let s=0;for(let i=1;i<a.length;i+=2)s+=+a[i]||0;return s;};
 const qopYmd=d=>/^\d{8}$/.test(String(d||""))?String(d).replace(/^(\d{4})(\d\d)(\d\d)$/,"$1-$2-$3"):"";
 const qopOf=c=>{const o=c&&c.contractType==="migrated"&&c.oldProg;if(!o||!(+o.total>0))return null;
   const pays=[];for(let i=0;i<o.pays.length;i+=2)pays.push({id:"o"+i,date:String(o.pays[i]).replace(/^(\d{4})(\d\d)(\d\d)$/,"$1-$2-$3"),amount:+o.pays[i+1]||0,note:"البرنامج القديم",old:true});
-  const paid=qopSum(o.pays);return {first:qopYmd(o.first),goods:o.goods||"",cash:+o.cash||0,total:(+c.totalInst||0)+paid,paid,pays,date:o.date?String(o.date).replace(/^(\d{4})(\d\d)(\d\d)$/,"$1-$2-$3"):""};};
+  const paid=qopSum(o.pays);return {first:qopYmd(o.first),goods:o.goods||"",cash:+o.cash||0,total:o.x?+o.total:(+c.totalInst||0)+paid,x:!!o.x,paid,pays,date:o.date?String(o.date).replace(/^(\d{4})(\d\d)(\d\d)$/,"$1-$2-$3"):""};};
 const qopPayCyc=p=>{if(!p||p.old)return "";const k=qltPayCyc(String(p.date||"").slice(0,10));return k?qmrCycleName(k):"";};
 const QopWhen=({p,f})=>{const n=qopPayCyc(p),d=(f||qltShowDate)(p.date);return n?<><b style={{display:"block",fontWeight:800}}>{n}</b><small style={{display:"block",fontSize:"0.8em",fontWeight:600,color:"#5a6b7d"}}>سُجل {d}</small></>:<>{d}</>;};
 const qopLast=(c,o)=>{const ia=(+c.instAmt||0)||o.total;return o.first?qltAddMonths(o.first,Math.ceil(o.total/ia-1e-9)-1):"";};
@@ -2250,7 +2250,7 @@ function qopPerson(c,t,more){
 // وأي شهر مسجل سداده في الجديد ما ينجاب من القديم: لو طاح سداد قديم في نفس دورة سداد جديد أو بعدها، العقد ما يتعبى ويطلع اسمه
 const qopCyc=d=>{const x=+String(d).replace(/\D/g,"").slice(0,8);return Math.floor(x/10000)*12+Math.floor(x/100)%100+(x%100>20?1:0);};
 function qopBuild(raw,contracts,payments){
-  const first={};_arr(payments).forEach(p=>{if(!p||!p.date||!(+p.amount>0))return;const k=String(p.contractId),m=qopCyc(p.date);if(!(first[k]<=m))first[k]=m;});
+  const first={},set={};_arr(payments).forEach(p=>{if(p&&/سداد وإنهاء|تصفية/.test(String(p.note||"")))set[String(p.contractId)]=1;if(!p||!p.date||!(+p.amount>0))return;const k=String(p.contractId),m=qopCyc(p.date);if(!(first[k]<=m))first[k]=m;});
   const T={};raw.progs.t.c.forEach(x=>{T[String(x[0])]=x;});const map={},skip=[],more={};
   ["t","m"].forEach(k=>raw.progs[k].c.slice().reverse().forEach(x=>{const id=String(x[5]||"");if(id.length!==10)return;const m=more[id]||(more[id]={});if(!m.job)m.job=qopTxt(x[8]);if(!m.address)m.address=qopTxt(x[9]);}));
   _arr(contracts).forEach(c=>{
@@ -2261,23 +2261,24 @@ function qopBuild(raw,contracts,payments){
     if(same<2){bad();return;}const info=qopPerson(c,t,more);
     const need=(+t[16]||0)-tot,f=raw.progs.t.p[no]||[],pays=[];let s=0;
     for(let i=0;i<f.length&&s<need;i+=3){pays.push(f[i],f[i+1]);s+=+f[i+1]||0;}
-    if(s!==need||+t[19]||!(+t[15]>0)||(pays.length&&qopCyc(pays[pays.length-2])>=first[String(c.id)])){bad();if(Object.keys(info).length)map[String(c.id)]={info};return;}
-    map[String(c.id)]={op:{no,date:t[3]||0,first:t[20]||0,goods:String(t[22]||""),cash:+t[15],total:+t[16],pays},info};
+    // منتهي بتسوية وفرق المبلغ خصم: ناخذ سدادات القديم اللي قبل يوم النقل بس، والباقي مسجل هنا
+    let x=0;if(s!==need&&set[String(c.id)]){const mv=+String(c.date||"").replace(/\D/g,"").slice(0,8);x=1;pays.length=0;for(let i=0;i<f.length;i+=3)if(+f[i]<mv)pays.push(f[i],f[i+1]);if(!mv||!pays.length||qopSum(pays)>=(+t[16]||0))x=0;}
+    if((s!==need&&!x)||+t[19]||!(+t[15]>0)||(pays.length&&qopCyc(pays[pays.length-2])>=first[String(c.id)])){bad();if(Object.keys(info).length)map[String(c.id)]={info};return;}
+    map[String(c.id)]={op:{no,date:t[3]||0,first:t[20]||0,goods:String(t[22]||""),cash:+t[15],total:+t[16],pays,...(x?{x:1}:{})},info};
   });
   return {map,skip};
 }
 function QopFill({contracts,payments,onFill,onBackup,toast}){
   const owner=useQmrOwner();const [busy,setBusy]=React.useState(false);const [res,setRes]=React.useState(null);
   const left=_arr(contracts).filter(c=>c&&!c.deleted&&c.contractType==="migrated"&&!c.oldProg&&!isNaN(+reportContractNumber(c))).length;
-  const any=_arr(contracts).some(c=>c&&c.oldProg);
-  if(!owner||!onFill||(!res&&(any||!left)))return null;
+  if(!owner||!onFill||(!res&&!left))return null;
   const go=async()=>{setBusy(true);try{const d=await qoldLoad(true);if(!d)throw new Error("بيانات القديم ما استوردتها في قسم «القديم»");
     const b=qopBuild(d.raw,contracts,payments),n=Object.values(b.map).filter(x=>x.op).length;if(!n)throw new Error("ما فيه عقود مطابقة");
-    if(!window.confirm("تعبئة "+n+" عقد مرحّل من البرنامج القديم؟\n\nالنقدي والإجمالي والواصل والسدادات القديمة، وبيانات العميل والكفيل في الخانات الفاضية بس.\nما تدخل في الأرصدة ولا النسب ولا البضاعة.\n\nقبل التعبئة تنزل لك نسخة احتياطية كاملة، احتفظ فيها للمقارنة."))return;
+    if(!window.confirm("تعبئة "+(n===1?"عقد واحد":n===2?"عقدين":n<11?n+" عقود":n+" عقد")+" من البرنامج القديم؟\n\nالنقدي والإجمالي والواصل والسدادات القديمة، وبيانات العميل والكفيل في الخانات الفاضية بس.\nما تدخل في الأرصدة ولا النسب ولا البضاعة.\n\nقبل التعبئة تنزل لك نسخة احتياطية كاملة، احتفظ فيها للمقارنة."))return;
     onBackup&&onBackup();onFill(b.map);const un={};Object.keys(b.map).forEach(i=>{un[i]={undo:b.map[i].info};});setRes({n,skip:b.skip,un});toast&&toast("تعبّت بيانات "+n+" عقد");
   }catch(e){alert("ما تمت التعبئة: "+(e&&e.message||""));}finally{setBusy(false);}};
   const undo=()=>{if(!window.confirm("شيل بيانات القديم اللي تعبّت الحين؟"))return;onFill(res.un);setRes(null);};
-  return <div className="qop"><style>{QOP_CSS}</style><div><b>{res?"تعبّت بيانات "+res.n+" عقد مرحّل":"بيانات البرنامج القديم للعقود المرحّلة"}</b>
+  return <div className="qop"><style>{QOP_CSS}</style><div><b>{res?"تعبّت بيانات "+res.n+(res.n>2&&res.n<11?" عقود مرحّلة":" عقد مرحّل"):"بيانات البرنامج القديم · باقي "+left+(left<11?" عقود":" عقد")+" ما تعبّت"}</b>
     <small>{res?(res.skip.length?"سداداتها ما تطابقت، فما تعبّى إلا بيانات العميل: "+res.skip.join("، "):"كل العقود تعبّت"):"تعبئة النقدي والإجمالي والسدادات وبيانات العميل والكفيل مرة وحدة. تنزل نسخة احتياطية قبلها، وما تدخل في الأرصدة ولا النسب ولا البضاعة."}</small></div>
     {res?<button type="button" className="o" onClick={undo}>تراجع</button>:<button type="button" disabled={busy} onClick={go}>{busy?"يعبّي...":"تعبئة العقود"}</button>}</div>;
 }
@@ -13168,7 +13169,7 @@ function LateInstallmentsPage({contracts, investors, payments, doneIds, onOpenSt
     return {...c,st:qltFollowState(allIds,collectionFollowups,payments,today)};});
   const withState=addState(group(r=>r.months>=4)); // المتعثرون: 4 أشهر وأكثر
   const live=r=>r.remaining>0.001;
-  const byLate={m0:group(r=>live(r)&&!(r.months>0)),m2:group(r=>r.months===1||r.months===2),m3:group(r=>r.months===3)};
+  const byLate={m0:group(r=>live(r)&&!(r.months>0)),m1:group(r=>r.months===1),m2:group(r=>r.months===2),m3:group(r=>r.months===3)};
   const promised=addState(group(r=>r.late>0||!(r.remaining<=0.001))).filter(c=>c.st.promise&&(c.st.promise.open||c.st.promise.broken));
   const q=qltNorm(search), qd=search.replace(/\D/g,"");
   const match=c=>!search.trim()||c.key.includes(q)||(qd&&c.phone.includes(qd))||c.rs.some(r=>String(r.num)===search.trim());
@@ -13177,7 +13178,7 @@ function LateInstallmentsPage({contracts, investors, payments, doneIds, onOpenSt
   const list=src.filter(match).sort((a,b)=>(view==="promise"||view==="broken")&&sortBy==="amount"?byDue(a,b):sortBy==="months"?(b.months-a.months)||(b.late-a.late):sortBy==="name"?a.name.localeCompare(b.name,"ar"):view==="all"?(b.rem-a.rem):(b.late-a.late)||(b.rem-a.rem));
   const cnt={all:withState.length,promise:promised.filter(c=>c.st.promise.open).length,today:promised.filter(c=>c.st.promise.today).length,broken:promised.filter(c=>c.st.promise.broken).length};
   const lateKeys=new Set(data.filter(r=>r.months>0).map(r=>r.key));
-  const cards=[["m0","منتظم","ما عليه متأخر",byLate.m0],["m2","متأخر إلى شهرين","شهر أو شهرين",byLate.m2],["m3","متأخر 3 أشهر","إنذار",byLate.m3],["all","المتعثرون","4 أشهر وأكثر",withState]]
+  const cards=[["m0","منتظم","ما عليه متأخر",byLate.m0],["m1","تأخير شهر","قسط واحد",byLate.m1],["m2","تأخير شهرين","قسطين",byLate.m2],["m3","تأخير 3 أشهر","إنذار",byLate.m3],["all","متعثر","4 أشهر وفوق",withState]]
     .map(([k,l,t,cs])=>({k,l,t,n:cs.reduce((x,c)=>x+c.rs.length,0),cl:cs.length,amt:cs.reduce((x,c)=>x+(k==="m0"||k==="all"?c.rem:c.late),0)}));
   const add=(c,type,date,note,extra)=>{if(!setCollectionFollowups)return;const e=qltNewFollow(c.ids[0],type,date,note,extra);setCollectionFollowups([e,..._arr(collectionFollowups)]);logAct&&logAct(type==="promise"?"وعد بالسداد":"تواصل","المتأخرات",c.name+" — "+c.sub);};
   const msgOf=c=>!(c.late>0)?"السلام عليكم "+c.name+"\nنذكركم بموعد السداد"+(c.st.promise?" بتاريخ "+showDate(c.st.promise.due):"")+".\nمؤسسة قمة الفرصة التجارية":"السلام عليكم "+c.name+"\nنذكركم بالأقساط المتأخرة بمبلغ "+NUM(c.late)+" ريال"+(c.rs.length===1?" على العقد رقم "+c.rs[0].num:" على عقودكم")+".\nمؤسسة قمة الفرصة التجارية";
@@ -13210,7 +13211,7 @@ function LateInstallmentsPage({contracts, investors, payments, doneIds, onOpenSt
       <select value={sortBy} onChange={e=>setSortBy(e.target.value)}><option value="amount">{view==="promise"||view==="broken"?"الأقرب موعد":"الأعلى مبلغ"}</option><option value="months">الأكثر أشهر</option><option value="name">حسب الاسم</option></select></div>
     {view==="promise"&&<button type="button" data-qe-manual="true" className="qlt-newp" onClick={()=>setPick("")}>+ وعد جديد لأي عميل</button>}
     {list.length?list.map(c=><div className={"qlt-lc"+(c.st.promise&&c.st.promise.broken?" broken":"")} key={c.key}>
-      <div className="qlt-row"><span className="qlt-name">{view==="m2"&&<i className="qlt-mn">{c.months}</i>}{c.name}</span><span className={"qlt-amt"+(c.late>0?"":" nl")}>{NUM(view==="all"||!(c.late>0)?c.rem:c.late)}</span></div>
+      <div className="qlt-row"><span className="qlt-name">{c.name}</span><span className={"qlt-amt"+(c.late>0?"":" nl")}>{NUM(view==="all"||!(c.late>0)?c.rem:c.late)}</span></div>
       <div className="qlt-mini2">{c.sub} · {c.late>0?"متأخر "+qltMonthsText(c.months):"ما عليه متأخر"} · {view==="all"?"المتأخر "+NUM(c.late):"المتبقي "+NUM(c.rem)}</div>
       <QltGuar rs={c.rs}/>
       {view==="m0"&&lateKeys.has(c.key)&&<div className="qlt-tg red">◆ عليه عقد ثاني متأخر</div>}
@@ -13260,14 +13261,14 @@ const QLT_FOLLOW_CSS=`
 .qlt-newp{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin:8px 0;padding:12px!important;border:1.5px dashed #c8922a!important;border-radius:12px!important;background:#fffaf0!important;color:#0b2138!important;font-family:inherit!important;font-size:16px!important;font-weight:900!important;cursor:pointer}
 .qlt-pk{display:flex;flex-direction:column;gap:6px;margin-top:10px}.qlt-pk button{display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:right;padding:10px 12px!important;border:1.5px solid #e2d6bf!important;border-radius:11px!important;background:#fff!important;color:#14213a!important;font-family:inherit!important;cursor:pointer}.qlt-pk b{display:block;font-size:15.5px;font-weight:900}.qlt-pk small{font-size:12.5px;font-weight:700;color:#7d8994}.qlt-pk em{font-style:normal;font-weight:900;color:#b23b3b;white-space:nowrap}
 .qlt-mn{font-style:normal;display:inline-grid;place-items:center;width:30px;height:30px;border-radius:9px;background:#fdf2d6;border:1.5px solid #d99a1c;color:#8a6414;font-size:16px;font-weight:900;margin-left:8px}
-.qlt-lv{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin:12px 0}
+.qlt-lv{display:grid;grid-template-columns:repeat(5,1fr);gap:9px;margin:12px 0}
 .qlt-lv button{--c:#1f7a4a;display:flex;flex-direction:column;gap:3px;text-align:right;padding:12px 13px!important;border:1.5px solid #e2d6bf!important;border-top:5px solid var(--c)!important;border-radius:14px!important;background:#fff!important;color:#14213a!important;font-family:inherit!important;cursor:pointer;min-width:0}
-.qlt-lv .m2{--c:#d99a1c}.qlt-lv .m3{--c:#c9402f}.qlt-lv .all{--c:#7a1f1f}
+.qlt-lv .m1{--c:#d9a52c}.qlt-lv .m2{--c:#d9771c}.qlt-lv .m3{--c:#c9402f}.qlt-lv .all{--c:#7a1f1f}
 .qlt-lv button *{letter-spacing:0!important}.qlt-lv b{font-size:16px;font-weight:900}.qlt-lv small{font-size:12.5px;font-weight:700;color:#7d8994}.qlt-lv strong{font-size:28px;font-weight:900;color:var(--c);line-height:1.2}.qlt-lv strong i{font-style:normal;font-size:13px;color:#7d8994;margin-right:5px}.qlt-lv em{font-style:normal;font-size:12.5px;font-weight:700;color:#5b6470}.qlt-lv u{text-decoration:none;font-weight:900;color:#14213a;font-size:14.5px}
 .qlt-lv .m3 small{color:#c9402f;font-weight:900}
 .qlt-lv button.m3{background:#fff6f2!important}
 .qlt-lv button.on{background:#0b1d2d!important;border-color:#0b1d2d!important;border-top-color:var(--c)!important;color:#fff!important;box-shadow:0 8px 18px rgba(11,29,45,.22)}.qlt-lv .on strong{color:#efca69}.qlt-lv .on small,.qlt-lv .on em,.qlt-lv .on strong i{color:#c3cfda}.qlt-lv .on u{color:#fff}
-@media(max-width:700px){.qlt-lv{grid-template-columns:1fr 1fr;gap:7px}.qlt-lv strong{font-size:25px}}
+@media(max-width:700px){.qlt-lv{grid-template-columns:1fr 1fr;gap:7px}.qlt-lv .all{grid-column:1/3}.qlt-lv strong{font-size:25px}}
 .qlt .qlt-amt.nl{color:#1f7a4a}
 @media(max-width:700px){.qlt .qlt-tools{flex-wrap:wrap}.qlt .qlt-tools input{flex:1 1 100%}.qlt .qlt-tools select{flex:1}}
 .qlt-rate{display:flex;align-items:center;gap:18px;background:#0b1d2d;color:#fff;border-radius:16px;padding:14px 18px;margin:12px 0}.qlt-rate .pc{font-size:38px;font-weight:900;color:#efca69;line-height:1.1}.qlt-rate .pc small{display:block;font-size:13.5px;color:#c3cfda;font-weight:800}
@@ -13400,7 +13401,7 @@ function ClientStatementPage({contracts, allContracts, investors, payments, done
     const lbl=l=>l.some(qltHard)?(l.some(r=>!qltHard(r)&&r.late>0)?"المتعثر والمتأخر":"المتعثر (كامل المتبقي)"):"المتأخر حتى "+qltDueDM(cut);
     const idn=rs.map(r=>r.idNum).find(Boolean)||"";
     const idMasked=idn.length>6?idn.slice(0,3)+"••••"+idn.slice(-3):(idn||"—");
-    const opB={};rs.forEach(r=>{const o=qopOf(r.c);if(o)opB[r.id]=o;});const opSum=rs.reduce((s,r)=>s+(opB[r.id]?opB[r.id].paid:0),0),opN=rs.reduce((s,r)=>s+(opB[r.id]?opB[r.id].pays.length:0),0);
+    const opB={};rs.forEach(r=>{const o=qopOf(r.c);if(o)opB[r.id]=o;});const opX=rs.reduce((s,r)=>s+(opB[r.id]&&opB[r.id].x?opB[r.id].total-opB[r.id].paid-r.total:0),0),opSum=rs.reduce((s,r)=>s+(opB[r.id]?opB[r.id].paid:0),0),opN=rs.reduce((s,r)=>s+(opB[r.id]?opB[r.id].pays.length:0),0);
     const allPays=rs.flatMap(r=>(opB[r.id]?opB[r.id].pays:[]).concat(r.pays).map(p=>({p,r}))).sort((a,b)=>String(b.p.date||"").localeCompare(String(a.p.date||"")));
     const fileName="كشف_"+sel.name.replace(/[\\/:*?"<>|]/g,"").replace(/\s+/g,"_")+".pdf";
     const stOf=i=>i.un<0.01?[i.extra>0.01?"مسدد +"+NUM(i.extra)+" زيادة":"مسدد","p"]:i.date<=dcut?[i.paid>0?"جزئي — لم يسدد "+NUM(i.un):"لم يسدد","l"]:i.date<=curEnd?[i.paid>0?"مسدد جزئياً":"الدورة الحالية","u"]:[i.paid>0?"مسدد جزئياً":"قادم","u"];
@@ -13452,7 +13453,7 @@ function ClientStatementPage({contracts, allContracts, investors, payments, done
         <div className="qcf2-strip">
           {(()=>{const v=rs.map(r=>opB[r.id]?opB[r.id].cash:r.c.contractType==="migrated"?0:+r.c.amount||0),miss=v.filter(x=>!(x>0)).length,sum=v.reduce((a,x)=>a+x,0),o=opB[rs[0].id];
             return <div><small>النقد</small><b>{sum>0?NUM(sum):"—"}</b><i>{miss?(sum>0?"ناقص نقد "+miss+(miss===1?" عقد":" عقود"):"غير مسجل"):rs.length===1?"عقد "+qltShowDate((o&&o.date)||rs[0].c.date):"مجموع العقود"}</i></div>;})()}
-          <div><small>الإجمالي</small><b>{NUM(T+opSum)}</b><i>{rs.length===1?"عقد واحد":rs.length===2?"عقدين":rs.length+" عقود"}</i></div>
+          <div><small>الإجمالي</small><b>{NUM(T+opSum+opX)}</b><i>{rs.length===1?"عقد واحد":rs.length===2?"عقدين":rs.length+" عقود"}</i></div>
           <div className="g"><small>المسدد</small><b>{NUM(P+opSum)}</b><i>{opSum>0?"القديم "+NUM(opSum)+" + الجديد "+NUM(P):allPays.length+" "+(allPays.length>=3&&allPays.length<=10?"دفعات":"دفعة")}</i></div>
           <div><small>المتبقي</small><b>{NUM(R)}</b><i>{mode==="done"?"منتهي":"قسط "+NUM(monthly)+" بالشهر"}</i></div>
           <div className={L>0?"r":""}><small>{lbl(rs)}</small><b>{NUM(L)}</b><i>{mode==="done"?"العقود منتهية":hardN?"متأخر "+qltMonthsText(Math.max(...rs.map(r=>+r.months||0)))+" · فات موعده "+NUM(missL):"المستحق "+NUM(dueCut)+" − الواصل "+NUM(P+opSum)}</i></div>
@@ -13481,7 +13482,7 @@ function ClientStatementPage({contracts, allContracts, investors, payments, done
           const pages=rs.map((r,k)=>{const cash=cashOf(r);const op=opB[r.id],sc=op&&op.first?qopSchedule(r.c,r.pays,op):null,inst=sc?sc.rows:r.inst,n=sc?sc.n:inst.length;return <div className="qst-pg" key={r.id}>
             <Head title={multi?"كشف حساب عقد "+r.num:"كشف حساب عميل"} sub={multi?"العقد "+(k+1)+" من "+rs.length:""}/>
             <div className="qst-ch"><h3>عقد {r.num}{r.ended?" (منتهي)":""} · {qltOppLabel(r.opp)} · بتاريخ {qltShowDate((opB[r.id]&&opB[r.id].date)||r.c.date)} · {opB[r.id]&&opB[r.id].first?"أول قسط "+qltShowDate(opB[r.id].first)+" · ":""}{n} {n>=3&&n<=10?"أقساط":"قسط"} × {NUM(r.ia)}</h3></div>
-            <Boxes cash={cash} mig={cash===null} t={r.total+(opB[r.id]?opB[r.id].paid:0)} p={r.paid+(opB[r.id]?opB[r.id].paid:0)} l={qltAmt(r)} lb={lbl([r])} rem={r.remaining}/>
+            <Boxes cash={cash} mig={cash===null} t={(opB[r.id]?opB[r.id].total:r.total)} p={r.paid+(opB[r.id]?opB[r.id].paid:0)} l={qltAmt(r)} lb={lbl([r])} rem={r.remaining}/>
             <table><thead><tr><th>م</th><th>الاستحقاق</th><th>القسط</th><th>المسدد</th><th>تاريخ السداد</th><th>الحالة</th></tr></thead><tbody>
               {inst.map((i,q)=>{const [t,cl]=i.x?["مسدد","p"]:stOf(i),pl=i.pl;return <tr key={q}><td>{i.no}</td><td>{i.x||qltShowDate(i.date)}</td><td>{i.x?"—":NUM(i.amt)}</td><td>{NUM(i.paid)}</td><td>{pl?(pl.length?pl.map((p,z)=><div key={z}>{qltShowDate(p.date)}{pl.length>1?" · "+NUM(p.amount):""}</div>):"—"):i.pd?qltShowDate(i.pd):"—"}</td><td className={"qst-"+cl}>{t}</td></tr>;})}
               {sc&&!r.ended&&r.remaining>0.01&&sc.end<=dcut?<tr><td>—</td><td>بعد المدة</td><td>—</td><td>0</td><td>—</td><td className="qst-u">مفتوح · الباقي {NUM(r.remaining)}</td></tr>:null}
@@ -13492,11 +13493,11 @@ function ClientStatementPage({contracts, allContracts, investors, payments, done
           if(multi)pages.push(<div className="qst-pg" key="__total">
             <Head title="كشف حساب عميل — الإجمالي" sub="جميع العقود"/>
             <div className="qst-ch"><h3>ملخص جميع العقود ({rs.length})</h3></div>
-            <Boxes cash={cashAll} mig={anyMig} t={T+opSum} p={P+opSum} l={L} lb={lbl(rs)} rem={R}/>
+            <Boxes cash={cashAll} mig={anyMig} t={T+opSum+opX} p={P+opSum} l={L} lb={lbl(rs)} rem={R}/>
             <div className="qst-h4">تفصيل العقود</div>
             <table><thead><tr><th>العقد</th><th>الفرصة</th><th>التاريخ</th><th>القيمة نقداً</th><th>الإجمالي</th><th>المسدد</th><th>المتبقي</th><th>{hardN?"المتعثر / المتأخر":"المتأخر"}</th></tr></thead><tbody>
-              {rs.map(r=>{const cash=cashOf(r);return <tr key={r.id}><td>{r.num}</td><td>{qltOppLabel(r.opp)}</td><td>{qltShowDate((opB[r.id]&&opB[r.id].date)||r.c.date)}</td><td>{cash===null?"— (مرحّل)":NUM(cash)}</td><td>{NUM(r.total+(opB[r.id]?opB[r.id].paid:0))}</td><td>{NUM(r.paid+(opB[r.id]?opB[r.id].paid:0))}</td><td>{NUM(r.remaining)}</td><td className={r.late>0?"qst-l":""}>{NUM(qltAmt(r))}</td></tr>;})}
-              <tr className="qst-tt"><td colSpan="3">الإجمالي</td><td>{NUM(cashAll)}</td><td>{NUM(T+opSum)}</td><td>{NUM(P+opSum)}</td><td>{NUM(R)}</td><td className={L>0?"qst-l":""}>{NUM(L)}</td></tr>
+              {rs.map(r=>{const cash=cashOf(r);return <tr key={r.id}><td>{r.num}</td><td>{qltOppLabel(r.opp)}</td><td>{qltShowDate((opB[r.id]&&opB[r.id].date)||r.c.date)}</td><td>{cash===null?"— (مرحّل)":NUM(cash)}</td><td>{NUM((opB[r.id]?opB[r.id].total:r.total))}</td><td>{NUM(r.paid+(opB[r.id]?opB[r.id].paid:0))}</td><td>{NUM(r.remaining)}</td><td className={r.late>0?"qst-l":""}>{NUM(qltAmt(r))}</td></tr>;})}
+              <tr className="qst-tt"><td colSpan="3">الإجمالي</td><td>{NUM(cashAll)}</td><td>{NUM(T+opSum+opX)}</td><td>{NUM(P+opSum)}</td><td>{NUM(R)}</td><td className={L>0?"qst-l":""}>{NUM(L)}</td></tr>
             </tbody></table>
             <div className="qst-h4">السدادات المسجلة</div>
             <PaysTbl list={allPays} showC={true}/>
@@ -14091,10 +14092,10 @@ function qmrPagesPaper(snap,paper,live){
 
 function qmrPagesLate(snap0){
   const snap=qmrApply4(snap0),H=snap.hardL.slice().sort((a,b)=>b.months-a.months||b.rem-a.rem),W=snap.warnL,L=H.concat(W);
-  const tH=qmrSum(H,qmrAmt),tW=qmrSum(W,qmrAmt),tS=qmrSum(snap.softL,qmrAmt),mine=qmrSum(H.filter(x=>QMR_MINE.includes(x.opp)),qmrAmt);
+  const tH=qmrSum(H,qmrAmt),tW=qmrSum(W,qmrAmt),mine=qmrSum(H.filter(x=>QMR_MINE.includes(x.opp)),qmrAmt);
   const per=20,chunks=[];for(let i=0;i<Math.max(1,L.length);i+=per)chunks.push(L.slice(i,i+per));
   return chunks.map((ch,k)=><QmrPage key={"l"+k} title="٣) المتعثرون والمتأخرون" lines={["الأقساط المستحقة حتى قسط "+qltDueDM(snap.cut),chunks.length>1?"صفحة "+(k+1)+" من "+chunks.length:""]} foot={"المتعثرون والمتأخرون"+(chunks.length>1?" · "+(k+1)+"/"+chunks.length:"")}>
-    {k===0?<div className="qmr-ks"><QmrK cls="neg" l="المتعثرون · كامل المتبقي" v={qmrN(tH)} s={H.length+" عقد من "+snap.activeN}/><QmrK l="منه على فرصك" v={qmrN(mine)} s="والباقي على فرص المستثمرين"/><QmrK cls="gold" l="متأخر 3 أشهر (إنذار)" v={qmrN(tW)} s={W.length+" عقد · أقساط ما سددوها"}/><QmrK l="متأخر إلى شهرين" v={qmrN(tS)} s={snap.softL.length+" عقد"}/></div>:null}
+    {k===0?<div className="qmr-ks"><QmrK cls="neg" l="المتعثرون · كامل المتبقي" v={qmrN(tH)} s={H.length+" عقد من "+snap.activeN+" · منه على فرصك "+qmrN(mine)}/><QmrK cls="gold" l="تأخير 3 أشهر (إنذار)" v={qmrN(tW)} s={W.length+" عقد · أقساط ما سددوها"}/>{[2,1].map(m=>{const G=snap.softL.filter(x=>+x.months===m);return <QmrK key={m} l={m===2?"تأخير شهرين":"تأخير شهر"} v={qmrN(qmrSum(G,qmrAmt))} s={G.length+" عقد"}/>;})}</div>:null}
     <table className="qmr-t"><thead><tr><th>م</th><th>العميل</th><th>رقم العقد</th><th>الفرصة</th><th>أشهر متأخرة</th><th>المبلغ المحسوب عليه</th><th>آخر سداد</th></tr></thead><tbody>
       {ch.map((x,i)=><tr key={i} className={x.months>=QLT_HARD?"red":""}><td>{k*per+i+1}</td><td className="n">{x.client}{x.g?<small style={{display:"block",fontWeight:700,fontSize:".82em",color:"#4b5563"}}>الكفيل: {x.g}</small>:null}</td><td>{qmrNumTxt(x)}</td><td>{qmrOppName(x.opp)}</td><td><b>{x.months}{x.months===3?" إنذار":""}</b></td><td><b>{qmrN(qmrAmt(x))}</b></td><td>{x.last?qltShowDate(x.last):"—"}</td></tr>)}
       {k===chunks.length-1?<><tr className="sub"><td colSpan={5} className="n">متأخر 3 أشهر · أقساط ما سددوها ({W.length} عقد)</td><td>{qmrN(tW)}</td><td></td></tr><tr className="tot"><td colSpan={5} className="n">المتعثرون · كامل المتبقي ({H.length} عقد)</td><td>{qmrN(tH)}</td><td></td></tr></>:null}
@@ -14261,7 +14262,7 @@ function qmrPaperFile(c,allPays,today){
   const nl=late>0?Math.ceil(late/ia-1e-9):0,rem=Math.max(0,tot-paid),nx=sch.find(i=>i.date>today);
   const started=sch.length&&sch[0].date<=today;
   const status=rem<=0?["ok","خالص"]:c.type==="defer"&&!started?["up","يحل "+qltShowDate(sch[0].date)]:!started?["up","يبدأ "+(sch[0]?qltShowDate(sch[0].date):"")]:
-    late<=0?["ok","منتظم"]:[nl>=3?"r":"a","متأخر "+(nl===1?"قسط":nl===2?"قسطين":nl+" أقساط")];
+    late<=0?["ok","منتظم"]:nl>=QLT_HARD?["r","متعثر "+qltMonthsText(nl)]:["a","تأخير "+qltMonthsText(nl)];
   return {c,pays,paid,tot,rem,late,nl,next:nx?nx.date:null,tiles,status,pct:tot>0?Math.round(100*paid/tot):0,first:sch[0]?sch[0].date:null,last:sch.length?sch[sch.length-1].date:null};
 }
 function qmrPagesPaperClient(paper,cid){
@@ -14391,7 +14392,8 @@ function QmrPaperFiles({paper,setPaper,toast,openDet,opps,setTxList}){
   const txRef=React.useRef(setTxList);txRef.current=setTxList;const applyTx=ops=>qppApply(f=>txRef.current(f),ops);
   const files=_arr(P.contracts).filter(c=>c&&!c.deleted).map(c=>qmrPaperFile(c,P.pays,today));
   const T={tot:qmrSum(files,f=>f.tot),paid:qmrSum(files,f=>f.paid),rem:qmrSum(files,f=>f.rem),late:qmrSum(files,f=>f.late)};
-  const shown=files.filter(f=>(flt==="all"||(flt==="late"&&f.late>0)||(flt==="ok"&&f.late<=0&&f.status[1]!=="خالص"&&!/^(يبدأ|يحل)/.test(f.status[1]))||(flt==="up"&&/^(يبدأ|يحل)/.test(f.status[1]))||(flt==="done"&&f.rem<=0))&&(!q.trim()||String(f.c.client).includes(q.trim())));
+  const isUp=f=>/^(يبدأ|يحل)/.test(f.status[1]),FL=[["all","الكل",()=>true],["ok","منتظم",f=>f.rem>0&&f.late<=0&&!isUp(f)],["l1","تأخير شهر",f=>f.late>0&&f.nl===1],["l2","تأخير شهرين",f=>f.late>0&&f.nl===2],["l3","تأخير 3 أشهر",f=>f.late>0&&f.nl===3],["l4","متعثر",f=>f.late>0&&f.nl>=QLT_HARD],["up","ما بدوا",f=>f.rem>0&&isUp(f)],["done","خالصين",f=>f.rem<=0]];
+  const shown=files.filter(f=>FL.find(x=>x[0]===flt)[2](f)&&(!q.trim()||String(f.c.client).includes(q.trim())));
   const save=async(next,msg)=>{setSaving(true);try{await qmrWrite("paper",next);setPaper(next);toast&&toast(msg||"انحفظ");setSaving(false);return true;}catch(e){alert("ما انحفظ: "+(e&&e.message||"تأكد من الإنترنت"));setSaving(false);return false;}};
   const cur=open?files.find(f=>String(f.c.id)===String(open)):null;
   const cForm=(a,setA,onSave,label)=><div className="qpf-form">
@@ -14419,7 +14421,7 @@ function QmrPaperFiles({paper,setPaper,toast,openDet,opps,setTxList}){
     <div className="qpf-top"><h2>الأقساط الورقية<small>{files.length} عملاء · خارج البرنامج · لك انت بس</small></h2>
       <div className="k qmd-ck" {...(openDet?qmdBtn(()=>openDet(D=>D.paper("total",true))):{})}><small>إجمالي العقود</small><b>{qmrN(T.tot)}</b><em className="qmd-hint">اضغط للتفاصيل ‹</em></div><div className="k qmd-ck" {...(openDet?qmdBtn(()=>openDet(D=>D.paper("paid",true))):{})}><small>المسدد</small><b>{qmrN(T.paid)}</b><em className="qmd-hint">اضغط للتفاصيل ‹</em></div>
       <div className="k gd qmd-ck" {...(openDet?qmdBtn(()=>openDet(D=>D.paper("rem",true))):{})}><small>المتبقي (مباشر)</small><b>{qmrN(T.rem)}</b><em className="qmd-hint">اضغط للتفاصيل ‹</em></div><div className="k rd qmd-ck" {...(openDet?qmdBtn(()=>openDet(D=>D.paper("late",true))):{})}><small>المتأخر لين اليوم</small><b>{qmrN(T.late)}</b><em className="qmd-hint">اضغط للتفاصيل ‹</em></div></div>
-    <div className="qpf-tb"><div className="qpf-flt">{[["all","الكل"],["late","متأخرين"],["ok","منتظمين"],["up","ما بدوا"],["done","خالصين"]].map(([k,t])=><button type="button" key={k} className={flt===k?"on":""} onClick={()=>setFlt(k)}>{t}</button>)}</div>
+    <div className="qpf-tb"><div className="qpf-flt">{FL.map(([k,t,fn])=><button type="button" key={k} data-qe-manual="true" className={(flt===k?"on ":"")+(k==="l4"?"r":"")} onClick={()=>setFlt(k)}>{t} <b>{files.filter(fn).length}</b></button>)}</div>
       <input className="qpf-s" placeholder="بحث باسم العميل..." value={q} onChange={e=>setQ(e.target.value)}/>
       <button type="button" className="qmr-b g" onClick={()=>{setOpp(false);setAdd(add?null:{type:"monthly",lk:qppLk(null)});}}>+ عقد ورقي جديد</button>
       <button type="button" className="qmr-b o" onClick={()=>{setAdd(null);setOpp(!opS);}}>فرصي بالورقي</button>
@@ -14561,12 +14563,13 @@ function qesBuild({contracts,investors,payments,doneIds,settings,txList}){
       typo:(dp.find(x=>x.typo)||{}).typo||"",left:last?Math.max(0,Math.round(qesDays(sd,last)/30.44)):0};
     const op=qopOf(c);
     if(op){const N=Math.max(1,Math.ceil(op.total/ia-1e-9)),L2=op.first?qltAddMonths(op.first,N-1):last;
+      if(op.x)r.disc=Math.max(0,op.total-op.paid-rec);
       Object.assign(r,{total:op.total,rec:rec+op.paid,opPaid:op.paid,date:op.date||r.date,n:N,last:L2,left:L2?Math.max(0,Math.round(qesDays(sd,L2)/30.44)):0,lateBy:L2&&L2<sd?Math.round(qesDays(L2,sd)/30.44):0});}
     if(!old||op){
       const cash=op?op.cash:+c.amount,k=op?{}:calcC(c,settings||{}),profit=r.total-cash,his=op?profit*0.2:+k.inst||0,acc=op?profit*0.1:+k.acc||0,total=r.total,rec=r.rec,n=r.n;r.calc=true;
       const fee=op?(qIsCardsGoods(op.goods)?cash/5000*50:0):qCardFee(c)||(qIsCardsGoods(c.goods)?cash/5000*50:0);
       const full=profit-fee-his-acc,net=rec-cash-fee-his-acc,held=Math.max(1,Math.round(qesDays(op?r.date:c.date,sd)/30.44));
-      Object.assign(r,{cash,profit,his,acc,fee,full,net,held,fm:full/n,em:net/held,pct:profit>0?Math.max(0,disc)/profit:0,lim:profit>0?1-(his+acc)/profit:.7});
+      Object.assign(r,{cash,profit,his,acc,fee,full,net,held,fm:full/n,em:net/held,pct:profit>0?Math.max(0,r.disc)/profit:0,lim:profit>0?1-(his+acc)/profit:.7});
       r.good=r.em>=r.fm-0.005;r.over=r.pct>=QES_RED-1e-9;r.loss=r.pct>r.lim+1e-9;
     }
     rows.push(r);
@@ -14605,7 +14608,7 @@ function qmdMake(X){
     return {nq:1,t:c.client,s:sub(c,ended?"منتهي":""),v:ended?0:Math.max(0,tot-paid),vl:"المتبقي",secs:[
       {h:"العقد",rows:[cash?{n:"النقدي",v:N(cash)}:null,{n:"الإجمالي",v:N(full)},{n:"القسط",v:N(inst)},{n:"الواصل",s:op&&op.paid?"من البرنامج القديم "+N(op.paid)+" + هنا "+N(paid):"",v:N(all)},
         {n:"أول قسط",v:qltShowDate(op&&op.first||c.firstInst)},
-        r&&r.late>0?{n:qltHard(r)?"متعثر":r.months===3?"إنذار":"متأخر",s:qltMonthsText(r.months)+" لين "+qltDueDM(mgrCut),v:N(r.late),c:qltHard(r)?"r":"a"}:!ended?{n:"المتأخر",v:"منتظم",c:"g"}:null].filter(Boolean)},
+        r&&r.late>0?{n:qltHard(r)?"متعثر":r.months===3?"إنذار":"تأخير",s:qltMonthsText(r.months)+" لين "+qltDueDM(mgrCut),v:N(r.late),c:qltHard(r)?"r":"a"}:!ended?{n:"المتأخر",v:"منتظم",c:"g"}:null].filter(Boolean)},
       {h:"التواصل",rows:[{n:"جوال العميل",v:String(c.cPhone||"")||"—",tel:qltPhone(c)},g?{n:"الكفيل",s:g.name||"",v:g.phone||"—",tel:g.phone}:{n:"الكفيل",v:"ما فيه كفيل"}]},
       un.length&&!op?{h:"أقساط حلت وما كملت",rows:un.map(i=>({n:"قسط "+qltShowDate(i.date),s:i.paid>0.5?"وصل منه "+N(i.paid):"",v:N(i.un),c:"r"}))}:null,
       {h:"السدادات المسجلة",sum:paid,rows:pl.map(p=>({n:qltShowDate(p.date),s:String(p.note||""),v:N(p.amount),c:"g"})),empty:"ما سدد شي للحين"},
@@ -14623,11 +14626,13 @@ function qmdMake(X){
   const lateRow=x=>({n:x.client||x.c.client,s:"عقد "+(x.num||num(x.c))+" · "+qltMonthsText(x.months),s2:x.g?"الكفيل: "+x.g:"ما له كفيل",v:N(qmrAmt(x)),x:qmrAmt(x),c:(+x.months||0)>=QLT_HARD?"r":"a",go:x.c?()=>contract(x.c):null});
   const lateP=(L,t,s,chk)=>({t,s,v:chk==null?S(L,qmrAmt):chk,secs:grpO(L,lateRow,qmrAmt),empty:"ما فيه أحد"});
   const hard=(cut,os)=>lateP(lateL(cut).filter(x=>x.months>=QLT_HARD&&(!os||os.includes(x.opp))),"المتعثر 4 أشهر وأكثر",osT(os)+" · كامل المتبقي على كل عقد");
-  const soft=(cut,os)=>lateP(lateL(cut).filter(x=>x.months<QLT_HARD&&(!os||os.includes(x.opp))),"المتأخر 1 إلى 3 أشهر",osT(os)+" · الأقساط اللي ما وصلت بس");
+  const LM=[[1,"تأخير شهر"],[2,"تأخير شهرين"],[3,"تأخير 3 أشهر (إنذار)"]];
+  const softM=(cut,os,m)=>lateP(lateL(cut).filter(x=>x.months===m&&(!os||os.includes(x.opp))),LM[m-1][1],osT(os)+" · الأقساط اللي ما وصلت بس");
+  const soft=(cut,os)=>{const L=lateL(cut).filter(x=>x.months<QLT_HARD&&(!os||os.includes(x.opp)));return {t:"المتأخر 1 إلى 3 أشهر",s:osT(os)+" · الأقساط اللي ما وصلت بس",v:S(L,qmrAmt),empty:"ما فيه أحد",secs:LM.map(([m,h])=>{const l=L.filter(x=>x.months===m).sort((a,b)=>a.opp-b.opp||qmrAmt(b)-qmrAmt(a));return {h,cnt:l.length,sum:S(l,qmrAmt),rows:l.map(x=>({...lateRow(x),s:"عقد "+num(x.c)+" · "+qmrOppName(x.opp)}))};}).filter(x=>x.cnt)};};
   // القائمة نفسها اللي طلع منها رقم التقرير
   const snapLate=()=>{const s4=qmrApply4(snap),find=x=>allC.find(c=>oppOf[String(c.investorId)]===x.opp&&num(c)===String(x.num)&&String(c.client||"").trim()===x.client);const w=L=>_arr(L).map(x=>({...x,c:find(x)}));
     const H=w(s4.hardL),W=w(s4.warnL),F=w(s4.softL),p=lateP(H,"المتعثر 4 أشهر وأكثر",H.length+" عقد · كامل المتبقي · "+qmrCycleName(snap.cut),S(H,qmrAmt));
-    p.secs=p.secs.concat([{h:"ما دخلوا في الرقم",x:1,rows:[{n:"إنذار 3 أشهر",s:W.length+" عقد",v:N(S(W,qmrAmt)),go:()=>lateP(W,"إنذار 3 أشهر",W.length+" عقد · الأقساط اللي ما وصلت")},{n:"متأخر شهر أو شهرين",s:F.length+" عقد",v:N(S(F,qmrAmt)),go:()=>lateP(F,"متأخر شهر أو شهرين",F.length+" عقد · الأقساط اللي ما وصلت")}]}]);return p;};
+    p.secs=p.secs.concat([{h:"ما دخلوا في الرقم",x:1,rows:[{n:"تأخير 3 أشهر (إنذار)",s:W.length+" عقد",v:N(S(W,qmrAmt)),go:()=>lateP(W,"إنذار 3 أشهر",W.length+" عقد · الأقساط اللي ما وصلت")},...[2,1].map(m=>{const G=F.filter(x=>+x.months===m),h=LM[m-1][1];return {n:h,s:G.length+" عقد",v:N(S(G,qmrAmt)),go:G.length?()=>lateP(G,h,G.length+" عقد · الأقساط اللي ما وصلت"):null};})]}]);return p;};
 
   // الرصيد النقدي لفرصة: نفس معادلة الجرد بند بند
   const parts=(cut,o)=>once("p"+(cut||"")+"_"+o,()=>{const B=base(cut),r={cap:0,pays:[],man:[],con:[]};
@@ -14662,7 +14667,7 @@ function qmdMake(X){
   // فرصة وحدة: كل أرقامها
   const opp=(o,cut)=>{const b=parts(cut,o).bal,L=rowsOf(cut,[o]),r=S(L,x=>x.remaining),h=L.filter(x=>x.late>0&&qltHard(x)),f=L.filter(x=>x.late>0&&!qltHard(x)),cc=cut||mgrCut,cl=colL(cc).filter(x=>x.opp===o),d=S(cl,x=>x.due),g=S(cl,x=>x.got);
     return {t:qmrOppName(o),s:when(cut),v:b+r,vl:"النقد + المتبقي",secs:[{h:"يتكون من",sum:b+r,rows:[{n:"الرصيد النقدي",v:N(b),x:b,c:b<0?"r":"",go:()=>bal(cut,o)},{n:"المتبقي على العملاء",s:L.length+" عقد",v:N(r),x:r,go:r>0?()=>rem(cut,[o]):null}]},
-      {h:"وضع العملاء",x:1,rows:[{n:"المتعثر 4 أشهر وأكثر",s:h.length+" عقد · كامل المتبقي",v:N(S(h,x=>x.remaining)),c:h.length?"r":"",go:h.length?()=>hard(cut,[o]):null},{n:"المتأخر 1 إلى 3 أشهر",s:f.length+" عقد",v:N(S(f,x=>x.late)),c:f.length?"a":"",go:f.length?()=>soft(cut,[o]):null},{n:"تحصيل "+qmrCycleName(cc),s:d?"وصل "+N(g)+" من "+N(d):"ما عليها أقساط",v:d?Math.round(100*g/d)+"%":"—",go:d?()=>col(cc,[o]):null}]}]};};
+      {h:"وضع العملاء",x:1,rows:[{n:"المتعثر 4 أشهر وأكثر",s:h.length+" عقد · كامل المتبقي",v:N(S(h,x=>x.remaining)),c:h.length?"r":"",go:h.length?()=>hard(cut,[o]):null},...[3,2,1].map(m=>{const q=f.filter(x=>x.months===m);return {n:LM[m-1][1],s:q.length+" عقد",v:N(S(q,x=>x.late)),c:q.length?"a":"",go:q.length?()=>softM(cut,[o],m):null};}),{n:"تحصيل "+qmrCycleName(cc),s:d?"وصل "+N(g)+" من "+N(d):"ما عليها أقساط",v:d?Math.round(100*g/d)+"%":"—",go:d?()=>col(cc,[o]):null}]}]};};
   const oppRow=(x,cut)=>({n:qmrOppName(x.o),s:"نقد "+N(x.bal)+" + متبقي "+N(x.rem),v:N(x.bal+x.rem),x:x.bal+x.rem,c:x.bal+x.rem<0?"r":"",go:()=>opp(x.o,cut)});
 
   const cutA=live?null:snap?snap.cut:null;
@@ -14698,7 +14703,7 @@ function qmdMake(X){
   const profit=()=>{const A=_arr(snap.opps).filter(x=>x.pn>0),f=x=>x.ptot-x.pcash,c=S(A,x=>x.pcash),t=S(A,x=>x.ptot);return {t:"ربح العقود الجديدة القائمة",s:S(A,x=>x.pn)+" عقد · العقود القديمة ما تدخل",v:t-c,kp:[["إجمالي الأقساط",N(t)],["النقد",N(c)]],secs:[{h:"حسب الفرصة",sum:t-c,rows:A.map(x=>({n:qmrOppName(x.o),s:x.pn+" عقد · إجمالي "+N(x.ptot)+" − نقد "+N(x.pcash),v:N(f(x)),go:()=>profOpp(x.o)}))}]};};
   const bankP=()=>{const b=(bank&&bank[snap.key])||{},j=qmrJardBank(snap.cut),V=QMR_ACCTS.map(([k,n])=>({n,v:b[k]==null||b[k]===""?null:+b[k]})),full=V.every(x=>x.v!=null),t=S(V,x=>x.v||0);return {t:"البنك مع الجرد",s:qmrCycleName(snap.cut),v:full&&j!=null?t-j:"—",vl:"الفرق",secs:[{h:"رصيد الكشوف",sum:full?t:null,rows:V.map(x=>({n:x.n,v:x.v==null?"ناقص":N(x.v)}))},{h:"الجرد",x:1,rows:[{n:"البنوك في الجرد",s:"الرقم المعتمد في الجرد",v:j==null?"ما اعتمد":N(j)}]}],note:full?"":"تكتب أرصدة الكشف في تبويب «بيانات تعبيها انت»."};};
   const rep={wealth,paper:()=>paperP("rem"),late:snapLate,bank:bankP,default:def,flow,profit,total};
-  return {total,wealth,late:snapLate,col,opp,bal,balAll,rem,hard,soft,count,paper:paperP,rep};
+  return {contract,conRow,total,wealth,late:snapLate,col,opp,bal,balAll,rem,hard,soft,count,paper:paperP,rep};
 }
 // خاصية «زر» لأي رقم ينضغط
 const qmdBtn=f=>({role:"button",tabIndex:0,onClick:f,onKeyDown:e=>{if(e.key==="Enter"){e.preventDefault();f();}}});
@@ -14820,7 +14825,509 @@ const QES_CSS=`
 @media(max-width:900px){.qes-k{grid-template-columns:1fr 1fr}.qes-k .d{grid-column:1/-1}.qes-r.h{display:none}.qes-r,.qes-r.o{grid-template-columns:1fr 1fr 1fr;padding:12px 14px;gap:8px 6px}.qes-r .n{grid-column:1/-1;padding-left:80px}.qes-r{position:relative}.qes-r .tg{position:absolute;left:40px;top:14px}.qes-r .ar{position:absolute;left:14px;top:14px}.qes-r span[data-l]:before{content:attr(data-l);display:block;font-size:11.5px;color:#8a94a3;font-weight:700}.qes-d,.qes-two{grid-template-columns:1fr}.qmr .qes-f .qmr-in{width:100%}}
 `;
 
-function MonthlyReportsPage({setTxList,contracts,investors,payments,doneIds,settings,txList,bankTx,toast,lastBuilt,loans}){
+// ═══ الرادار (بطلبه 24/12): كل العقود بنظرة + تنبيهات + المتوقع + النواحي كلها. قراءة بس، ما يغير شي ═══
+const qrdCt=(n,a,b,c,d)=>n===1?a+(/[ةه]$/.test(a)?" وحدة":" واحد"):n===2?b:n<=10?n+" "+c:n+" "+(d||a);
+const qrdCon=n=>qrdCt(n,"عقد","عقدين","عقود"),qrdCli=n=>qrdCt(n,"عميل","عميلين","عملاء");
+// ═══ إشارة التغييرات (بطلبه 24/12): أي حفظ في البرنامج ينقارن باللي قبله، ويتسجل من سواه ومتى وكم كان وكم صار ═══
+// كل تغيير مستند لحاله في مجموعة qima_log، فما يكتب جهاز فوق سجل جهاز ثاني. ما يمس بيانات البرنامج ولا أي حساب.
+const QW_F={amount:"المبلغ النقدي",totalInst:"الإجمالي",instAmt:"القسط",date:"تاريخ العقد",firstInst:"أول قسط",investorId:"الفرصة",client:"اسم العميل",idNum:"الهوية",cPhone:"جوال العميل",gName:"الكفيل",gId:"هوية الكفيل",gPhone:"جوال الكفيل",qty:"الكمية",goods:"السلعة",cardPrice:"سعر البطاقة",payMethod:"طريقة السداد",payType:"نوع السداد",note:"الملاحظة",num:"رقم العقد",contractType:"نوع العقد",defaulter:"علامة متعثر",months:"عدد الأشهر",job:"العمل",address:"العنوان"};
+const QW_SKIP=new Set(["id","profit","admin","acc","inst","net","total","numMonths","lastInst","phone","deductAmount","deductInvestorId","deducts","updatedAt","editedAt","createdAt","deleted","done","status","receipt","contractId","postToInvestor","linkedTxId","linkedZakatId"]);
+const QW_MONEY=new Set(["amount","totalInst","instAmt","capital","bidaya","monthly","supportClient","supportAcc","price","contractAmount"]),QW_HOT=new Set(["amount","totalInst","instAmt","investorId","date","firstInst","capital","cardPrice","num"]);
+const QW_L={contracts:"qimma_contracts",payments:"qimma_payments",txlist:"qimma_txlist",loans:"qimma_loans",investors:"qimma_investors",zakat:"qimma_zakat",pending:"qimma_pending",goods3:"qimma_goods3",daily:"qimma_daily",settings:"qimma_settings",monthclose:"qimma_monthclose",price_ov:"qimma_price_ov",jard_ov:"qimma_jard_ov",doneIds:"qimma_done",daily_open:"qimma_daily_open",banktx:"qimma_banktx",activity:"qimma_activity",note_ov:"qimma_note_ov",collection_followups:"qimma_collection_followups",pastClients:"qimma_past_clients"};
+const QW_ROW={txlist:["حركة في الحسابات",{type:"النوع"}],loans:["سلفة",{name:"الاسم",monthly:"القسط",status:"الحالة"}],zakat:["زكاة",{name:"الاسم",type:"النوع"}],pending:["استقطاع",{name:"الاسم"}],goods3:["حركة بضاعة",{client:"العميل",price:"السعر",withdrawnQty:"العدد المسحوب",supportClient:"دعم العميل",supportAcc:"دعم الحساب",contractAmount:"مبلغ العقد"}],daily:["حركة يومية",{desc:"البيان",type:"النوع",channel:"الطريقة"}],investors:["فرصة",{capital:"رأس المال",name:"الاسم",fund:"الاسم الثاني",code:"الرمز"}]};
+const QW_FEM=new Set(["loans","zakat","txlist","goods3","daily","investors"]);
+const QWL={base:{},ready:false};
+const qwTake=(k,d)=>{try{QWL.base[k]=JSON.stringify(d);}catch(e){}};
+const qwSeed=()=>{if(QWL.ready)return;QWL.ready=true;Object.keys(QW_L).forEach(k=>{try{let v=JSON.parse(localStorage.getItem(QW_L[k])||"null");if(typeof v==="string")v=JSON.parse(v);if(v!=null)qwTake(k,v);}catch(e){}});};
+const qwE=v=>v==null||v===""||v===false||v==="-"?"":(typeof v==="object"?JSON.stringify(v):String(v).trim());
+const qwSame=(a,b)=>{const x=qwE(a),y=qwE(b);return x===y||(x!==""&&y!==""&&!isNaN(+x)&&!isNaN(+y)&&+x===+y);};
+const qwDate=s=>/^\d{4}-\d\d-\d\d/.test(String(s||""))?qltShowDate(s):String(s||"");
+function qwDiff(sheet,old,nw){
+  const get=(k)=>{try{return JSON.parse(QWL.base[k]||"null");}catch(e){return null;}},inv=_arr(get("investors")),opp=id=>{const i=inv.find(x=>String(x.id)===String(id));const n=i?opportunityNumber(i):null;return n==null?null:n;};
+  const show=(k,v)=>qwE(v)===""?"فاضي":k==="investorId"?(opp(v)==null?"غير محدد":"الفرصة "+opp(v)):k==="type"?((TX_TYPES.find(t=>t.key===v)||{label:v}).label):v===true?"نعم":QW_MONEY.has(k)?NUM(+v||0):typeof v==="object"?"بيانات":qwDate(v);
+  const ch=(a,b,names)=>{const out=[],odd=[];new Set(Object.keys(a).concat(Object.keys(b))).forEach(k=>{if(QW_SKIP.has(k)||qwSame(a[k],b[k]))return;const n=(names&&names[k])||QW_F[k];if(n&&(typeof a[k]!=="object"||a[k]==null)&&(typeof b[k]!=="object"||b[k]==null))out.push([n,show(k,a[k]),show(k,b[k]),QW_HOT.has(k)?1:0]);else if(k==="oldProg")odd.push("بيانات البرنامج القديم");else if(k==="payments")odd.push("السدادات");else if(k==="additions")odd.push("الإضافات");else odd.push("بيانات ثانية");});
+    [...new Set(odd)].forEach(n=>out.push([n,"","",0]));return out.sort((x,y)=>y[3]-x[3]);};
+  const cn=c=>{try{return String(reportContractNumber(c)||"");}catch(e){return "";}},cinfo=c=>c?{n:String(c.client||"").trim(),num:cn(c),o:opp(c.investorId),ref:String(c.id)}:{};
+  const E=[],byId=L=>{const m=new Map();_arr(L).forEach(x=>{if(x&&x.id!=null)m.set(String(x.id),x);});return m;};
+  if(sheet==="contracts"){const A=byId(old),B=byId(nw);
+    B.forEach((c,id)=>{const p=A.get(id);if(!p){E.push({a:"add",lv:0,t:"عقد جديد",v:+c.amount||0,ch:[["المبلغ النقدي","",NUM(+c.amount||0)],["الإجمالي","",NUM(+c.totalInst||0)],["القسط","",NUM(+c.instAmt||0)]],...cinfo(c)});return;}
+      if(!p.deleted&&c.deleted){E.push({a:"del",lv:2,t:"انحذف عقد",v:+c.amount||0,ch:[["المبلغ النقدي",NUM(+p.amount||0),""],["الإجمالي",NUM(+p.totalInst||0),""]],...cinfo(p)});return;}
+      if(p.deleted&&!c.deleted){E.push({a:"edit",lv:2,t:"رجع عقد محذوف",ch:ch(p,c),...cinfo(c)});return;}
+      const x=ch(p,c);if(x.length){const h=x.filter(y=>y[3]);E.push({a:"edit",lv:h.length?2:1,t:h.length===1?(h[0][0]==="الفرصة"?"انتقل العقد لفرصة ثانية":"تعدل "+h[0][0]):h.length?"تعدلت أرقام العقد":x.length===1?"تعدل "+x[0][0]:"تعدلت بيانات العقد",ch:x,...cinfo(c)});}});
+    A.forEach((p,id)=>{if(!B.has(id))E.push({a:"del",lv:2,t:"انحذف عقد نهائياً",v:+p.amount||0,ch:[["المبلغ النقدي",NUM(+p.amount||0),""],["الإجمالي",NUM(+p.totalInst||0),""]],...cinfo(p)});});
+  }else if(sheet==="payments"){const A=byId(old),B=byId(nw),C=byId(get("contracts")),ci=p=>{const c=C.get(String(p.contractId));return c?cinfo(c):{n:String(p.client||"").trim(),num:String(p.contractNum||"")};};
+    B.forEach((p,id)=>{const q=A.get(id);if(!q){const fin=/سداد وإنهاء|تصفية/.test(String(p.note||""));E.push({a:"add",lv:fin?1:0,t:fin?"سداد وإنهاء":"سداد جديد",v:+p.amount||0,ch:[["المبلغ","",NUM(+p.amount||0)],["التاريخ","",qwDate(p.date)]],...ci(p)});return;}
+      const x=ch(q,p,{date:"تاريخ السداد",amount:"مبلغ السداد"});if(x.length)E.push({a:"edit",lv:x.some(y=>y[3])?2:1,t:"تعدل سداد",ch:x,...ci(p)});});
+    A.forEach((q,id)=>{if(!B.has(id))E.push({a:"del",lv:2,t:"انحذف سداد",v:+q.amount||0,ch:[["المبلغ",NUM(+q.amount||0),""],["تاريخ السداد",qwDate(q.date),""],...(q.note?[["الملاحظة",String(q.note),""]]:[])],...ci(q)});});
+  }else if(sheet==="doneIds"){const A=new Set(_arr(old).map(String)),B=new Set(_arr(nw).map(String)),C=byId(get("contracts"));
+    B.forEach(i=>{if(!A.has(i))E.push({a:"end",lv:1,t:"انتهى عقد",ch:[],...cinfo(C.get(i))});});A.forEach(i=>{if(!B.has(i))E.push({a:"edit",lv:2,t:"رجع عقد منتهي",ch:[],...cinfo(C.get(i))});});
+  }else if(QW_ROW[sheet]){const [nm,names]=QW_ROW[sheet],fem=QW_FEM.has(sheet);
+    const flat=d=>sheet==="txlist"?Object.keys(d||{}).flatMap(k=>_arr(d[k]).map(x=>({...x,_o:k}))):_arr(d),A=flat(old).filter(Boolean),B=flat(nw).filter(Boolean);
+    const key=x=>(x._o||"")+"|"+x.id,sig=x=>[x._o||"",x.date,x.type,x.amount,x.note,x.name].join("|"),MA=new Map(A.map(x=>[key(x),x])),MB=new Map(B.map(x=>[key(x),x]));
+    let gone=A.filter(x=>!MB.has(key(x))),come=B.filter(x=>!MA.has(key(x)));
+    // نفس الحركة انكتبت من جديد برقم ثاني (يصير مع تعديل العقد): مو تغيير
+    gone=gone.filter(x=>{const i=come.findIndex(y=>sig(y)===sig(x));if(i<0)return true;come.splice(i,1);return false;});
+    const inf=x=>({n:String(x.name||x.note||x.desc||x.client||"").trim().slice(0,120),o:x._o?opp(x._o):sheet==="investors"?opportunityNumber(x):null}),money=x=>sheet==="investors"?+x.capital||0:sheet==="goods3"?(+x.supportAcc||+x.supportClient||0):+x.amount||0;
+    if(sheet==="goods3"){gone=gone.filter(x=>!x.fromContract);come=come.filter(x=>!x.fromContract);}
+    B.forEach(x=>{const p=MA.get(key(x));if(!p)return;const {_o:_1,...a}=p,{_o:_2,...b}=x,c=ch(a,b,{...names,amount:"المبلغ",date:"التاريخ"});if(c.length)E.push({a:"edit",lv:c.some(y=>y[3]||y[1]==="")?2:1,t:(fem?"تعدلت ":"تعدل ")+nm,ch:c,...inf(x)});});
+    gone.forEach(x=>E.push({a:"del",lv:2,t:(fem?"انحذفت ":"انحذف ")+nm,v:money(x),ch:[["المبلغ",NUM(money(x)),""],["التاريخ",qwDate(x.date),""]],...inf(x)}));come.forEach(x=>E.push({a:"add",lv:0,t:nm+(fem?" جديدة":" جديد"),v:money(x),ch:[["المبلغ","",NUM(money(x))],["التاريخ","",qwDate(x.date)]],...inf(x)}));
+  }else if(sheet==="settings"){const c=[["profit","نسبة الربح"],["acc","نسبة المحاسب"],["inst","نسبة الرئيس التنفيذي"],["admin","الرسوم"]].filter(([k])=>!qwSame((old||{})[k],(nw||{})[k])).map(([k,n])=>[n,(+(old||{})[k]||0)+"%",(+(nw||{})[k]||0)+"%",1]);if(c.length)E.push({a:"edit",lv:2,t:"تعدلت نسب الإعدادات",ch:c,n:""});
+  }else if(sheet==="monthclose"){const a=old||{},b=nw||{},nm=k=>/^\d{4}-\d\d$/.test(k)?qmrCycleName(_qcAdd(k+"-20",1)):k;Object.keys(b).forEach(k=>{if(!a[k])E.push({a:"end",lv:1,t:"انقفل الشهر",n:nm(k),ch:[]});else if(JSON.stringify(a[k])!==JSON.stringify(b[k]))E.push({a:"edit",lv:2,t:"تعدل إقفال شهر",n:nm(k),ch:[]});});Object.keys(a).forEach(k=>{if(!b[k])E.push({a:"del",lv:2,t:"انلغى إقفال الشهر",n:nm(k),ch:[]});});
+  }else if(sheet==="price_ov"){const a=old||{},b=nw||{};if(!qwSame(a.__default,b.__default))E.push({a:"edit",lv:2,t:"تعدل سعر البطاقة",n:"",ch:[["السعر",qwE(a.__default)||"فاضي",qwE(b.__default)||"فاضي",1]]});
+  }else if(sheet==="jard_ov"){const a=old||{},b=nw||{},N={accounts:"رصيد البنوك",cash:"الكاش",cards:"البطاقات",missing:"أصول مفقودة",reason:"سبب الفرق"},c=[];new Set(Object.keys(a).concat(Object.keys(b))).forEach(k=>{const m=k.match(/^\d{4}-\d\d_(\w+)$/),n=k==="__cash_held"?"كاش للمؤسسة":k==="__bank_small"?"حد المبالغ الصغيرة":m&&N[m[1]];if(n&&!qwSame(a[k],b[k]))c.push([n,qwE(a[k])===""?"فاضي":isNaN(+a[k])?String(a[k]):NUM(+a[k]),qwE(b[k])===""?"فاضي":isNaN(+b[k])?String(b[k]):NUM(+b[k]),1]);});if(c.length)E.push({a:"edit",lv:1,t:"تعدل الجرد",n:"",ch:c});
+  }else if(sheet==="daily_open"){const a=(old||{}).__base||{},b=(nw||{}).__base||{};if(!qwSame(a.amount,b.amount))E.push({a:"edit",lv:1,t:"تعدل رصيد بداية اليومية",n:"",ch:[["الرصيد",NUM(+a.amount||0),NUM(+b.amount||0),1]]});
+  }else if(sheet==="banktx"){const d=_arr(nw).length-_arr(old).length;if(d)E.push({a:d>0?"add":"del",lv:d>0?0:2,t:d>0?"انضافت عمليات بنك":"انحذفت عمليات بنك",n:Math.abs(d)+" عملية",ch:[]});
+  }else if(sheet==="activity"){if(_arr(old).length>20&&!_arr(nw).length)E.push({a:"del",lv:2,t:"انمسح سجل النشاط",n:_arr(old).length+" حركة",ch:[]});
+  }else if(sheet==="note_ov"){if(JSON.stringify(old||{})!==JSON.stringify(nw||{}))E.push({a:"edit",lv:1,t:"تعدلت ملاحظة حركة",n:"",ch:[]});
+  }else if(sheet==="collection_followups"){const A=byId(old),C=byId(get("contracts")),T={contacted:"تواصل مع عميل",promise:"وعد سداد جديد",reminder:"تذكير قسط",postponed:"تأجيل متابعة"};byId(nw).forEach((f,id)=>{if(!A.has(id))E.push({a:"add",lv:0,t:T[f.type]||"متابعة",v:f.type==="promise"?+f.amount||0:0,ch:[["التاريخ","",qwDate(f.date)],...(f.note?[["الملاحظة","",String(f.note)]]:[])],...cinfo(C.get(String(f.contractId)))});});const B=byId(nw);A.forEach((f,id)=>{if(!B.has(id))E.push({a:"del",lv:1,t:"انحذفت متابعة",ch:[["التاريخ",qwDate(f.date),""]],...cinfo(C.get(String(f.contractId)))});});
+  }else if(sheet==="pastClients"){const A=byId(old),B=byId(nw),g=[...A.keys()].filter(k=>!B.has(k));if(g.length)E.push({a:"del",lv:1,t:"انحذف من قائمة الزبائن",n:g.length===1?String(A.get(g[0]).name||""):g.length+" زبون",ch:[]});}
+  return E;
+}
+// أكثر من 3 بنفس الحفظة = إشارة وحدة وتحتها الأسماء
+function qwPack(E){const g={};E.forEach(e=>{const k=e.a+"|"+e.t;(g[k]=g[k]||[]).push(e);});const out=[];Object.values(g).forEach(L=>{if(L.length<=3){out.push(...L);return;}const s=L.reduce((a,e)=>a+(+e.v||0),0);out.push({a:L[0].a,lv:Math.max(...L.map(e=>e.lv)),t:L[0].t,n:L.length+" مرة بحفظة وحدة",v:s,cnt:L.length,ch:[],items:L.slice(0,400).map(e=>({n:e.n,num:e.num,o:e.o,ref:e.ref,v:e.v,ch:_arr(e.ch).slice(0,6)}))});});return out;}
+const qwQ=()=>{try{return _arr(JSON.parse(localStorage.getItem("qlog_queue")||"[]"));}catch(e){return [];}};
+async function qwFlush(){if(!(window._fbReady&&window._fbDB))return;const L=qwQ();if(!L.length)return;localStorage.removeItem("qlog_queue");const bad=[];for(const e of L){try{await window._fbDB.collection("qima_log").doc(e.id).set({t:e.at,u:e.u,payload:JSON.stringify(e)});}catch(x){bad.push(e);}}if(bad.length)try{localStorage.setItem("qlog_queue",JSON.stringify(bad.concat(qwQ()).slice(-300)));}catch(x){}}
+function qwNote(sheet,data){try{
+  if(!QW_L[sheet])return;const had=QWL.base[sheet],now=JSON.stringify(data);if(had===now)return;const E=had==null?[]:qwPack(qwDiff(sheet,JSON.parse(had),data));QWL.base[sheet]=now;if(!E.length)return;
+  const u=(window._fbAuth&&window._fbAuth.currentUser&&window._fbAuth.currentUser.email)||"",t=new Date().toISOString();
+  localStorage.setItem("qlog_queue",JSON.stringify(qwQ().concat(E.map((e,i)=>({id:t.replace(/\D/g,"")+"_"+i+"_"+Math.random().toString(36).slice(2,6),at:t,u,k:sheet,...e}))).slice(-300)));qwFlush();
+}catch(e){console.warn("سجل التغييرات:",e&&e.message);}}
+const qwMe=()=>String((window._fbAuth&&window._fbAuth.currentUser&&window._fbAuth.currentUser.email)||"").toLowerCase();
+const qwWho=u=>!u?"غير معروف":String(u).toLowerCase()===qwMe()?"انت":String(u).split("@")[0];
+const qwWhen=t=>{const d=new Date(t),p=n=>String(n).padStart(2,"0"),day=x=>x.getFullYear()+"-"+p(x.getMonth()+1)+"-"+p(x.getDate()),h=d.getHours(),tm=(h%12||12)+":"+p(d.getMinutes())+(h<12?" ص":" م"),y=new Date();y.setDate(y.getDate()-1);return (day(d)===day(new Date())?"اليوم":day(d)===day(y)?"أمس":qltShowDate(day(d)))+" "+tm;};
+const qwCnt=n=>n===1?"تغيير جديد":n===2?"تغييرين جديدة":n<=10?n+" تغييرات جديدة":n+" تغيير جديد";
+// الأونر بس: يسمع للسجل مباشرة
+function useQwLog(owner,ready,toast){
+  const [list,setList]=React.useState([]),[seen,setSeen]=React.useState(null);
+  React.useEffect(()=>{if(ready)qwFlush();},[ready]);
+  React.useEffect(()=>{if(!owner||!ready||!(window._fbReady&&window._fbDB))return;let un=null,first=true,alive=true;
+    qmrRead("logseen").then(x=>{if(alive)setSeen((x&&x.t)||"0");}).catch(()=>{if(alive)setSeen("0");});
+    try{un=window._fbDB.collection("qima_log").orderBy("t","desc").limit(300).onSnapshot(s=>{const L=[];s.forEach(d=>{try{L.push(JSON.parse(d.data().payload));}catch(e){}});if(!alive)return;
+      setList(o=>{if(!first){const h=new Set(o.map(e=>e.id)),nw=L.filter(e=>!h.has(e.id)&&qwWho(e.u)!=="انت");if(nw.length)setTimeout(()=>toast&&toast(nw[0].t+(nw[0].n?" · "+nw[0].n:"")+" · "+qwWho(nw[0].u),"warn"),0);}first=false;return L;});},e=>console.warn("سجل التغييرات:",e&&e.message));}catch(e){console.warn("سجل التغييرات:",e&&e.message);}
+    return ()=>{alive=false;if(typeof un==="function")un();};},[owner,ready]);
+  const un=seen==null?[]:list.filter(e=>e.at>seen&&qwWho(e.u)!=="انت");
+  const mark=()=>{const t=list.length?list[0].at:new Date().toISOString();setSeen(t);qmrWrite("logseen",{t}).catch(()=>{});};
+  return {list,seen,un,mark};
+}
+const QwChg=({c})=>{const [n,a,b]=c;return <span className="qw-c">{!a&&!b?n:<><i>{n}</i>{a&&b?<> كان <s>{a}</s> وصار <b>{b}</b></>:<b className={b?"":"d"}> {a||b}</b>}</>}</span>;};
+function QwBar({log,onOpen}){if(!log.un.length)return null;const e=log.un[0],r=log.un.filter(x=>x.lv===2).length;return <><style>{QW_CSS}</style><button type="button" data-qe-manual="true" className={"qw-bar"+(r?" r":"")} onClick={onOpen}><i>{log.un.length}</i><span><b>{qwCnt(log.un.length)} في البرنامج{r&&r<log.un.length?"، منها "+r+" مهم":""}</b><small>{e.t}{e.n?" · "+e.n:""} · {qwWho(e.u)} · {qwWhen(e.at)}</small></span><em>شوفها</em></button></>;}
+function QwPanel({log,openDet,contracts}){
+  const [f,setF]=React.useState("all"),[n,setN]=React.useState(4);
+  const FL=[["all","الكل",()=>true],["new","ما شفتها",e=>log.un.includes(e)],["edit","تعديل",e=>e.a==="edit"],["del","حذف",e=>e.a==="del"],["add","إضافة",e=>e.a==="add"]],hit=FL.find(x=>x[0]===f)[2],L=log.list.filter(hit),con=r=>r&&_arr(contracts).find(c=>String(c.id)===String(r));
+  // علوم اليوم: كل نوع كم مرة وبكم
+  const dk=t=>{const d=new Date(t);return d.toDateString();},td=log.list.filter(e=>dk(e.at)===dk(Date.now())),sm=Object.values(td.reduce((m,e)=>{const x=m[e.t]=m[e.t]||{t:e.t,n:0,v:0,lv:e.lv};x.n+=e.cnt||1;x.v+=e.a==="edit"?0:+e.v||0;x.lv=Math.max(x.lv,e.lv);return m;},{})).sort((a,b)=>b.lv-a.lv||b.n-a.n);
+  const sub=e=>[e.num?"عقد "+e.num:"",e.o!=null?"الفرصة "+e.o:""].filter(Boolean).join(" · ");
+  const pan=e=>D=>{const c=con(e.ref);return {t:e.t,s:[e.n,sub(e)].filter(Boolean).join(" · "),secs:[{h:"من ومتى",x:1,rows:[{n:"اللي سواه",v:qwWho(e.u),s:e.u},{n:"الوقت",v:qwWhen(e.at)}]},_arr(e.ch).length?{h:e.a==="del"?"اللي انحذف":e.a==="add"?"اللي انضاف":"وش تغير",x:1,rows:e.ch.map(([l,a,b])=>({n:l,s:a&&b?"كان "+a:"",v:b||a||"تغيرت",c:e.a==="del"?"r":""}))}:null,e.items?{h:"التفاصيل",x:1,cnt:e.cnt,u:"مرة",rows:e.items.map(i=>({n:i.n||"—",s:[sub(i),..._arr(i.ch).filter(x=>x[1]&&x[2]).map(([l,a,b])=>l+": كان "+a+" وصار "+b)].filter(Boolean).join(" · "),v:i.v?NUM(i.v):"",go:con(i.ref)?()=>D.contract(con(i.ref)):null}))}:null,c?{h:"العقد",x:1,rows:[{n:c.client,s:"افتح العقد وشف وضعه الحين",v:"",go:()=>D.contract(c)}]}:null].filter(Boolean)};};
+  return <section className="qrd-bx qw"><style>{QW_CSS}</style><div className="qw-h"><h3>نقال العلوم {log.un.length?<em>{qwCnt(log.un.length)}</em>:null}</h3>{log.un.length?<button type="button" data-qe-manual="true" className="qw-ok" onClick={log.mark}>شفتها كلها</button>:null}</div>
+    <p className="qw-d">{sm.length?<><b>علوم اليوم:</b> {sm.map((x,i)=><span key={x.t} className={x.lv===2?"r":""}>{i?"، ":""}{x.t}{x.n>1?(x.n===2?" مرتين":" "+x.n+(x.n>10?" مرة":" مرات")):""}{x.v?" ("+NUM(x.v)+")":""}</span>)}</>:"ما صار شي اليوم للحين"}</p>
+    <div className="qw-f">{FL.map(([k,t,fn])=><button type="button" key={k} data-qe-manual="true" aria-pressed={f===k} className={f===k?"on":""} onClick={()=>{setF(k);setN(4);}}>{t} <b>{log.list.filter(fn).length}</b></button>)}</div>
+    {L.slice(0,n).map(e=>{return <div key={e.id} className={"qw-r qmd-ck "+(e.a==="del"?"r":e.a==="add"?"g":"a")+(log.un.includes(e)?" new":"")} {...qmdBtn(()=>openDet(pan(e)))}><em>{e.a==="del"?"حذف":e.a==="add"?"إضافة":e.a==="end"?"إنهاء":"تعديل"}</em><span><b>{e.t}{e.n?" · "+e.n:""}</b>{_arr(e.ch).filter(c=>e.a!=="add").slice(0,3).map((c,i)=><QwChg key={i} c={c}/>)}{e.ch&&e.ch.length>3&&e.a!=="add"?<span className="qw-c">و{e.ch.length-3} غيرها</span>:null}<small>{[sub(e),qwWho(e.u)].filter(Boolean).join(" · ")} · <u>{qwWhen(e.at)}</u></small></span>{e.v&&e.a!=="edit"?<strong dir="ltr">{NUM(e.v)}</strong>:null}</div>;})}
+    {!L.length?<p className="qrd-no">{log.list.length?"ما فيه شي هنا":"السجل يبدأ من أول تغيير بعد تركيب النسخة"}</p>:null}
+    {L.length>n?<button type="button" data-qe-manual="true" className="qw-m" onClick={()=>setN(n+20)}>اعرض أكثر ({L.length-n})</button>:null}</section>;
+}
+const QW_CSS=`
+.qw-bar{flex:none;box-sizing:border-box;display:flex;align-items:center;gap:12px;width:100%;margin:0 0 12px;padding:11px 16px;border:0;border-radius:14px;background:#0b2138;color:#fff;font-family:inherit;text-align:right;cursor:pointer;letter-spacing:0}.qw-bar.r{background:#a32c2c}.qw-bar.gd{border:1px solid #c8922a}.qw-bar.gd small{color:#e9c675}.qw-bar *{letter-spacing:0!important}
+.qw-bar i{font-style:normal;flex:none;min-width:38px;height:38px;border-radius:10px;background:#fff;color:#0b2138;display:grid;place-items:center;font-size:19px;font-weight:900}.qw-bar.r i{color:#a32c2c}.qw-bar span{flex:1;min-width:0}.qw-bar b{display:block;font-size:17px;font-weight:900}.qw-bar small{display:block;font-size:13.5px;font-weight:700;color:#f3e6e4;line-height:1.5}.qw-bar em{font-style:normal;font-weight:900;font-size:14.5px;background:#fff;color:#0b2138;border-radius:10px;padding:9px 14px;white-space:nowrap}
+.qw-bdg{display:inline-grid!important;place-items:center;min-width:20px;height:20px;border-radius:10px;background:#d23f3f!important;color:#fff!important;font-size:12.5px!important;font-weight:900;padding:0 5px;margin-right:5px;box-sizing:border-box}
+.qw-h{display:flex;justify-content:space-between;align-items:center;gap:10px}.qw-h em{font-style:normal;font-size:13px;background:#b93434;color:#fff;border-radius:8px;padding:3px 9px;margin-right:6px;white-space:nowrap}
+.qmr .qw button{all:unset;box-sizing:border-box;cursor:pointer;font-family:inherit;font-weight:800;font-size:14px;color:#0b2138}.qmr .qw button:focus-visible{outline:2px solid #c8922a}.qmr .qw .qw-ok{background:#0b2138;color:#fff;border-radius:10px;padding:9px 14px;white-space:nowrap}
+.qmr .qw .qw-d{font-size:14.5px;font-weight:700;line-height:1.8;margin-top:6px}.qw-d .r{color:#a32c2c;font-weight:900}
+.qw-f{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 6px}.qmr .qw .qw-f button{border:1px solid #d9cdb5;border-radius:10px;padding:8px 12px;background:#fff}.qmr .qw .qw-f button.on{background:#0b2138;color:#fff;border-color:#0b2138}.qw-f b{color:#8a6a22;margin-right:2px}.qw-f .on b{color:#e9c675}
+.qw-r{display:grid;grid-template-columns:58px 1fr auto;gap:12px;align-items:start;padding:12px 10px;border-top:1px solid #eee5d4}.qw-r:hover{background:#fdf6e6}.qw-r.new{background:#fff5e0}.qw-r>em{font-style:normal;font-size:12.5px;font-weight:900;text-align:center;border-radius:8px;padding:4px 0}.qw-r.r>em{background:#b93434;color:#fff}.qw-r.a>em{background:#f6d99a;color:#5c3d05}.qw-r.g>em{background:#d6eee3;color:#0e5f43}
+.qw-r>span>b{display:block;font-size:15.5px;font-weight:900;line-height:1.5}.qw-r small{display:block;font-size:13px;color:#5f6b7a;font-weight:700;line-height:1.6}.qw-c{display:block;font-size:14.5px;font-weight:700;line-height:1.7}.qw-c i{font-style:normal;color:#5f6b7a}.qw-c i:after{content:":"}.qw-c s{color:#8f2323;text-decoration-thickness:1.5px}.qw-c b{color:#0e5f43;font-weight:900}.qw-c b.d{color:#0b2138;margin-right:4px}.qw-r u{text-decoration:none;white-space:nowrap}.qw-r>strong{font-size:17px;font-weight:900;white-space:nowrap}
+.qmr .qw .qw-m{display:block;width:100%;text-align:center;padding:12px;color:#8a6a22;border-top:1px solid #eee5d4}
+@media(max-width:640px){.qw-r{grid-template-columns:50px 1fr auto;gap:10px;padding:11px 4px}.qw-bar{padding:10px 12px;gap:10px}.qw-bar b{font-size:15.5px}.qw-bar em{padding:9px 11px}}
+`;
+
+// ═══ حامي البرنامج (بطلبه 24/12): يفتش كل العقود والفرص على خسارة المستثمر والأخطاء والوقفة والنزول، وأعلى نقطة وصل لها الإجمالي. قراءة بس ═══
+const gdDay=(d,k)=>{const x=new Date(d+"T12:00:00Z");x.setUTCDate(x.getUTCDate()+k);return x.toISOString().slice(0,10);};
+// الإجمالي (الأرصدة + المتبقي) يوم بيوم، ومن وين جا كل تغير: ربح عقود، حركات، خصم. نفس معادلة إجمالي المؤسسة
+const gdShare=d=>{const P={},BY={};_arr(d.payments).forEach(p=>{if(p){const k=String(p.contractId);(P[k]=P[k]||[]).push(p);}});_arr(d.contracts).forEach(c=>{if(c)BY[String(c.id)]=c;});return {P,BY,deps:(()=>{const m={};try{qesBuild(d).forEach(r=>{if(_arr(r.deps).length)m[r.id]=r.deps;});}catch(e){}return m;})(),live:new Set(qltBuildRows(d.contracts,d.investors,d.payments,d.doneIds,qltCut()).map(r=>r.id))};};
+function gdCurve(data,o,sh){
+  const {contracts,investors,payments,doneIds,settings,txList}=data,today=todayLocal(),opp={},cap={};
+  _arr(investors).forEach(i=>{const n=opportunityNumber(i);opp[String(i.id)]=n;if(n&&isFinite(n)&&(o==null||n===o))cap[String(i.id)]=+i.capital||0;});
+  const inn=id=>String(id) in cap,S0=String(((_arr(payments).map(p=>String(p&&p.date||"").slice(0,10)).filter(x=>x.length===10).sort())[0])||today),start=qltCycEnd(S0);
+  const ev=[],add=(d,k,v,x)=>{d=String(d||"").slice(0,10)||start;ev.push([d>today?today:d,k,v,x]);};
+  const {P,BY,live,deps}=sh||gdShare(data);
+  _arr(contracts).forEach(c=>{if(!c||c.deleted||!inn(c.investorId))return;const id=String(c.id),tot=+c.totalInst||0,L=_arr(P[id]),paid=qmrSum(L,p=>p.amount),dt=qcalConDate(c);
+    let ded=0;if(!c.isOldContract&&c.contractType!=="migrated"&&!c.excludeFromStatement){const r=calcC(c,settings||{});ded=(+c.amount||0)+(+r.acc||0)+(+r.inst||0)+(+r.admin||0);}
+    const has=tot>0&&c.firstInst;add(dt,c.contractType==="migrated"||c.isOldContract?"o":"c",(has?tot:0)-ded,c);
+    if(!has){if(paid)add(dt,"x",paid,c);return;}
+    if(!live.has(id)){const last=L.map(p=>String(p.date||"").slice(0,10)).sort().pop()||String(dt||"").slice(0,10);let left=tot-paid;_arr(deps[id]).forEach(x=>{const v=Math.min(left,x.amt);if(v>0&&x.date&&x.date<=last){add(x.date,"d",-v,c);left-=v;}});if(left)add(last,"d",-left,c);}
+    else if(paid>tot)add(today,"x",paid-tot,c);});
+  _arr(payments).forEach(p=>{if(p&&p.postToInvestor===true&&inn(p.investorId)){const c=BY[String(p.contractId)];if(!c||c.deleted||String(c.investorId)!==String(p.investorId))add(p.date,"x",+p.amount||0,null);}});
+  Object.keys(txList||{}).forEach(k=>{if(inn(k))_arr(txList[k]).forEach(t=>add(t&&t.date,QES_DEP.test(String(t&&t.note||""))?"d":"t",+(t&&t.amount)||0,t));});
+  ev.sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
+  let v=Object.values(cap).reduce((a,b)=>a+b,0),i=0;const pts=[];for(let d=start;d<=today&&pts.length<4000;d=gdDay(d,1)){while(i<ev.length&&ev[i][0]<=d)v+=ev[i++][2];pts.push([d,Math.round(v)]);}
+  let pk=pts[0]||[today,Math.round(v)];pts.forEach(p=>{if(p[1]>pk[1])pk=p;});
+  const why=(a,b)=>{const r={c:0,t:0,d:0,x:0};ev.forEach(e=>{if(e[0]>a&&e[0]<=b)r[e[1]==="o"?"x":e[1]]+=e[2];});return r;};
+  return {pts,peak:{d:pk[0],v:pk[1]},now:pts.length?pts[pts.length-1][1]:Math.round(v),ev,why,start};
+}
+const gdId=c=>{const i=String(c&&c.idNum||"").replace(/\D/g,"");return i.length===10?i:"";};
+const gdIdOk=s=>{if(!/^[12]\d{9}$/.test(s))return false;let t=0;for(let i=0;i<10;i++){let d=+s[i];if(i%2===0){d*=2;if(d>9)d-=9;}t+=d;}return t%10===0;};
+const gdMon=n=>n===1?"شهر":n===2?"شهرين":n<=10?n+" أشهر":n+" شهر";
+const GD_FLOOR=0.05; // نزول الفرصة عن أعلى نقطة لها 5% وفوق
+function gdBuild(data){
+  const {contracts,investors,payments,doneIds,settings,txList}=data,cut=qltCut(),today=todayLocal(),N=qmrN,F=[];
+  const opp={};_arr(investors).forEach(i=>{opp[String(i.id)]=opportunityNumber(i);});
+  const all=_arr(contracts).filter(c=>c&&!c.deleted&&opp[String(c.investorId)]),isNew=c=>c.contractType!=="migrated"&&!c.isOldContract;
+  const rows=qltBuildRows(contracts,investors,payments,doneIds,cut).filter(r=>r.opp),R={};rows.forEach(r=>{R[r.id]=r;});
+  const sh=gdShare(data),{P,BY}=sh,OKS=[];
+  // g: المجموعة، l: 0 الحين 1 قريب 2 راقب، k: مفتاح ثابت عشان يعرف الجديد
+  const add=(g,l,t,k,L)=>{if(!L.length)OKS.push(t[0]);else F.push({g,l,t:t[0],s:t[1],n:t[2]||"",k,L,v:t[3]==null?String(L.length):t[3],u:t[4]||(t[3]==null?"":"")});};
+  const it=(c,v,s,x)=>({id:String(c.id),c,o:opp[String(c.investorId)],v,s,...x});
+  const val=L=>qmrSum(L,x=>x.v);
+
+  // ◆ 1) خسارة على المستثمر
+  let es=[];try{es=qesBuild({contracts,investors,payments,doneIds,settings,txList}).filter(r=>r.closed&&r.calc);}catch(e){}
+  const loss=es.filter(r=>r.net<-0.5).map(r=>it(r.c,-r.net,"وصل "+N(r.rec)+" من "+N(r.total)+" · خصم "+N(r.disc)+" ("+Math.round(100*r.pct)+"% من الربح)",{d:r.sd,r}));
+  add("l",loss.some(x=>x.r.key>=cut)?0:1,["سداد مبكر خسر المستثمر","اللي وصل أقل من النقدي والنسب",null,N(val(loss))],"es",loss);
+  const low=es.filter(r=>r.net>=-0.5&&r.over).map(r=>it(r.c,r.disc,"الخصم "+Math.round(100*r.pct)+"% من الربح · بقى للمستثمر "+N(r.net),{d:r.sd}));
+  add("l",2,["سداد مبكر أكل نص الربح","ما خسر المستثمر، لكن الخصم 50% وفوق",null,N(val(low))],"half",low);
+  const cap=rows.filter(qltHard).map(r=>{const op=qopOf(r.c),cash=op?+op.cash||0:+r.c.amount||0;if(!(cash>0))return null;const got=r.paid+(op?+op.paid||0:0),fee=isNew(r.c)?qCardFee(r.c)||0:0,g=cash+fee-got;return g>0.5?it(r.c,g,"استلم "+N(cash)+" ورجع منه "+N(got)):null;}).filter(Boolean).sort((a,b)=>b.v-a.v);
+  add("l",0,["متعثرين ما رجّعوا حتى النقدي","لو وقفوا على كذا فهذي خسارة من راس المال، مو من الربح",null,N(val(cap))],"cap",cap);
+  const live=all.filter(c=>R[String(c.id)]),fresh=live.filter(isNew);
+  const calc=c=>{const k=calcC(c,settings||{}),pr=(+c.totalInst||0)-(+c.amount||0);return {pr,net:pr-(+k.acc||0)-(+k.inst||0)-(+k.admin||0),out:(+c.amount||0)+(+k.acc||0)+(+k.inst||0)+(+k.admin||0)};};
+  const thin=fresh.filter(c=>+c.amount>0&&calc(c).pr/+c.amount<0.45).map(c=>{const k=calc(c);return it(c,k.net,"الربح "+Math.round(100*k.pr/+c.amount)+"% من النقدي، والمعتاد 50% وفوق",{red:k.net<=0});});
+  add("l",thin.some(x=>x.red)?0:2,["عقود ربحها أقل من المعتاد","نصيب المستثمر منها لو سددوا كامل",null,N(val(thin))],"thin",thin);
+
+  // ◆ 2) عقود وسدادات فيها خطأ
+  const E=[],bad=(c,s,v)=>E.push(it(c,v==null?+c.totalInst||0:v,s));
+  fresh.forEach(c=>{const a=+c.amount||0,t=+c.totalInst||0,ia=+c.instAmt||0,g=qesDays(c.date,c.firstInst||c.date);
+    if(t<=a)bad(c,"الإجمالي "+N(t)+" ما يزيد عن النقدي "+N(a));
+    if(ia>t&&t>0)bad(c,"القسط "+N(ia)+" أكبر من الإجمالي "+N(t));
+    if(g<0)bad(c,"أول قسط "+qltShowDate(c.firstInst)+" قبل تاريخ العقد "+qltShowDate(c.date));
+    else if(g>100&&c.contractType!=="defer")bad(c,"أول قسط "+qltShowDate(c.firstInst)+" بعد "+gdMon(Math.round(g/30.44))+" من العقد. تأكد من السنة والشهر");
+    if(String(c.date||"").slice(0,10)>gdDay(today,1))bad(c,"تاريخ العقد "+qltShowDate(c.date)+" ما جا للحين");
+    if(qIsCardsGoods(c.goods)&&+c.qty>0&&a>0&&(a/+c.qty<18||a/+c.qty>21))bad(c,"الكمية "+N(c.qty)+" ما تركب على النقدي "+N(a));});
+  const once={},sig={};fresh.forEach(c=>{const k=gdId(c)||qltNorm(c.client),z=k+"|"+(+c.amount||0)+"|"+(+c.totalInst||0);(sig[z]=sig[z]||[]).push(c);});
+  Object.values(sig).forEach(L=>{L.sort((a,b)=>String(a.date).localeCompare(String(b.date)));for(let i=1;i<L.length;i++)if(Math.abs(qesDays(L[i-1].date,L[i].date))<=3)bad(L[i],"نفس العميل ونفس المبلغ مثل عقد "+reportContractNumber(L[i-1])+" وبنفس الأيام. ممكن مكرر");});
+  const nums={};all.filter(isNew).forEach(c=>{const n=String(reportContractNumber(c));(nums[n]=nums[n]||[]).push(c);});Object.values(nums).filter(L=>L.length>1).forEach(L=>bad(L[1],"رقم العقد مكرر مع "+L[0].client));
+  add("e",0,["عقود شكلها انكتبت غلط","تواريخ أو مبالغ ما تركب على بعض"],"bad",E);
+  const pe=[],pd={};_arr(payments).forEach(p=>{if(!p||!(+p.amount>0))return;const c=BY[String(p.contractId)];if(!c||c.deleted||!opp[String(c.investorId)])return;const d=String(p.date||"").slice(0,10),k=p.contractId+"|"+d+"|"+(+p.amount);
+    if(pd[k])pe.push(it(c,+p.amount,"نفس المبلغ مسجل مرتين بيوم "+qltShowDate(d)));pd[k]=1;
+    if(d>qltAddMonths(cut,1)&&d>today)pe.push(it(c,+p.amount,"تاريخ السداد "+qltShowDate(d)+" بعد نهاية الدورة المفتوحة"));
+    if(isNew(c)&&d<String(c.date||"").slice(0,10))pe.push(it(c,+p.amount,"السداد "+qltShowDate(d)+" قبل تاريخ العقد"));});
+  all.forEach(c=>{const s=qmrSum(_arr(P[String(c.id)]),p=>p.amount),t=+c.totalInst||0;if(t>0&&s>t+0.5)pe.push(it(c,s-t,"وصل "+N(s)+" والإجمالي "+N(t)));});
+  add("e",0,["سدادات فيها خطأ","مكررة أو زايدة أو تاريخها غلط",null,N(val(pe))],"pay",pe);
+  const odd=fresh.filter(c=>{const t=+c.totalInst||0,i=+c.instAmt||0;return i>0&&t>i&&Math.abs(t/i-Math.round(t/i))>0.001;}).map(c=>{const t=+c.totalInst,i=+c.instAmt,n=Math.floor(t/i);return it(c,t-n*i,n+" قسط × "+N(i)+" = "+N(n*i)+"، ويبقى قسط أخير "+N(t-n*i));});
+  add("e",2,["القسط ما ينقسم على الإجمالي","آخر قسط يطلع أقل من الباقي. تأكد إنه مقصود"],"odd",odd);
+  const inf=[],ids={};live.forEach(c=>{const s=String(c.idNum||"").replace(/\D/g,""),ph=String(c.cPhone||"").replace(/\D/g,"").replace(/^966/,"0").replace(/^5(?=\d{8}$)/,"05"),L=[];
+    if(!s)L.push("بدون هوية");else if(!gdIdOk(s))L.push(s.length!==10?"الهوية "+s.length+" أرقام":"رقم الهوية غلط، ما يطابق ترتيب الهويات");else{const o=ids[s]=ids[s]||c;if(o!==c&&qltNorm(o.client)!==qltNorm(c.client)&&qesSame(o.client,c.client)<2)L.push("نفس الهوية باسم "+o.client);}
+    if(!ph)L.push("بدون جوال");else if(!/^05\d{8}$/.test(ph))L.push("الجوال ناقص أو غلط");
+    if(gdId(c)&&String(c.gId||"").replace(/\D/g,"")===gdId(c))L.push("الكفيل هو العميل نفسه");
+    if(L.length)inf.push(it(c,R[String(c.id)].remaining,L.join("، ")));});
+  add("e",1,["هوية أو جوال ناقص أو غلط","ما تقدر تطالبه أو ترفع عليه بدونها"],"info",inf);
+
+  // ◆ 3) عقود تكبر الخطر
+  const byP={};rows.forEach(r=>{const k=gdId(r.c)||r.key;(byP[k]=byP[k]||[]).push(r);});
+  const risky=fresh.filter(c=>String(c.date||"").slice(0,10)>gdDay(today,-62)).map(c=>{const r=R[String(c.id)],o=_arr(byP[gdId(c)||r.key]).filter(x=>x!==r&&x.months>=3);return o.length?it(c,+c.amount||0,"عليه عقد "+o[0].num+" متأخر "+gdMon(o[0].months)+" وباقيه "+N(o[0].remaining)):null;}).filter(Boolean);
+  add("n",0,["عقد جديد لعميل متأخر","انعطى عقد في آخر شهرين وعليه تأخير 3 أشهر وفوق",null,N(val(risky))],"risky",risky);
+  const gh=fresh.map(c=>{const r=R[String(c.id)],g=String(c.gId||"").replace(/\D/g,"");const o=g.length===10?_arr(byP[g]).filter(qltHard):[];return o.length&&g!==gdId(c)?it(c,r.remaining,"كفيله "+(c.gName||"")+" متعثر في عقد "+o[0].num):null;}).filter(Boolean);
+  add("n",1,["كفيل العقد الجديد متعثر","الكفالة ما تحمي العقد",null,N(val(gh))],"guar",gh);
+  const nv=rows.filter(r=>isNew(r.c)&&r.months>=2&&!(r.paid>0)).map(r=>it(r.c,r.remaining,"حل عليه "+gdMon(r.months)+" وما سدد ولا قسط",{m:r.months})).sort((a,b)=>b.m-a.m||b.v-a.v);
+  add("n",nv.some(x=>x.m>=3)?0:1,["عقود جديدة ما سددت ولا قسط","من أول قسط حل لين الحين",null,N(val(nv))],"never",nv);
+
+  // ◆ 4) الفرص: واقفة، نازلة، رصيدها بالسالب، أو تعتمد على عميل واحد
+  const OP=[...new Set(Object.values(opp).filter(o=>o&&isFinite(o)))].sort((a,b)=>a-b),tot=gdCurve(data,null,sh),inv=o=>!QMR_MINE.includes(o);
+  const O=OP.map(o=>{const cv=gdCurve(data,o,sh),L=rows.filter(r=>r.opp===o),rem=qmrSum(L,r=>r.remaining),my=all.filter(c=>opp[String(c.investorId)]===o);
+    const last=my.map(c=>{const op=qopOf(c);return isNew(c)?[String(c.date||"").slice(0,10),c]:[String(op&&op.date||"").slice(0,10),c];}).filter(x=>x[0]).sort((a,b)=>a[0].localeCompare(b[0])).pop()||["",null];
+    const m=last[0]?Math.floor(qesDays(last[0],today)/30.44):null,hard=qmrSum(L.filter(qltHard),r=>r.remaining),cl=Object.values(L.reduce((a,r)=>{const k=gdId(r.c)||r.key,x=a[k]=a[k]||{n:r.client,v:0,L:[]};x.v+=r.remaining;x.L.push(r);return a;},{})).sort((a,b)=>b.v-a.v)[0];
+    return {o,cv,rem,bal:cv.now-rem,last:last[0],lastC:last[1],m,hard,top:cl,inv:inv(o)};});
+  const oi=(x,v,s)=>({id:"o"+x.o,opp:x.o,o:x.o,v,s});
+  const idle=O.filter(x=>x.inv&&(x.m==null||x.m>=2)&&x.bal>0),q=(a,b)=>idle.filter(x=>{const m=x.m==null?99:x.m;return m>=a&&m<b;});
+  [[4,999,0],[3,4,1],[2,3,2]].forEach(([a,b,l])=>{const L=q(a,b);if(L.length)add("o",l,[(L.length===1?qmrOppName(L[0].o)+" ما مشى لها عقود":"فرص مستثمرين ما مشى لها عقود"),l===0?"لها 4 أشهر وفوق، ورصيدها ما يشتغل":"لها "+gdMon(a)+". تصير حمراء عند 4 أشهر",null,N(qmrSum(L,x=>x.bal))],"idle"+a,L.map(x=>oi(x,x.bal,x.last?"آخر عقد "+qltShowDate(x.last)+(x.m?" · قبل "+gdMon(x.m):""):"ما كتب لها ولا عقد")));});
+  const mine=O.filter(x=>!x.inv&&(x.m==null||x.m>=4)&&x.bal>50000);add("o",2,["فرصك انت ما مشى لها عقود","لها 4 أشهر وفوق وفيها رصيد",null,N(qmrSum(mine,x=>x.bal))],"mine",mine.map(x=>oi(x,x.bal,x.last?"آخر عقد "+qltShowDate(x.last):"ما كتب لها ولا عقد")));
+  const neg=O.filter(x=>x.inv&&x.bal<-0.5);add("o",0,["رصيد مستثمر بالسالب","انصرف منها أكثر من اللي فيها",null,N(qmrSum(neg,x=>x.bal))],"neg",neg.map(x=>oi(x,x.bal,"المتبقي على عملائها "+N(x.rem))));
+  const drop=O.filter(x=>x.inv&&x.cv.peak.v>0&&(x.cv.peak.v-x.cv.now)/x.cv.peak.v>=GD_FLOOR);add("o",1,["فرص مستثمرين نزلت عن أعلى نقطة لها","نزول 5% وفوق في الرصيد + المتبقي",null,N(qmrSum(drop,x=>x.cv.peak.v-x.cv.now))],"drop",drop.map(x=>{const w=x.cv.why(x.cv.peak.d,today);return oi(x,x.cv.now-x.cv.peak.v,"كانت "+N(x.cv.peak.v)+" يوم "+qltShowDate(x.cv.peak.d)+" · سحوبات وحركات "+N(w.t)+(w.d?" · خصومات "+N(w.d):""));}));
+  const hh=O.filter(x=>x.inv&&x.rem>0&&x.hard/x.rem>=0.2);add("o",0,["متعثر كثير على مستثمر","20% وفوق من المتبقي متعثر",null,N(qmrSum(hh,x=>x.hard))],"hard",hh.map(x=>oi(x,x.hard,Math.round(100*x.hard/x.rem)+"% من المتبقي عليها")));
+  const one=O.filter(x=>x.inv&&x.rem>0&&x.top&&x.top.v/x.rem>=0.35);add("o",1,["مستثمر معتمد على عميل واحد","لو وقف هالعميل تتأثر الفرصة كلها",null,N(qmrSum(one,x=>x.top.v))],"one",one.map(x=>it(x.top.L[0].c,x.top.v,qmrOppName(x.o)+" · "+Math.round(100*x.top.v/x.rem)+"% من المتبقي عليها")));
+
+  if(!idle.length)OKS.push("مستثمر ما مشى له عقود");
+  F.sort((a,b)=>a.l-b.l);
+  const keys=[...new Set(F.flatMap(f=>f.L.map(x=>f.k+":"+x.id)))];
+  // حد الخصم لكل عقد قائم: كم أقل مبلغ يقفل فيه بدون ما يخسر المستثمر، وبدون ما يوصل الخصم نص الربح
+  const lim=rows.filter(r=>r.remaining>0).map(r=>{const op=qopOf(r.c);let cash,out,T,got;
+    if(isNew(r.c)){const k=calc(r.c);cash=+r.c.amount||0;out=k.out;T=r.total;got=r.paid;}else if(op&&+op.cash>0){cash=+op.cash;T=+op.total;got=(+op.paid||0)+r.paid;out=cash+(T-cash)*0.3+(qIsCardsGoods(op.goods)?cash/5000*50:0);}else return {r,no:1};
+    const left=Math.max(0,T-got);return {r,left,min:Math.min(left,Math.max(0,Math.ceil(out-got))),half:Math.min(left,Math.max(0,Math.ceil(T-(T-cash)/2-got)))};});
+  return {F,O,tot,lim,keys,cut,oks:OKS,hard:qmrSum(rows.filter(qltHard),r=>r.remaining),nc:all.length,np:_arr(payments).length};
+}
+
+const GD_G=[["l","خسارة على المستثمر"],["e","أخطاء بالعقود والسدادات"],["o","الفرص"],["n","عقود جديدة فيها خطر"]],GD_LV=[["الحين","r"],["قريب","a"],["راقب","s"]];
+// يحسب بعد ما يهدا الحفظ بثانية، ويعرف الجديد من اللي شفته
+function GdWatch({data,set,toast}){
+  const seen=React.useRef(null),had=React.useRef(null);
+  React.useEffect(()=>{let ok=true;const t=setTimeout(async()=>{try{
+    if(seen.current==null){try{const x=await qmrRead("guardseen");seen.current=new Set(_arr(x&&x.k));}catch(e){seen.current=new Set();}}
+    if(!ok)return;const g=gdBuild(data),has=(f,x)=>!seen.current.has(f.k+":"+x.id);
+    const put=()=>{const un=new Set(g.keys.filter(k=>!seen.current.has(k)));set({...g,un,mark:()=>{seen.current=new Set(g.keys);put();qmrWrite("guardseen",{k:g.keys}).catch(()=>{});}});};put();
+    if(had.current){const f=g.F.find(f=>f.L.some(x=>!had.current.has(f.k+":"+x.id)&&has(f,x)));if(f&&toast){const x=f.L.find(x=>!had.current.has(f.k+":"+x.id));toast("حامي البرنامج: "+f.t+" · "+(x.c?x.c.client:qmrOppName(x.o)),"warn");}}
+    had.current=new Set(g.keys);
+  }catch(e){console.warn("الحامي:",e&&e.message);}},had.current?900:300);return ()=>{ok=false;clearTimeout(t);};},[data.contracts,data.investors,data.payments,data.doneIds,data.settings,data.txList]);
+  return null;
+}
+const gdNew=g=>g?g.F.filter(f=>f.L.some(x=>g.un.has(f.k+":"+x.id))):[];
+const gdCt=n=>n===1?"تنبيه جديد":n===2?"تنبيهين جديدة":n<=10?n+" تنبيهات جديدة":n+" تنبيه جديد";
+function GdBar({g,onOpen}){const L=gdNew(g);if(!L.length)return null;const r=L.some(f=>f.l===0);return <><style>{QW_CSS}</style><button type="button" data-qe-manual="true" className="qw-bar gd" onClick={onOpen}><i>{L.length}</i><span><b>حامي البرنامج: {gdCt(L.length)}</b><small>{L.slice(0,2).map(f=>f.t).join("، ")}</small></span><em>شوفها</em></button></>;}
+function GdPanel({g,openDet}){
+  const [q,setQ]=React.useState(""),[h,setH]=React.useState(null);
+  if(!g)return <section className="qrd-bx gd"><style>{GD_CSS}</style><h3>حامي البرنامج</h3><p className="qrd-n">يفتش العقود الحين</p></section>;
+  const N=qmrN,T=g.tot,pk=T.peak,today=todayLocal(),df=T.now-pk.v,nw=gdNew(g),sg=v=>(v>0?"+":"")+N(v);
+  const row=(D,f)=>x=>x.c&&f.g!=="o"?{...D.conRow(x.c,x.v,x.s,f.l===0?"r":f.l===1?"a":""),...(g.un.has(f.k+":"+x.id)&&f.L.some(y=>!g.un.has(f.k+":"+y.id))?{s2:"جديد"}:{})}:x.c?{...D.conRow(x.c,x.v,x.s,"a")}:{n:qmrOppName(x.o),s:x.s,v:N(x.v),c:x.v<0||f.l===0?"r":"a",go:()=>D.opp(x.o,null)};
+  const pan=f=>D=>({t:f.t,s:f.s,v:f.v===String(f.L.length)?f.L.length:Number(String(f.v).replace(/,/g,"").replace("\u2212","-")),unit:f.v===String(f.L.length)?"عقد":"",secs:[{h:f.g==="o"&&f.k!=="one"?"الفرص":"العقود",cnt:f.L.length,u:f.g==="o"&&f.k!=="one"?"فرصة":"عقد",rows:f.L.map(row(D,f))}]});
+  const W=[["c","ربح العقود الجديدة",1],["t","سحوبات وإيداعات بالحسابات"],["d","فرق العقود اللي انقفلت (خصم وإقفال)"],["x","عقود مرحّلة وتعديلات"]];
+  const whyRows=(cv,a,b)=>{const w=cv.why(a,b);return W.filter(x=>Math.abs(w[x[0]])>0.5).map(x=>({n:x[1],v:sg(Math.round(w[x[0]])),c:w[x[0]]<0?"r":"g"}));};
+  const peak=D=>{const cs=[];for(let k=qltCycEnd(T.start);k&&k<=g.cut;k=qltAddMonths(k,1))cs.push(k);const at=d=>(T.pts.find(p=>p[0]===d)||[0,null])[1];
+    return {t:"أعلى نقطة وصل لها البرنامج",s:"يوم "+qltShowDate(pk.d)+" · الأرصدة + المتبقي لكل الفرص",v:pk.v,kp:[["الحين",N(T.now)],["الفرق",df?sg(df):"0",df<0?"r":""]],secs:[
+      df<0?{h:"وش نزّله من يومها",x:1,rows:whyRows(T,pk.d,today)}:null,
+      {h:"كل فرصة وأعلى نقطة لها",x:1,rows:g.O.filter(x=>x.cv.peak.v>0||x.cv.now).map(x=>({n:qmrOppName(x.o),s:"أعلى نقطة "+N(x.cv.peak.v)+" يوم "+qltShowDate(x.cv.peak.d),s2:x.cv.now<x.cv.peak.v?"أقل منها بـ "+N(x.cv.peak.v-x.cv.now):"هي الحين على أعلى نقطة",v:N(x.cv.now),go:()=>oppP(D,x)}))},
+      {h:"نهاية كل دورة",x:1,rows:cs.slice().reverse().map((c,i,A)=>{const v=at(c),p=A[i+1]?at(A[i+1]):null;return {n:qmrCycleName(c),s:p!=null&&v!=null?sg(v-p)+" عن اللي قبلها":"أول دورة",v:v==null?"—":N(v),go:p!=null&&v!=null?()=>({t:qmrCycleName(c),s:"وش غيّر الإجمالي",v:v-p,secs:[{h:"من وين جا الفرق",x:1,rows:whyRows(T,A[i+1],c)}]}):null};})}].filter(Boolean),note:"العقد اللي انسدد من عقد جديد ينزل من يوم ما دخل مبلغه بالحساب، عشان ما ينحسب مرتين. فممكن يفرق شي بسيط عن تقرير إجمالي المؤسسة."};};
+  const oppP=(D,x)=>({t:qmrOppName(x.o),s:"أعلى نقطة "+N(x.cv.peak.v)+" يوم "+qltShowDate(x.cv.peak.d),v:x.cv.now,vl:"الرصيد + المتبقي الحين",kp:[["الرصيد",N(x.bal),x.bal<0?"r":""],["المتبقي",N(x.rem)],["المتعثر",N(x.hard),x.hard?"r":""]],secs:[x.cv.now<x.cv.peak.v?{h:"وش نزّلها من يومها",x:1,rows:whyRows(x.cv,x.cv.peak.d,today)}:null,{h:"تفاصيلها",x:1,rows:[{n:"عقود الفرصة ورصيدها",v:"",go:()=>D.opp(x.o,null)}]}].filter(Boolean)});
+  const oks=()=>({t:"فحوصات طلعت سليمة",s:"مر على "+N(g.nc)+" عقد و"+N(g.np)+" سداد",v:g.oks.length,unit:"فحص",secs:[{h:"ما لقى فيها شي",x:1,rows:g.oks.map(t=>({n:t,v:"سليم",c:"g"}))}]});
+  // الرسم
+  const P=T.pts,X=1000,Y=230,mn=Math.min(...P.map(p=>p[1])),mx=Math.max(...P.map(p=>p[1])),sp=(mx-mn)||1,px=i=>P.length>1?X*i/(P.length-1):X,py=v=>22+(Y-44)*(1-(v-mn)/sp),line=P.map((p,i)=>(i?"L":"M")+px(i).toFixed(1)+" "+py(p[1]).toFixed(1)).join(""),pi=P.findIndex(p=>p[0]===pk.d),hv=h==null?null:P[h];
+  const mv=e=>{const b=e.currentTarget.getBoundingClientRect();setH(Math.max(0,Math.min(P.length-1,Math.round((e.clientX-b.left)/b.width*(P.length-1)))));};
+  const nq=qltNorm(q),hit=nq?g.lim.filter(x=>nq.split(" ").every(w=>x.r.key.includes(w)||String(x.r.num)===w)).slice(0,6):[];
+  return <section className="qrd-bx gd"><style>{GD_CSS}</style><div className="qw-h"><h3>حامي البرنامج {nw.length?<em>{gdCt(nw.length)}</em>:null}</h3>{nw.length?<button type="button" data-qe-manual="true" className="qw-ok" onClick={g.mark}>شفتها كلها</button>:null}</div>
+    <div className="gd-pk"><div className="gd-pl qmd-ck" {...qmdBtn(()=>openDet(peak))}><h4>أعلى نقطة وصل لها البرنامج</h4><b dir="ltr">{N(pk.v)}</b><p>يوم {qltShowDate(pk.d)} · الأرصدة + المتبقي</p>
+        <dl><div><dt>الحين</dt><dd dir="ltr">{N(T.now)}</dd></div><div><dt>{df<0?"باقي وتكسرها":"انت على أعلى نقطة"}</dt><dd dir="ltr">{df<0?N(-df):"0"}</dd></div><div><dt>لو ما رجع ولا متعثر</dt><dd dir="ltr">{N(T.now-g.hard)}</dd></div></dl></div>
+      <div className="gd-ch"><p className="gd-tip">{hv?<><b dir="ltr">{N(hv[1])}</b> يوم {qltShowDate(hv[0])}</>:"الإجمالي يوم بيوم"}</p>
+        <div className="gd-sv" onPointerMove={mv} onPointerDown={mv} onPointerLeave={()=>setH(null)}><svg viewBox={"0 0 "+X+" "+Y} preserveAspectRatio="none" role="img" aria-label={"الإجمالي من "+N(P[0][1])+" إلى "+N(T.now)+"، وأعلى نقطة "+N(pk.v)}><line x1="0" x2={X} y1={py(pk.v)} y2={py(pk.v)} className="tp"/><path d={line} className="ln"/>{h!=null?<line x1={px(h)} x2={px(h)} y1="0" y2={Y} className="hv"/>:null}</svg><i className="dt" style={{left:px(pi)/10+"%",top:100*py(pk.v)/Y+"%"}}></i>{hv?<i className="dt w" style={{left:px(h)/10+"%",top:100*py(hv[1])/Y+"%"}}></i>:null}</div>
+        <div className="gd-ax" dir="ltr"><span>{qltShowDate(P[0][0])} · {N(P[0][1])}</span><span>{qltShowDate(today)}</span></div></div></div>
+    <div className="gd-g">{GD_G.map(([k,t])=>{const L=g.F.filter(f=>f.g===k);return L.length?<div key={k}><h4>{t}</h4>{L.map(f=>{const c=f.L.filter(x=>g.un.has(f.k+":"+x.id)).length;return <div key={f.k} className={"qrd-a qmd-ck "+GD_LV[f.l][1]} {...qmdBtn(()=>openDet(pan(f)))}><em>{GD_LV[f.l][0]}</em><span><b>{f.t}{c?<u>جديد</u>:null}</b><small>{f.s}{f.v!==String(f.L.length)&&f.L.length>1?" · "+(f.g==="o"&&f.k!=="one"?qrdCt(f.L.length,"فرصة","فرصتين","فرص","فرصة"):qrdCon(f.L.length)):""}</small></span><strong dir="ltr">{f.v}</strong></div>;})}</div>:null;})}</div>
+    <div className="gd-ok qmd-ck" {...qmdBtn(()=>openDet(oks))}><b>{qrdCt(g.oks.length,"فحص","فحصين","فحوصات","فحص")} طلعت سليمة</b><span>ما لقى شي من هذي: {g.oks.slice(0,3).join("، ")}{g.oks.length>3?" وغيرها":""}</span></div>
+    <div className="gd-lm"><h4>قبل ما تقبل سداد مبكر</h4><p className="qrd-n">اكتب اسم العميل أو رقم العقد، ويعطيك أقل مبلغ تقفل فيه بدون ما يخسر المستثمر.</p>
+      <input type="search" value={q} onChange={e=>setQ(e.target.value)} placeholder="اسم العميل أو رقم العقد" aria-label="اسم العميل أو رقم العقد"/>
+      {hit.map(x=><div key={x.r.id} className="gd-lr"><span className="qmd-ck" {...qmdBtn(()=>openDet(D=>D.contract(x.r.c)))}><b>{x.r.client}</b><small>عقد {x.r.num} · {qmrOppName(x.r.opp)}</small></span>{x.no?<p>النقدي مو مسجل لهالعقد، ما ينحسب</p>:<dl><div><dt>باقي عليه</dt><dd>{N(x.left)}</dd></div><div className="a"><dt>لا تنزل عن</dt><dd>{N(x.half)}</dd></div><div className="r"><dt>تحته يخسر المستثمر</dt><dd>{N(x.min)}</dd></div></dl>}</div>)}
+      {nq&&!hit.length?<p className="qrd-no">ما لقيت عقد قائم بهالاسم أو الرقم</p>:null}</div></section>;
+}
+const GD_CSS=`
+.gd h4{margin:0}.qmr .gd .qw-ok{all:unset;box-sizing:border-box;cursor:pointer;font-family:inherit;font-weight:800;font-size:14px;background:#0b2138;color:#fff;border-radius:10px;padding:9px 14px;white-space:nowrap}.qmr .gd .qw-ok:focus-visible{outline:2px solid #c8922a}.gd-lr p{font-size:13.5px;font-weight:700;color:#5f6b7a}.gd-pk{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);background:#0b2138;border-radius:16px;margin:10px 0 6px;overflow:hidden;color:#fff}
+.qmr .gd-pl{padding:18px 20px;cursor:pointer}.qmr .gd-pl:hover{background:#102c49}.qmr .gd-pl h4{font-size:15px;font-weight:900;color:#e9c675}.gd-pl>b{display:block;font-size:36px;font-weight:900;line-height:1.3;text-align:right}.gd-pl p{font-size:13.5px;font-weight:700;color:#c3cfdb}
+.gd-pl dl{margin:12px 0 0}.gd-pl dl div{display:flex;justify-content:space-between;gap:10px;border-top:1px solid rgba(255,255,255,.16);padding:7px 0}.gd-pl dt{font-size:13.5px;font-weight:700;color:#c3cfdb}.gd-pl dd{margin:0;font-size:16px;font-weight:900}
+.gd-ch{padding:16px 18px 12px;min-width:0;display:flex;flex-direction:column}.gd-tip{font-size:13.5px;font-weight:700;color:#c3cfdb;min-height:26px}.gd-tip b{font-size:17px;color:#fff;font-weight:900}
+.gd-sv{position:relative;flex:1;min-height:170px;direction:ltr;touch-action:pan-y;cursor:crosshair}.gd-sv svg{position:absolute;inset:0;width:100%;height:100%;display:block}.gd-sv .ln{fill:none;stroke:#e9c675;stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round}.gd-sv .tp{stroke:rgba(255,255,255,.4);stroke-width:1;vector-effect:non-scaling-stroke}.gd-sv .hv{stroke:#fff;stroke-width:1;vector-effect:non-scaling-stroke}
+.gd-sv .dt{position:absolute;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#e9c675;box-shadow:0 0 0 2px #0b2138}.gd-sv .dt.w{background:#fff}.gd-ax{display:flex;justify-content:space-between;font-size:12.5px;font-weight:700;color:#c3cfdb;padding-top:6px}
+.gd-g{columns:2;column-gap:28px}.gd-g>div{break-inside:avoid;padding-top:14px}.qmr .gd-g h4,.qmr .gd-lm h4{font-size:15.5px;font-weight:900;color:#8a6a22;padding-bottom:6px}.gd-g u{text-decoration:none;font-size:12px;background:#0b2138;color:#fff;border-radius:6px;padding:2px 7px;margin-right:7px;white-space:nowrap}
+.gd-ok{margin-top:14px;background:#edf6f0;border-radius:12px;padding:12px 14px;cursor:pointer;font-size:14px}.gd-ok b{color:#0e5f43;font-weight:900;margin-left:8px}.gd-ok span{color:#3d5a4d;font-weight:700}
+.gd-lm{margin-top:16px;border-top:1px solid #eee5d4;padding-top:14px}.qmr .gd-lm input{width:100%;max-width:460px;height:48px;border:1px solid #cdbf9f;border-radius:12px;padding:0 14px;font-family:inherit;font-size:16px;font-weight:700;background:#fff;color:#0b2138;margin-top:8px}
+.gd-lr{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;border-top:1px solid #eee5d4;padding:12px 0;margin-top:10px}.gd-lr span b{display:block;font-size:15.5px;font-weight:900}.gd-lr span small{font-size:13px;font-weight:700;color:#5f6b7a}.gd-lr dl{display:flex;gap:22px;margin:0}.gd-lr dt{font-size:12.5px;font-weight:700;color:#5f6b7a}.gd-lr dd{margin:0;font-size:18px;font-weight:900}.gd-lr .a dd{color:#7a5208}.gd-lr .r dd{color:#b93434}
+@media(max-width:760px){.gd-pk{grid-template-columns:1fr}.gd-g{columns:1}.gd-sv{min-height:150px}.gd-lr dl{width:100%;justify-content:space-between;gap:8px}}
+`;
+
+const QRD_LV=[["ok","منتظم",r=>r.months<1],["l1","تأخير شهر",r=>r.months===1],["l2","تأخير شهرين",r=>r.months===2],["l3","إنذار 3 أشهر",r=>r.months===3],["l4","متعثر 4 وفوق",r=>r.months>=QLT_HARD]];
+const qrdPid=r=>{const i=String(r.idNum||"").replace(/\D/g,"");return i.length===10?i:r.key;};
+const qrdLast=r=>{const a=r.lastPay?String(r.lastPay.date||"").slice(0,10):"",o=qopOf(r.c),L=o?_arr(o.pays):[],b=L.length?L.map(p=>String(p.date||"").slice(0,10)).sort().pop():"";return a>b?a:b;};
+const qrdGroup=(L,f)=>{const m={};L.forEach(x=>{const k=f(x);(m[k]=m[k]||[]).push(x);});return m;};
+// صفوف العقود مثل ما كانت يوم قفلة cut
+const qrdAt=(data,cut)=>{const end=qcalEnd(cut),ok=d=>{const s=String(d||"").slice(0,10);return !s||s<=end;},last={};
+  _arr(data.payments).forEach(p=>{if(!p)return;const k=String(p.contractId),d=String(p.date||"").slice(0,10);if(d>(last[k]||""))last[k]=d;});
+  return qltBuildRows(_arr(data.contracts).filter(c=>c&&!c.deleted&&ok(qcalConDate(c))),data.investors,_arr(data.payments).filter(p=>p&&ok(p.date)),_arr(data.doneIds).filter(id=>!((last[String(id)]||"")>end)),cut).filter(r=>r.opp!=null);};
+function qrdBuild(data){
+  const {contracts,investors,payments,doneIds,settings,txList,loans,follows,paper,extra,mgr}=data,S=qmrSum,cut=qltCut(),today=todayLocal(),rem=r=>r.remaining;
+  const rows=qltBuildRows(contracts,investors,payments,doneIds,cut).filter(r=>r.opp!=null&&r.remaining>0),tot=S(rows,rem),lv=QRD_LV.map(([k,t,f])=>{const L=rows.filter(f);return {k,t,L,amt:S(L,k==="ok"?rem:qltAmt)};});
+  const hard=lv[4].L,ago=d=>d?qesDays(d,today):99999;
+  // الدورات المقفلة اللي فيها أقساط تكفي للمقارنة
+  const allCuts=[5,4,3,2,1,0].map(k=>qltAddMonths(cut,-k)),at={};allCuts.forEach(c=>{at[c]=qrdAt(data,c);});
+  const conCash={};_arr(contracts).forEach(c=>{if(!c||c.deleted||c.contractType==="migrated"||c.isOldContract)return;const k=qcalPayKey(qcalConDate(c));const x=conCash[k]=conCash[k]||{n:0,cash:0,profit:0,L:[]};x.n++;x.cash+=+c.amount||0;x.profit+=Math.max(0,(+c.totalInst||0)-(+c.amount||0));x.L.push(c);});
+  const payIn={};_arr(payments).forEach(p=>{if(!p)return;const k=qcalPayKey(p.date);payIn[k]=(payIn[k]||0)+(+p.amount||0);});
+  const tr=allCuts.map(c=>{const q=qmbData(contracts,investors,payments,doneIds,settings,txList,c),due=S(q,x=>x.due),col=S(q,x=>x.col),H=at[c].filter(qltHard);return {cut:c,due,col,p:due>0?100*col/due:null,hard:S(H,rem),hn:H.length,cash:(conCash[c]||{cash:0}).cash,n:(conCash[c]||{n:0}).n,L:(conCash[c]||{L:[]}).L,inn:payIn[c]||0};});
+  const mxDue=Math.max(1,...tr.map(t=>t.due)),trend=tr.filter(t=>t.due>mxDue*0.3),rate=S(trend,t=>t.due)>0?100*S(trend,t=>t.col)/S(trend,t=>t.due):0;
+  // حركة العقود من دورة لدورة: كم نسبة اللي ينزلق للتعثر
+  const step={},b=m=>Math.min(QLT_HARD,m);allCuts.slice(1).forEach((c,i)=>{const n={};at[c].forEach(r=>{n[r.id]=r;});at[allCuts[i]].forEach(r=>{const x=n[r.id],k=b(r.months),s=step[k]=step[k]||{n:0,up:0,same:0,down:0};s.n++;if(!x)s.down++;else if(b(x.months)>k)s.up++;else if(b(x.months)<k)s.down++;else s.same++;});});
+  // وش تغير عن الدورة اللي قبل
+  const prev=at[allCuts[4]],now={};rows.forEach(r=>{now[r.id]=r;});const mv={toHard:[],worse:[],better:[],ended:[]};
+  prev.forEach(p=>{const r=now[p.id];if(!r){mv.ended.push({r:p,p});return;}if(b(r.months)===b(p.months))return;(qltHard(r)?mv.toHard:r.months>p.months?mv.worse:mv.better).push({r,p});});
+  // الدورة الجاية لو ما سددوا
+  const nx={};qltBuildRows(contracts,investors,payments,doneIds,qltAddMonths(cut,1)).forEach(r=>{nx[r.id]=r;});
+  const edge=rows.filter(r=>!qltHard(r)&&nx[r.id]&&qltHard(nx[r.id])).sort((a,c)=>c.remaining-a.remaining);
+  const silent=hard.filter(r=>ago(qrdLast(r))>90),paying=hard.filter(r=>ago(qrdLast(r))<=90);
+  // المال الجاي
+  const E=[1,2,3,4,5,6].map(k=>qltAddMonths(cut,k)),flow=E.map(e=>({cut:e,v:S(rows,r=>S(_arr(r.inst).filter(i=>i.cyc===e),i=>i.un))}));
+  // الأشخاص والتركز
+  const P=Object.values(qrdGroup(rows,qrdPid)).map(L=>({n:L[0].client,L,rem:S(L,rem),late:Math.max(...L.map(r=>r.months))})).sort((a,c)=>c.rem-a.rem),top=P.slice(0,10),multi=P.filter(p=>p.L.length>1);
+  // الكفلاء
+  const gm={},self={};rows.forEach(r=>{(self[qrdPid(r)]=self[qrdPid(r)]||[]).push(r);const nk="n"+r.key;(self[nk]=self[nk]||[]).push(r);});
+  const noG=[];rows.forEach(r=>{const g=qltGuars([r])[0];if(!g){noG.push(r);return;}const src=qltHasGuar(r.c)?r.c:r.gc||{},id=String(src.gId||"").replace(/\D/g,""),k=id.length===10?id:"n"+qltNorm(g.name);const x=gm[k]=gm[k]||{k,n:g.name||g.phone,phone:g.phone,L:[]};x.L.push(r);});
+  const G=Object.values(gm).map(g=>{const own=self[g.k]||self["n"+qltNorm(g.n)]||[],L=g.L.filter(r=>!own.includes(r));return {...g,L,own,ownHard:own.filter(qltHard),hardL:L.filter(qltHard),cl:new Set(L.map(qrdPid)).size,rem:S(L,rem)};}).filter(g=>g.L.length);
+  const badG=G.filter(g=>g.ownHard.length).sort((a,c)=>c.rem-a.rem),loadG=G.filter(g=>g.cl>1).sort((a,c)=>c.rem-a.rem);
+  const mutual=[];G.forEach((g,i)=>G.slice(i+1).forEach(h=>{if(g.own.some(r=>h.L.includes(r))&&h.own.some(r=>g.L.includes(r)))mutual.push([g,h]);}));
+  // عملاء تجدد لهم: منتظم في كل عقوده، ويخلص كل اللي عليه خلال 3 دورات
+  const renew=P.filter(p=>p.late<1&&p.L.every(r=>_arr(r.inst).filter(i=>i.un>0.5&&i.cyc>cut).length<=3&&r.pays.length>=2)).sort((a,c)=>S(c.L,r=>r.total)-S(a.L,r=>r.total));
+  // نقد ما اشتغل: رصيد موجب، ومتى آخر عقد
+  const lastCon={},oppOf={};_arr(investors).forEach(i=>{oppOf[String(i.id)]=opportunityNumber(i);});_arr(contracts).forEach(c=>{if(!c||c.deleted||c.contractType==="migrated"||c.isOldContract)return;const o=oppOf[String(c.investorId)],d=String(c.date||"").slice(0,10);if(d>(lastCon[o]||""))lastCon[o]=d;});
+  const avgCash=S(trend.slice(-3),t=>t.cash)/Math.max(1,Math.min(3,trend.length)),idle=_arr(mgr).filter(x=>x.bal>50000).map(x=>({...x,d:lastCon[x.o]||""})).sort((a,c)=>c.bal-a.bal);
+  // الفرص
+  const opps=_arr(mgr).map(x=>{const L=P.map(p=>S(p.L.filter(r=>r.opp===x.o),rem)),m=Math.max(0,...L);return {...x,dp:x.rem>0?100*x.hard/x.rem:null,cp:x.due>0?100*x.col/x.due:null,tp:x.rem>0?100*m/x.rem:null,d:lastCon[x.o]||""};});
+  const hardT=S(hard,rem),oppHard=opps.filter(x=>x.hard>0).sort((a,c)=>c.hard-a.hard);
+  // السلف: كل اللي عند الناس (ما تدخل سلفته هو)
+  const my=new Set(qmrMyLoanIds(extra,loans)),LN=_arr(loans).filter(l=>l&&!my.has(String(l.id))).map(l=>{const pd=_arr(l.payments).map(p=>String(p.date||"").slice(0,10)).sort().pop()||"",st=[String(l.date||"").slice(0,10)].concat(_arr(l.additions).map(a=>String(a.date||"").slice(0,10))).sort().pop();return {l,v:qmrLoanRem(l),pd,st,quiet:ago(pd||st)>90&&ago(st)>90};}).filter(x=>x.v>0).sort((a,c)=>c.v-a.v);
+  // المتابعة
+  const fIds=new Set(_arr(follows).map(f=>String(f&&f.contractId))),noTalk=rows.filter(r=>r.months>=3&&!fIds.has(r.id)),prom=(()=>{try{return qltPromiseList(contracts,investors,payments,doneIds,follows,today);}catch(e){return [];}})();
+  // السداد المبكر بخصم 50% وفوق في آخر دورة مقفلة والمفتوحة
+  const es=(()=>{try{return qesBuild({contracts,investors,payments,doneIds,settings,txList}).filter(r=>r.closed&&r.key>=cut);}catch(e){return [];}})(),esRed=es.filter(r=>r.over);
+  const gaps=[["بدون جوال",rows.filter(r=>!r.phone)],["بدون هوية صحيحة",rows.filter(r=>String(r.idNum||"").replace(/\D/g,"").length!==10)],["كفيل بدون جوال",rows.filter(r=>{const g=qltGuars([r])[0];return g&&!g.phone;})]].filter(x=>x[1].length);
+  // وين يكثر التعثر: على العقود المرحّلة بس (الجديدة عمرها ما يكفي)
+  const mig=rows.filter(r=>r.c.contractType==="migrated"),neu=rows.filter(r=>r.c.contractType!=="migrated"),pm=r=>String(r.c.payMethod||"").trim();
+  const pat=(h,f)=>Object.entries(qrdGroup(mig.filter(f),f)).filter(([,L])=>L.length>=10).map(([k,L])=>({n:k,h,L,hn:L.filter(qltHard).length,p:100*L.filter(qltHard).length/L.length})).sort((a,c)=>c.p-a.p);
+  const pats=[["طريقة السداد",pat("طريقة السداد",pm)],["الكفيل",pat("الكفيل",r=>qltHasGuar(r.c)?"له كفيل":"بدون كفيل")]];
+  const pp=paper&&_arr(paper.contracts).length?qmrPaperCalc(paper,today,true):null;
+  return {cut,rows,tot,lv,hard,hardT,trend,rate,step,mv,prevCut:allCuts[4],edge,edgeT:S(edge,rem),silent,paying,flow,P,top,multi,noG,G,badG,loadG,mutual,renew,idle,avgCash,opps,oppHard,LN,noTalk,prom,es,esRed,gaps,pats,mig,neu,pp};
+}
+// اللوحات اللي تفتح من أي رقم في الرادار
+const qrdPan=(R,D)=>{const N=qmrN,S=qmrSum,rem=r=>r.remaining,mt=r=>r.months>0?qltMonthsText(r.months):"منتظم",cr=(r,v,s,k)=>({...D.conRow(r.c,v==null?r.remaining:v,s==null?mt(r):s,k==null?(qltHard(r)?"r":r.months?"a":""):k)}),ds=d=>d?qltShowDate(d):"ما سدد أبد";
+  const byOpp=(L,f,s)=>Object.entries(qrdGroup(L,r=>r.opp)).sort((a,b)=>a[0]-b[0]).map(([o,l])=>({h:qmrOppName(o),cnt:l.length,sum:S(l,f||rem),rows:l.slice().sort((a,b)=>(f||rem)(b)-(f||rem)(a)).map(r=>cr(r,(f||rem)(r),s?s(r):null))}));
+  const person=p=>({t:p.n,s:p.L.length+" عقد",v:p.rem,secs:[{h:"عقوده",sum:p.rem,rows:p.L.map(r=>cr(r))}]}),pr=p=>({n:p.n,s:p.L.length+" عقد · "+(p.late>0?"أطول تأخير "+qltMonthsText(p.late):"منتظم"),v:N(p.rem),c:p.late>=QLT_HARD?"r":p.late?"a":"",go:()=>person(p)});
+  const guar=g=>({t:g.n||"كفيل",s:"كفيل على "+qrdCli(g.cl),v:g.rem,vl:"المتبقي على اللي كفلهم",secs:[{h:"التواصل",x:1,rows:[{n:"جوال الكفيل",v:g.phone||"—",tel:g.phone}]},{h:"اللي كفلهم",sum:g.rem,rows:g.L.slice().sort((a,b)=>b.months-a.months).map(r=>cr(r))},g.own.length?{h:"عقوده هو",x:1,sum:S(g.own,rem),rows:g.own.map(r=>cr(r))}:null].filter(Boolean)}),gr=g=>({n:g.n,s:"يكفل "+qrdCli(g.cl)+(g.hardL.length?" · "+g.hardL.length+" عقد متعثر":""),s2:g.own.length?"عليه هو "+N(S(g.own,rem))+(g.ownHard.length?" ومتعثر":""):"",v:N(g.rem),c:g.ownHard.length?"r":g.hardL.length?"a":"",go:()=>guar(g)});
+  const moved=(t,L,s)=>({t,s:s||"مقارنة بـ"+qmrCycleName(R.prevCut),v:L.length,unit:"عقد",empty:"ما فيه أحد",secs:[{h:"العقود",cnt:L.length,rows:L.map(x=>cr(x.r,x.r.remaining,"كان "+mt(x.p)+(R.mv.ended.includes(x)?" وانتهى":" وصار "+mt(x.r))))}]});
+  return {
+    lv:k=>{const x=R.lv.find(z=>z.k===k),f=k==="ok"?rem:qltAmt;return {t:x.t,s:x.L.length+" عقد · "+(k==="l4"?"كامل المتبقي":k==="ok"?"المتبقي":"الأقساط اللي ما وصلت"),v:x.amt,secs:byOpp(x.L,f)};},
+    con:r=>D.contract(r.c),
+    edge:()=>({t:"على حافة التعثر",s:"لو ما سددوا "+qmrCycleName(qltAddMonths(R.cut,1))+" يصيرون 4 أشهر",v:R.edgeT,secs:[{h:"العقود",cnt:R.edge.length,sum:R.edgeT,rows:R.edge.map(r=>cr(r,null,"متأخر "+N(r.late)+" · آخر سداد "+ds(qrdLast(r))))}]}),
+    silent:()=>({t:"متعثرين ساكتين",s:"ما وصل منهم شي من أكثر من 90 يوم",v:S(R.silent,rem),secs:[{h:"العقود",cnt:R.silent.length,sum:S(R.silent,rem),rows:R.silent.slice().sort((a,b)=>b.remaining-a.remaining).map(r=>cr(r,null,mt(r)+" · آخر سداد "+ds(qrdLast(r))))},{h:"متعثرين لكن يدفعون",x:1,cnt:R.paying.length,sum:S(R.paying,rem),rows:R.paying.map(r=>cr(r,null,mt(r)+" · آخر سداد "+ds(qrdLast(r)),"a"))}]}),
+    badG:()=>({t:"كفيل وهو نفسه متعثر",s:"كفالتهم ما تفيدك",v:S(R.badG,g=>g.rem),vl:"المتبقي على اللي كفلوهم",secs:[{h:"الكفلاء",cnt:R.badG.length,u:"كفيل",rows:R.badG.map(gr)}]}),
+    guars:()=>({t:"الكفلاء",s:R.G.length+" كفيل",v:Math.round(100*S(R.noG,rem)/(R.tot||1)),unit:"%",kp:[["بدون كفيل",N(S(R.noG,rem)),"r"],["له كفيل",N(R.tot-S(R.noG,rem))]],secs:[{h:"كفيل وهو نفسه متعثر",cnt:R.badG.length,u:"كفيل",x:1,rows:R.badG.map(gr)},{h:"يكفل أكثر من عميل",cnt:R.loadG.length,u:"كفيل",x:1,rows:R.loadG.map(gr)},{h:"كل واحد كافل الثاني",cnt:R.mutual.length,u:"حالة",x:1,rows:R.mutual.map(([a,b])=>({n:a.n+" ↔ "+b.n,v:N(a.rem+b.rem),go:()=>guar(a)}))},{h:"أكبر العقود بدون كفيل",x:1,rows:R.noG.slice().sort((a,b)=>b.remaining-a.remaining).slice(0,30).map(r=>cr(r))}]}),
+    top:()=>({t:"أكبر العملاء",s:"أكبر 10 = "+qmrPct(S(R.top,p=>p.rem),R.tot)+" من المتبقي",v:S(R.top,p=>p.rem),secs:[{h:"أكبر 10",sum:S(R.top,p=>p.rem),rows:R.top.map(pr)},{h:"كل اللي عليهم أكثر من عقد",x:1,cnt:R.multi.length,u:"عميل",sum:S(R.multi,p=>p.rem),rows:R.multi.map(pr)}]}),
+    renew:()=>({t:"جاهزين للتجديد",s:"منتظمين ويخلصون خلال 3 دورات",v:R.renew.length,unit:"عميل",secs:[{h:"العملاء",cnt:R.renew.length,u:"عميل",rows:R.renew.map(p=>({n:p.n,s:"كان عليه "+N(S(p.L,r=>r.total))+" · باقي "+N(p.rem),v:p.L[0].phone||"—",tel:p.L[0].phone}))}]}),
+    idle:()=>({t:"أرصدة ما اشتغلت",s:"رصيد دفتري فوق 50,000",v:S(R.idle,x=>x.bal),secs:[{h:"الفرص",sum:S(R.idle,x=>x.bal),rows:R.idle.map(x=>({n:qmrOppName(x.o),s:x.d?"آخر عقد "+qltShowDate(x.d):"ما فيها عقود جديدة",v:N(x.bal),go:()=>D.opp(x.o,null)}))}],note:"رصيد الفرصة دفتري، يعني مو كله كاش بالبنك. تأكد من الجرد قبل تشغله."}),
+    loans:()=>({t:"السلف اللي عند الناس",s:"بدون سلفتك انت",v:S(R.LN,x=>x.v),secs:[[true,"ساكتة أكثر من 90 يوم"],[false,"فيها حركة قريبة"]].map(([q,h])=>{const L=R.LN.filter(x=>x.quiet===q);return {h,cnt:L.length,u:"سلفة",sum:S(L,x=>x.v),rows:L.map(x=>({n:x.l.name,s:x.pd?"آخر سداد "+qltShowDate(x.pd):"ما سدد شي · من "+qltShowDate(x.l.date),v:N(x.v),c:q?"a":""}))};})}),
+    noTalk:()=>({t:"بدون أي متابعة مسجلة",s:"متأخرين 3 أشهر وفوق",v:R.noTalk.length,unit:"عقد",secs:byOpp(R.noTalk,qltAmt)}),
+    prom:()=>({t:"وعود السداد",v:R.prom.length,unit:"وعد",secs:[{h:"الوعود",rows:R.prom.map(p=>({n:p.name,s:(p.broken?"مكسور · ":"")+"وعد "+qltShowDate(p.due),v:N(p.amount),c:p.broken?"r":""}))}]}),
+    es:()=>({t:"السداد المبكر",s:qmrCycleName(R.cut)+" والمفتوحة",v:R.es.length,unit:"عقد",secs:[{h:"خصمه 50% من الربح وفوق",x:1,cnt:R.esRed.length,rows:R.esRed.map(r=>({...D.conRow(r.c,r.disc,"خصم "+Math.round(100*r.pct)+"% من الربح","r")}))},{h:"الباقي",x:1,cnt:R.es.length-R.esRed.length,rows:R.es.filter(r=>!r.over).map(r=>({...D.conRow(r.c,Math.max(0,r.disc),r.calc?"خصم "+Math.round(100*r.pct)+"% من الربح":"الخصم","")}))}]}),
+    gaps:()=>({t:"نواقص البيانات",v:S(R.gaps,g=>g[1].length),unit:"نقص",secs:R.gaps.map(([h,L])=>({h,cnt:L.length,x:1,rows:L.map(r=>cr(r))}))}),
+    pat:(h,x)=>({t:h+": "+x.n,s:"العقود المرحّلة · "+x.hn+" متعثر من "+x.L.length,v:Math.round(x.p),unit:"%",secs:[{h:"المتعثرين",cnt:x.hn,rows:x.L.filter(qltHard).map(r=>cr(r)),empty:"ولا متعثر"},{h:"الباقي",x:1,cnt:x.L.length-x.hn,rows:x.L.filter(r=>!qltHard(r)).map(r=>cr(r))}]}),
+    flow:f=>{const L=R.rows.map(r=>({r,v:S(_arr(r.inst).filter(i=>i.cyc===f.cut),i=>i.un)})).filter(x=>x.v>0.5);return {t:"أقساط "+qmrCycleName(f.cut),s:L.length+" عقد عليه قسط",v:f.v,secs:Object.entries(qrdGroup(L,x=>x.r.opp)).sort((a,b)=>a[0]-b[0]).map(([o,l])=>({h:qmrOppName(o),cnt:l.length,sum:S(l,x=>x.v),rows:l.sort((a,b)=>b.v-a.v).map(x=>cr(x.r,x.v))}))};},
+    made:t=>({t:"عقود "+qmrCycleName(t.cut),s:t.n+" عقد جديد",v:t.cash,vl:"النقد اللي طلع",secs:[{h:"العقود",cnt:t.n,sum:t.cash,rows:t.L.map(c=>D.conRow(c,+c.amount||0,"إجمالي "+N(c.totalInst),""))}]}),
+    hardAt:t=>D.hard(t.cut,null),toHard:()=>moved("دخلوا التعثر",R.mv.toHard),worse:()=>moved("زاد تأخيرهم",R.mv.worse),better:()=>moved("تحسنوا",R.mv.better),ended:()=>moved("انتهوا",R.mv.ended)};
+};
+// التنبيهات: كل واحد بشرط ثابت، وإذا راح السبب يختفي لحاله
+const qrdAlerts=R=>{const N=qmrN,S=qmrSum,A=[],rem=r=>r.remaining,add=(l,t,s,v,k)=>A.push({l,t,s,v,k}),h3=R.step[3];
+  const ct=qrdCon,cl=qrdCli,wd=n=>qrdCt(n,"وعد","وعدين","وعود");
+  const br=R.prom.filter(p=>p.broken),td=R.prom.filter(p=>p.today);
+  if(br.length)add(0,"وعود مكسورة",wd(br.length)+" فات يومها وما وصل شي",N(S(br,p=>p.amount)),"prom");
+  if(td.length)add(0,"وعود اليوم",wd(td.length)+" موعدها اليوم",N(S(td,p=>p.amount)),"prom");
+  if(R.edge.length)add(0,"على حافة التعثر",ct(R.edge.length)+"، لو ما سددوا "+qmrCycleName(qltAddMonths(R.cut,1))+" يدخلون"+(h3&&h3.n>=10?". من قبل دخل "+h3.up+" من "+h3.n:""),N(R.edgeT),"edge");
+  if(R.silent.length)add(0,"متعثرين ساكتين",ct(R.silent.length)+" ما وصل منها ولا ريال من 90 يوم",N(S(R.silent,rem)),"silent");
+  if(R.badG.length)add(0,"الكفيل نفسه متعثر",qrdCt(R.badG.length,"كفيل","كفيلين","كفلاء")+" عليهم تعثر، ويكفلون "+cl(S(R.badG,g=>g.cl)),N(S(R.badG,g=>g.rem)),"badG");
+  const o=R.oppHard[0];if(o&&R.hardT>0&&o.hard/R.hardT>=0.3)add(1,qmrOppName(o.o)+" شايلة أكثر التعثر",qmrPct(o.hard,R.hardT)+" من كل المتعثر عندك",N(o.hard),"opp:"+o.o);
+  if(R.noTalk.length)add(1,"ما لهم متابعة مسجلة",ct(R.noTalk.length)+" متأخرة 3 أشهر وفوق، بدون واتساب ولا وعد",String(R.noTalk.length),"noTalk");
+  if(R.esRed.length)add(1,"سداد مبكر بخصم عالي",ct(R.esRed.length)+" بخصم 50% من الربح وفوق",N(S(R.esRed,r=>r.disc)),"es");
+  if(R.pp&&R.pp.late>0.5)add(1,"متأخر في الورقية","أقساط ورقية حلت وما وصلت",N(R.pp.late),"paper");
+  const q=R.LN.filter(x=>x.quiet);if(q.length)add(2,"سلف ساكتة",qrdCt(q.length,"سلفة","سلفتين","سلف")+" بدون سداد من 90 يوم",N(S(q,x=>x.v)),"loans");
+  if(R.renew.length)add(3,"جاهزين للتجديد",cl(R.renew.length)+" ملتزمين ويخلصون خلال 3 دورات",String(R.renew.length),"renew");
+  if(R.idle.length)add(3,"أرصدة ما اشتغلت",R.idle.map(x=>qmrOppName(x.o).replace("الفرصة ","")).join("، ").replace(/^/,"الفرص "),N(S(R.idle,x=>x.bal)),"idle");
+  return A;};
+const QRD_AL=[["الحين","r"],["قريب","a"],["راقب","s"],["فرصة","g"]];
+function QrdScope({R,open}){
+  const Z=640,C=Z/2,RR=292,B={l4:[0.05,.40],l3:[.42,.51],l2:[.53,.62],l1:[.64,.76],ok:[.78,.985]};
+  const g=React.useMemo(()=>{const by=qrdGroup(R.rows,r=>r.opp),os=Object.keys(by).map(Number).sort((a,b)=>a-b),mx=Math.max(1,...R.rows.map(r=>r.remaining));
+    const w=os.map(o=>Math.max(R.rows.length*0.055,by[o].length)),W=w.reduce((a,b)=>a+b,0);let a=-Math.PI/2;const secs=[],dots=[];
+    os.forEach((o,i)=>{const a0=a,a1=a+2*Math.PI*w[i]/W;a=a1;secs.push({o,a0,a1,n:by[o].length});
+      Object.entries(B).forEach(([k,[r0,r1]])=>{const L=by[o].filter(QRD_LV.find(x=>x[0]===k)[2]).sort((x,y)=>y.remaining-x.remaining);const n=L.length;
+        L.forEach((r,j)=>{const rad=2.6+10.5*Math.sqrt(r.remaining/mx),f=((j*0.618034+0.31)%1),t=n===1?.5:((j*0.7548777+.2)%1);dots.push({r,k,rad,a0,a1,r0:r0*RR,r1:r1*RR,x:0,y:0,A:a0+(a1-a0)*(.06+.88*f),D:Math.sqrt((r0*r0)+(r1*r1-r0*r0)*t)*RR});});});});
+    // نبعد النقاط عن بعض داخل مكانها
+    const put=d=>{const pa=Math.min((d.a1-d.a0)*.45,(d.rad+1)/Math.max(18,d.D)),m=Math.min(d.rad,(d.r1-d.r0)/2);d.D=Math.max(d.r0+m*.7,Math.min(d.r1-m*.7,d.D));d.A=Math.max(d.a0+pa,Math.min(d.a1-pa,d.A));d.x=C+d.D*Math.cos(d.A);d.y=C+d.D*Math.sin(d.A);};
+    dots.forEach(put);for(let it=0;it<70;it++){for(let i=0;i<dots.length;i++)for(let j=i+1;j<dots.length;j++){const p=dots[i],q=dots[j];let dx=q.x-p.x,dy=q.y-p.y;const mn=p.rad+q.rad+1.6;if(Math.abs(dx)>mn||Math.abs(dy)>mn)continue;const d=Math.hypot(dx,dy)||.01;if(d<mn){const s=(mn-d)/2/d;p.x-=dx*s;p.y-=dy*s;q.x+=dx*s;q.y+=dy*s;}}
+      dots.forEach(d=>{const x=d.x-C,y=d.y-C;d.D=Math.hypot(x,y);let t=Math.atan2(y,x);const m=(d.a0+d.a1)/2;while(t-m>Math.PI)t-=2*Math.PI;while(m-t>Math.PI)t+=2*Math.PI;d.A=t;put(d);});}
+    return {secs,dots};},[R]);
+  const pt=(a,r)=>[C+r*Math.cos(a),C+r*Math.sin(a)];
+  return <div className="qrd-sc"><div className="qrd-sw" aria-hidden="true"></div>
+    <svg viewBox={"0 0 "+Z+" "+Z} role="img" aria-label="الرادار: كل نقطة عقد، وكل ما قربت من الوسط زاد التأخير">
+      {[.41,.52,.63,.77,1].map((f,i)=><circle key={i} cx={C} cy={C} r={f*RR} className={"rg"+(i===0?" h":"")}/>)}
+      {g.secs.map(s=>{const p=pt(s.a0,RR),q=pt(s.a0,14);return <line key={s.o} x1={q[0]} y1={q[1]} x2={p[0]} y2={p[1]} className="sp"/>;})}
+      {g.dots.map(d=><circle key={d.r.id} cx={d.x} cy={d.y} r={d.rad} className={"dt "+d.k} onClick={()=>open(P=>P.con(d.r))}><title>{d.r.client+" · "+qmrOppName(d.r.opp)+" · متبقي "+qmrN(d.r.remaining)+" · "+(d.r.months?qltMonthsText(d.r.months):"منتظم")}</title></circle>)}
+      {g.secs.map(s=>{const p=pt((s.a0+s.a1)/2,RR+15);return <text key={s.o} x={p[0]} y={p[1]+6} textAnchor="middle" className="lb" onClick={()=>open((P,D)=>D.opp(s.o,null))}>{s.o}</text>;})}
+    </svg></div>;
+}
+function QrdBars({L,v,t,s,cls,go,max}){const m=max||Math.max(1,...L.map(v));return <div className="qrd-bars">{L.map(x=><div key={x.cut} className="qmd-ck" {...qmdBtn(()=>go(x))}><em dir="ltr">{t(x)}</em><i className={cls?cls(x):""} style={{height:Math.max(3,Math.round(84*v(x)/m))+"px"}}></i><small>{qltDueDM(x.cut)}</small>{s?<small className="d">{s(x)}</small>:null}</div>)}</div>;}
+function QrdPage({data,openDet,log}){
+  const R=React.useMemo(()=>{try{return qrdBuild(data);}catch(e){console.warn("الرادار:",e&&e.message);return null;}},[data.contracts,data.investors,data.payments,data.doneIds,data.settings,data.txList,data.loans,data.follows,data.paper,data.extra,data.mgr]);
+  const [pc,setPc]=React.useState(null),[all,setAll]=React.useState(false);
+  if(!R)return <div className="qmr-mut">تعذر فتح الرادار</div>;
+  const N=qmrN,S=qmrSum,rem=r=>r.remaining,open=f=>openDet(D=>f(qrdPan(R,D),D)),B=f=>qmdBtn(()=>open(f)),go=k=>k==="paper"?open((P,D)=>D.paper("late")):k.startsWith("opp:")?open((P,D)=>D.opp(+k.slice(4),null)):open(P=>P[k]());
+  const A=qrdAlerts(R),avg=Math.round(R.rate),p=pc==null?avg:pc,exp=S(R.flow,f=>f.v)*p/100,base=S(R.flow,f=>f.v)*avg/100,st=R.step,pct=(a,b)=>b>0?Math.round(100*a/b):0,T=R.trend,lt=T[T.length-1],pt=T[T.length-2];
+  const tone=(v,a,r,inv)=>v==null?"":(inv?v<r:v>=r)?"r":(inv?v<a:v>=a)?"a":"g";
+  const Card=({h,v,s,k,c,children})=><div className="qrd-cd qmd-ck" {...qmdBtn(()=>go(k))}><h4>{h}<i>‹</i></h4><b className={c||""} dir="auto">{v}</b><p>{s}</p>{children}</div>;
+  return <div className="qrd"><style>{QRD_CSS}</style>
+    {log?<QwPanel log={log} openDet={openDet} contracts={data.contracts}/>:null}
+    {log?<GdPanel g={log.gd} openDet={openDet}/>:null}
+    <section className="qrd-top">
+      <div className="qrd-l"><div className="qrd-h"><h2>كل نقطة عقد، وكل ما قربت من الوسط زاد التأخير</h2><p>حجم النقطة = المتبقي عليه · الأرقام على الطرف = الفرص</p></div>
+        <QrdScope R={R} open={open}/>
+        <div className="qrd-lg">{R.lv.slice().reverse().map(x=><div key={x.k} className="qmd-ck" {...B(P=>P.lv(x.k))}><i className={x.k}></i><span>{x.t}</span><b>{x.L.length}</b><small>{N(x.amt)}</small></div>)}</div></div>
+      <div className="qrd-al"><h3>وش يبي لك <small>{A.length} تنبيه</small></h3>
+        {A.map((a,i)=><div key={i} className={"qrd-a qmd-ck "+QRD_AL[a.l][1]} {...qmdBtn(()=>go(a.k))}><em>{QRD_AL[a.l][0]}</em><span><b>{a.t}</b><small>{a.s}</small></span><strong dir="ltr">{a.v}</strong></div>)}
+        {!A.length?<p className="qrd-no">ما فيه شي يبي لك الحين</p>:null}</div>
+    </section>
+
+    <section className="qrd-mv"><h3>وش تغير عن {qmrCycleName(R.prevCut)}</h3><div>{[["toHard","دخلوا التعثر","r"],["worse","زاد تأخيرهم","a"],["better","تحسنوا","g"],["ended","خلصوا وانتهوا",""]].map(([k,t,c])=><div key={k} className="qmd-ck" {...qmdBtn(()=>go(k))}><b className={c}>{R.mv[k].length}</b><span>{t}<small>كان عليهم {N(S(R.mv[k],x=>x.p.remaining))}</small></span></div>)}</div></section>
+
+    <section className="qrd-bx"><h3>المتوقع يدخل في 6 دورات</h3>
+      <div className="qrd-fc"><div className="qrd-sl"><b dir="ltr">{N(exp)}</b><p>لو التحصيل <strong>{p}%</strong>{p===avg?" (متوسطك الفعلي)":""}</p>
+        <input type="range" min="40" max="100" value={p} onChange={e=>setPc(+e.target.value)} aria-label="نسبة التحصيل"/><div className="mm"><span>40%</span><span>100%</span></div>
+        <p className="df">{p===avg?"حرك النسبة وشف وش يصير":(p<avg?"ينقصك ":"يزيد لك ")+N(Math.abs(exp-base))+" عن متوسطك"}</p></div>
+        <QrdBars L={R.flow} v={f=>f.v*p/100} max={Math.max(1,...R.flow.map(f=>f.v))} t={f=>N(f.v*p/100)} s={f=>"من "+N(f.v)} go={f=>open(P=>P.flow(f))}/></div>
+      <p className="qrd-n">من العقود المكتوبة الحين بس، بدون أي عقد جديد.</p></section>
+
+    <section className="qrd-g3">
+      <div className="qrd-bx"><h3>نسبة التحصيل</h3><p className="qrd-n">{lt&&pt?(lt.p>=pt.p?"ارتفعت من ":"نزلت من ")+Math.round(pt.p)+"% إلى "+Math.round(lt.p)+"%":""}</p><QrdBars L={T} v={t=>t.p} max={100} t={t=>Math.round(t.p)+"%"} go={t=>open((P,D)=>D.col(t.cut,null))}/></div>
+      <div className="qrd-bx"><h3>المتعثر</h3><p className="qrd-n">{lt&&pt?(lt.hard<=pt.hard?"نزل ":"زاد ")+N(Math.abs(lt.hard-pt.hard))+" عن الدورة اللي قبل":""}</p><QrdBars L={T} v={t=>t.hard} cls={()=>"r"} t={t=>N(t.hard)} s={t=>t.hn+" عقد"} go={t=>open(P=>P.hardAt(t))}/></div>
+      <div className="qrd-bx"><h3>النقد اللي طلع بعقود جديدة</h3><p className="qrd-n">{lt?"آخر دورة دخل من العملاء "+N(lt.inn):""}</p><QrdBars L={T} v={t=>t.cash} cls={()=>"n"} t={t=>N(t.cash)} s={t=>t.n+" عقد"} go={t=>open(P=>P.made(t))}/></div>
+    </section>
+
+    <section className="qrd-bx"><h3>الفرص</h3><div className="qrd-tw"><table><thead><tr><th>الفرصة</th><th>المتبقي</th><th>المتعثر منه</th><th>التحصيل</th><th>أكبر عميل</th><th>الرصيد</th></tr></thead><tbody>
+      {R.opps.map(x=><tr key={x.o} className="qmd-ck" {...B((P,D)=>D.opp(x.o,null))}><td>{x.o}</td><td>{x.rem?N(x.rem):"—"}</td><td><span className={tone(x.dp,10,20)}>{x.dp==null?"—":Math.round(x.dp)+"%"}</span></td><td><span className={tone(x.cp,80,60,1)}>{x.cp==null?"—":Math.round(x.cp)+"%"}</span></td><td><span className={tone(x.tp,20,35)}>{x.tp==null?"—":Math.round(x.tp)+"%"}</span></td><td className={x.bal<0?"neg":""} dir="ltr">{N(x.bal)}</td></tr>)}</tbody></table></div>
+      <p className="qrd-n">أحمر: متعثر 20% وفوق، تحصيل أقل من 60%، أو عميل واحد عليه 35% وفوق.</p></section>
+
+    <section className="qrd-g2"><div className="qrd-bx"><h3>من يتأخر وش يصير له بعد دورة</h3><p className="qrd-n">من حركة عقودك الفعلية في آخر 5 دورات</p>
+        <div className="qrd-st">{[0,1,2,3,4].filter(k=>st[k]).map(k=>{const s=st[k],u=pct(s.up,s.n),d=pct(s.down,s.n);return <div key={k}><span>{["منتظم","شهر","شهرين","3 أشهر","متعثر"][k]}</span><div className="br"><i className="g" style={{width:d+"%"}}></i><i className="s" style={{width:(100-d-u)+"%"}}></i><i className="r" style={{width:u+"%"}}></i></div><small>{k<4?u+"% زاد تأخيره":d+"% بس رجع أو انتهى"}</small></div>;})}</div>
+        <div className="qrd-k"><span><i className="g"></i>تحسن أو انتهى</span><span><i className="s"></i>على حاله</span><span><i className="r"></i>زاد</span></div></div>
+      <div className="qrd-bx"><h3>وين يكثر التعثر</h3><p className="qrd-n">العقود المرحّلة ({R.mig.length}): كم متعثر من كل نوع</p>
+        {R.pats.map(([h,L])=><div key={h} className="qrd-pt"><h5>{h}</h5>{L.map(x=><div key={x.n} className="qmd-ck" {...B(P=>P.pat(h,x))}><span>{x.n}</span><div className="br"><i className="r" style={{width:x.p+"%"}}></i></div><small>{x.hn} من {x.L.length}</small></div>)}</div>)}
+        <p className="qrd-n">العقود الجديدة ({R.neu.length}): {R.neu.filter(qltHard).length||"ولا"} متعثر، و{R.neu.filter(r=>r.months>0&&!qltHard(r)).length} متأخرة. عمرها قصير، فما تنقارن بالمرحّلة.</p></div></section>
+
+    <section className="qrd-cs">
+      <Card h="التركز" k="top" v={qmrPct(S(R.top,x=>x.rem),R.tot)} s={"من المتبقي عند أكبر 10 عملاء · "+R.multi.length+" عميل عليهم أكثر من عقد"}/>
+      <Card h="بدون كفيل" k="guars" v={qmrPct(S(R.noG,rem),R.tot)} s={N(S(R.noG,rem))+" من المتبقي · "+R.loadG.length+" كفيل يكفل أكثر من عميل"}/>
+      <Card h="السلف" k="loans" v={N(S(R.LN,x=>x.v))} s={R.LN.length+" سلفة عند الناس · "+R.LN.filter(x=>x.quiet).length+" ساكتة"}/>
+      <Card h="السداد المبكر" k="es" v={qrdCon(R.es.length)} s={"آخر دورة والمفتوحة · "+(R.esRed.length?qrdCon(R.esRed.length):"ولا واحد")+" بخصم 50% وفوق"}/>
+      <Card h="الوعود" k="prom" v={R.prom.length} s={R.prom.length?"فات يومه وما سدد: "+R.prom.filter(x=>x.broken).length:"ما فيه وعود مفتوحة"}/>
+      <Card h="نواقص البيانات" k="gaps" v={S(R.gaps,x=>x[1].length)} s={R.gaps.map(([h,L])=>L.length+" "+h).join(" · ")||"كل العقود كاملة"}/>
+    </section>
+  </div>;
+}
+const QRD_CSS=`
+.qrd{color:#0b2138;display:flex;flex-direction:column;gap:14px}.qrd *{box-sizing:border-box;letter-spacing:0!important}.qrd h2,.qrd h3,.qrd h4,.qrd h5,.qrd p{margin:0}.qmr .qrd h3{font-size:18px;font-weight:900;color:#0b2138;margin:0 0 4px}
+.qrd-top{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);background:#0a1c2e;border-radius:20px;overflow:hidden;border:1px solid #c8922a}
+.qrd-l{padding:20px 20px 16px;background:radial-gradient(circle at 50% 48%,#14385f 0,#0d2542 48%,#0a1c2e 74%)}.qmr .qrd-h h2{font-size:19px;font-weight:900;color:#fff;line-height:1.5}.qrd-h p{color:#b9c6d4;font-size:13.5px;font-weight:700}
+.qrd-sc{position:relative;max-width:600px;margin:6px auto 4px;aspect-ratio:1}.qrd-sc svg{position:relative;display:block;width:100%;height:100%}
+.qrd-sw{position:absolute;inset:4.4%;border-radius:50%;background:conic-gradient(from 0deg,rgba(224,184,92,0) 0 78%,rgba(224,184,92,.30) 100%);animation:qrdsw 9s linear infinite}@keyframes qrdsw{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.qrd-sw{animation:none}}
+.qrd-sc .rg{fill:none;stroke:rgba(150,180,210,.26)}.qrd-sc .rg.h{fill:rgba(214,72,60,.13);stroke:rgba(240,120,105,.6)}.qrd-sc .sp{stroke:rgba(150,180,210,.2)}.qrd-sc .lb{fill:#e9c675;font-weight:900;font-size:19px;cursor:pointer;font-family:inherit}
+.qrd-sc .dt{cursor:pointer;stroke:#0a1c2e;stroke-width:1}.qrd-sc .dt:hover{stroke:#fff;stroke-width:2.5}
+.dt.ok{fill:#5f8fb8}.dt.l1{fill:#f3e2ae}.dt.l2{fill:#efbf4a}.dt.l3{fill:#f0893a}.dt.l4{fill:#ee5a4c}.qrd-lg i.ok{background:#5f8fb8}.qrd-lg i.l1{background:#f3e2ae}.qrd-lg i.l2{background:#efbf4a}.qrd-lg i.l3{background:#f0893a}.qrd-lg i.l4{background:#ee5a4c}
+.qrd-lg{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}.qrd-lg>div{color:#fff;border-top:1px solid rgba(255,255,255,.18);padding:8px 2px 4px;min-height:48px}.qrd-lg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-left:6px}.qrd-lg span{font-size:12.5px;font-weight:800;color:#dbe4ec}.qrd-lg b{display:block;font-size:22px;font-weight:900;line-height:1.3}.qrd-lg small{font-size:12.5px;color:#b9c6d4;font-weight:700}
+.qrd-al{background:#fffdf8;padding:18px 18px 10px}.qrd-al h3 small{font-size:13px;color:#5f6b7a;font-weight:700;margin-right:6px}
+.qrd-a{display:grid;grid-template-columns:52px 1fr auto;gap:12px;align-items:center;padding:10px 0;border-top:1px solid #eee5d4;min-height:56px}.qrd-a:hover{background:#fdf6e6}.qrd-a em{font-style:normal;font-size:12.5px;font-weight:900;text-align:center;border-radius:8px;padding:4px 0}
+.qrd-a b{display:block;font-size:15.5px;font-weight:900;line-height:1.45}.qrd-a small{display:block;font-size:13px;color:#5f6b7a;font-weight:700;line-height:1.5}.qrd-a strong{font-size:18px;font-weight:900;white-space:nowrap}
+.qrd-a.r em{background:#b93434;color:#fff}.qrd-a.a em{background:#f6d99a;color:#5c3d05}.qrd-a.s em{background:#e6ebf1;color:#33475c}.qrd-a.g em{background:#d6eee3;color:#0e5f43}.qrd-a.r strong{color:#b93434}.qrd-no{padding:20px 0;color:#5f6b7a;font-weight:700}
+.qrd-bx,.qrd-mv{background:#fffdf8;border:1px solid #e4d9c5;border-radius:18px;padding:16px 18px;min-width:0}.qrd-n{font-size:13px;color:#5f6b7a;font-weight:700;line-height:1.6}
+.qrd-mv>div{display:grid;grid-template-columns:repeat(4,1fr);margin-top:6px}.qrd-mv>div>div{display:flex;align-items:center;gap:12px;padding:4px 16px;border-right:1px solid #e4d9c5;min-height:52px}.qrd-mv>div>div:first-child{border-right:0;padding-right:0}.qrd-mv b{font-size:34px;font-weight:900;line-height:1}.qrd-mv span{font-size:14.5px;font-weight:800}.qrd-mv small{display:block;font-size:13px;color:#5f6b7a;font-weight:700}
+.qrd b.r{color:#b93434}.qrd b.a{color:#94650d}.qrd b.g{color:#12805a}
+.qrd-fc{display:grid;grid-template-columns:280px minmax(0,1fr);gap:26px;align-items:end}.qrd-sl b{font-size:36px;font-weight:900;line-height:1.2}.qrd-sl p{font-size:15px;font-weight:700}.qrd-sl .df{font-size:13.5px;color:#5f6b7a;min-height:22px}.qmr .qrd-sl input{-webkit-appearance:none;appearance:none;width:100%!important;height:32px!important;min-height:0!important;margin:4px 0 0!important;padding:0!important;border:0!important;box-shadow:none!important;background:linear-gradient(#e6dcc6,#e6dcc6) center/100% 6px no-repeat!important;cursor:pointer}.qrd-sl input::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;border-radius:50%;background:#c8922a;border:3px solid #fff;box-shadow:0 1px 5px rgba(11,33,56,.4)}.qrd-sl input::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:#c8922a;border:3px solid #fff}.qrd-sl .mm{display:flex;justify-content:space-between;font-size:12.5px;color:#5f6b7a;font-weight:700}
+.qrd-bars{display:flex;gap:10px;align-items:flex-end;margin-top:12px}.qrd-bars>div{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end}.qrd-bars i{display:block;width:100%;max-width:46px;background:#c8922a;border-radius:4px 4px 0 0}.qrd-bars i.r{background:#c74848}.qrd-bars i.n{background:#2f5d88}.qrd-bars em{font-style:normal;font-size:13px;font-weight:900;margin-bottom:4px;white-space:nowrap}.qrd-bars small{font-size:12.5px;font-weight:800;border-top:1px solid #cfc3aa;width:100%;text-align:center;padding-top:4px;white-space:nowrap}.qrd-bars small.d{border:0;padding:0;color:#5f6b7a;font-weight:700;font-size:12px}
+.qrd-g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.qrd-g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.qrd-g3 .qrd-bx{display:flex;flex-direction:column}.qrd-g3 .qrd-bars{margin-top:auto;padding-top:14px;gap:6px}.qrd-g3 .qrd-bars em{font-size:12px}
+.qrd-tw{overflow-x:auto}.qmr .qrd table{width:100%!important;border-collapse:collapse!important;font-size:15px!important;background:transparent!important}.qmr .qrd th{background:transparent!important;color:#5f6b7a!important;font-size:13px!important;font-weight:800!important;padding:8px 6px!important;border:0!important;border-bottom:2px solid #0b2138!important;text-align:center!important;white-space:nowrap}.qmr .qrd td{padding:6px!important;border:0!important;border-bottom:1px solid #eee5d4!important;text-align:center!important;font-weight:800!important;background:transparent!important;height:44px;text-decoration:none!important;color:#0b2138}.qrd td span{display:inline-block;min-width:58px;border-radius:8px;padding:4px 8px}.qrd td .r{background:#f8d9d5;color:#8f2323}.qrd td .a{background:#fbeac4;color:#6b4705}.qrd td .g{background:#dcf0e7;color:#0e5f43}
+.qrd-st>div,.qrd-pt>div{display:grid;grid-template-columns:72px 1fr 118px;gap:12px;align-items:center;min-height:42px}.qrd-pt>div{grid-template-columns:88px 1fr 70px}.qrd-st span,.qrd-pt span{font-size:14.5px;font-weight:800}.qrd-st small,.qrd-pt small{font-size:13px;font-weight:800;color:#33475c}.br{display:flex;gap:2px;height:14px;background:transparent}.br i{display:block;border-radius:3px}.br i.g,.qrd-k .g{background:#12805a}.br i.s,.qrd-k .s{background:#d9d0bd}.br i.r,.qrd-k .r{background:#c74848}
+.qrd-pt .br{background:#f0e8d8;border-radius:3px}.qmr .qrd-pt h5{font-size:13px;color:#5f6b7a;font-weight:800;margin-top:8px}.qrd-k{display:flex;gap:16px;font-size:13px;font-weight:700;margin-top:8px}.qrd-k i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-left:6px}
+.qrd-cs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#fffdf8;border:1px solid #e4d9c5;border-radius:18px;overflow:hidden;gap:1px;background:#e4d9c5}.qrd-cd{background:#fffdf8;padding:14px 18px}.qrd-cd:hover{background:#fdf6e6}.qmr .qrd-cd h4{font-size:14.5px;font-weight:800;display:flex;justify-content:space-between;color:#33475c}.qrd-cd h4 i{font-style:normal;color:#c8922a;font-size:18px}.qrd-cd b{display:block;font-size:27px;font-weight:900;line-height:1.35;text-align:right}.qrd-cd p{font-size:13.5px;color:#5f6b7a;font-weight:700;line-height:1.6}
+@media(max-width:1000px){.qrd-top,.qrd-g2,.qrd-g3{grid-template-columns:minmax(0,1fr)}.qrd-g3 .qrd-bars em{font-size:13px}}
+@media(max-width:640px){.qrd-l{padding:16px 10px 12px}.qrd-h{padding:0 6px}.qmr .qrd-h h2{font-size:17px}.qrd-lg{grid-template-columns:1fr;gap:0}.qrd-lg>div{display:grid;grid-template-columns:16px 1fr 44px 82px;align-items:center;gap:6px;min-height:44px;padding:4px 8px}.qrd-lg i{margin:0}.qrd-lg span{font-size:14.5px}.qrd-lg b{font-size:19px;text-align:left}.qrd-lg small{text-align:left;font-size:14px}
+.qrd-al{padding:16px 14px 8px}.qrd-a{grid-template-columns:46px 1fr auto;gap:10px}.qrd-a strong{font-size:16px}.qrd-bx,.qrd-mv{padding:14px}.qrd-mv>div{grid-template-columns:1fr 1fr;gap:8px 0}.qrd-mv>div>div{padding:4px 12px}.qrd-mv>div>div:nth-child(odd){border-right:0;padding-right:0}.qrd-mv b{font-size:28px}
+.qrd-fc{grid-template-columns:minmax(0,1fr);gap:8px}.qrd-bars{gap:5px}.qrd-bars em{font-size:11.5px}.qrd-bars small.d{font-size:10.5px}.qrd-cs{grid-template-columns:minmax(0,1fr)}.qrd-st>div{grid-template-columns:58px 1fr 104px;gap:8px}.qmr .qrd table{font-size:14px!important}.qmr .qrd th{font-size:12px!important;padding:6px 3px!important;white-space:normal}.qmr .qrd td{padding:4px 2px!important}.qrd td span{min-width:44px;padding:4px 5px}}
+`;
+
+function MonthlyReportsPage({log,setTxList,follows,contracts,investors,payments,doneIds,settings,txList,bankTx,toast,lastBuilt,loans}){
   const [extra,setExtra]=React.useState(null);const [arch,setArch]=React.useState(null);const [paper,setPaper]=React.useState(null);const [bank,setBank]=React.useState(null);
   const [err,setErr]=React.useState("");const [sel,setSel]=React.useState(null);const [view,setView]=React.useState(null);const [busy,setBusy]=React.useState(false);
   const today=todayLocal(),lastCut=qmrCutFor(today),nextCut=qltAddMonths(lastCut,1);
@@ -14848,7 +15355,7 @@ function MonthlyReportsPage({setTxList,contracts,investors,payments,doneIds,sett
     if(id==="total"){const r=_arr(hist).filter(h=>h.cut<=snap.cut).pop();return ["نسبة الزيادة",r?(r.pct==null?qmrN(r.tot):qmrSgP(r.pct)):"—"];}
     return ["الربح",qmrN(qmrSum(all,x=>x.ptot-x.pcash))];};
   const locked=!!(snap&&snap.closedEnd);
-  const [tab,setTab]=React.useState("mgr");
+  const [tab,setTab]=React.useState("radar");
   // لوحة المدير: الرصيد الحالي لكل فرصة + المتأخر والتحصيل حسب آخر دورة مقفلة (نفس اللوحة اللي كانت بالرئيسية)
   const mgrCut=qltCut();
   const mgr=React.useMemo(()=>{try{return qmbData(contracts,investors,payments,doneIds,settings,txList,mgrCut);}catch(e){console.warn("لوحة المدير:",e&&e.message);return [];}},[contracts,investors,payments,doneIds,settings,txList,mgrCut]);
@@ -14896,8 +15403,9 @@ function MonthlyReportsPage({setTxList,contracts,investors,payments,doneIds,sett
        :<div className="qmr-kp1">{arch?"التقارير ما انبنت للحين":"يحمّل..."}{arch&&!arch[qmrKey(lastCut)]?<button type="button" className="qmr-b g" disabled={busy} onClick={buildNow}>{busy?"يبني...":"ابنِ تقارير "+qmrCycleName(lastCut)+" الحين"}</button>:null}</div>}
     </div>
     {err?<div className="qmr-err">{err}</div>:null}
-    <div className="qmr-tabs">{[["mgr","لوحة المدير","وضع كل فرصة بنظرة"],["rep","التقارير الثمانية","فتح · PDF · طباعة · الأرشيف"],["early","السداد المبكر","كل عقد تسدد قبل مدته بتفاصيله"],["data","بيانات تعبيها انت","الأقساط الورقية · أرصدة البنك يوم 20"]].map(([k,t,d])=>
+    <div className="qmr-tabs five">{[["radar","الرادار","كل شي من كل النواحي"],["mgr","لوحة المدير","وضع كل فرصة بنظرة"],["rep","التقارير الثمانية","فتح · PDF · طباعة · الأرشيف"],["early","السداد المبكر","كل عقد تسدد قبل مدته بتفاصيله"],["data","بيانات تعبيها انت","الأقساط الورقية · أرصدة البنك يوم 20"]].map(([k,t,d])=>
       <button type="button" key={k} className={tab===k?"on":""} onClick={()=>setTab(k)}><span><i>◆</i>{t}</span><small>{d}</small></button>)}</div>
+    {tab==="radar"?<QrdPage log={log} data={{contracts,investors,payments,doneIds,settings,txList,loans,follows,paper,extra,mgr}} openDet={openDet}/>:null}
     {tab==="mgr"?<>
       <div className="qmr-mhd">الرصيد النقدي = الحين · المتعثر = 4 أشهر وأكثر بكامل المتبقي · المتأخر والتحصيل حسب آخر دورة مقفلة {qltDueDM(mgrCut)}</div>
       <div className="qmr-g2"><Grp title="فرصك" list={mgr.filter(x=>QLT_MY_OPPS.has(x.o))}/><Grp title="فرص المستثمرين" list={mgr.filter(x=>!QLT_MY_OPPS.has(x.o))}/></div>
@@ -14938,7 +15446,7 @@ const QMR_CSS=`
 .qmr .qpf-top h2{margin:0;font-size:23px;color:#fff;font-weight:900}.qpf-top h2 small{display:block;color:#c9d3dd;font-size:13px;font-weight:700;margin-top:3px}
 .qpf-top .k{background:rgba(255,255,255,.06);border:1px solid rgba(224,184,92,.3);border-radius:14px;padding:10px 14px}.qpf-top .k small{color:#c9d3dd;font-weight:700;font-size:13px;display:block}.qpf-top .k b{font-size:23px;color:#fff}
 .qpf-top .k.gd{background:linear-gradient(135deg,#c8922a,#e0b85c);border:0}.qpf-top .k.gd small,.qpf-top .k.gd b{color:#0b2138}.qpf-top .k.rd b{color:#ff9b8f}
-.qpf-tb{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.qpf-flt{display:flex;gap:6px;flex-wrap:wrap}
+.qpf-tb{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.qpf-flt{display:flex;gap:6px;flex-wrap:wrap}.qpf-flt b{color:#a87818;font-weight:900;margin-right:3px}.qpf-flt .on b{color:#e0b85c}.qmr .qpf-flt button.r:not(.on),.qpf-flt .r:not(.on) b{color:#c03c3c}
 .qmr .qpf-flt button{all:unset;cursor:pointer;border:1px solid #e4d9c5;background:#fff;border-radius:20px;padding:6px 14px;font-weight:800;font-size:13.5px;color:#6b7280;font-family:inherit}.qmr .qpf-flt button.on{background:#0b2138;color:#fff;border-color:#0b2138}
 .qmr .qpf-s{flex:1;min-width:160px;background:#fff;border:1px solid #e4d9c5;border-radius:12px;padding:10px 14px;font:inherit;font-weight:700;font-size:14px}
 .qpf-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
@@ -14987,6 +15495,7 @@ const QMR_CSS=`
 .qmr-kp .gd{background:linear-gradient(135deg,#c8922a,#e0b85c);border:0}.qmr-kp .gd small,.qmr-kp .gd em{color:#0b2138}.qmr-kp .gd b{color:#0b2138;font-size:30px}
 .qmr-kp1{margin-top:14px;position:relative;color:#e0b85c;font-weight:800;display:flex;gap:10px;align-items:center}
 .qmr-tabs{display:grid;grid-template-columns:repeat(4,1fr);background:#0b2138;border-radius:16px;padding:6px;gap:6px;margin:16px 0}
+.qmr-tabs.five{grid-template-columns:repeat(5,1fr)}@media(max-width:760px){.qmr-tabs.five{grid-template-columns:1fr 1fr}.qmr-tabs.five button:first-child{grid-column:1/3}}
 .qmr .qmr-tabs button{all:unset;cursor:pointer;text-align:center;padding:11px 8px;border-radius:12px;color:#cfd8e2;font-weight:800;font-size:17px;font-family:inherit;display:block}.qmr-tabs button small{display:block;font-size:12px;color:#8fa1b5;font-weight:700}
 .qmr .qmr-tabs button.on{background:#fff;color:#0b2138;box-shadow:inset 0 -4px 0 #c8922a}.qmr-tabs button.on small{color:#8a6a22}.qmr-tabs i{color:#c8922a;font-style:normal;font-size:11px;margin-left:6px}
 .qmr-g2{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
@@ -15153,15 +15662,15 @@ const QRM_CSS=`.qrm{direction:rtl}.qrm *{letter-spacing:0}
 .qrm-hd{display:flex;align-items:center;gap:14px;padding:16px 20px;border-radius:18px;background:linear-gradient(115deg,#061726,#0b304d 64%,#071827);color:#fff;border:1px solid rgba(229,190,84,.6)}
 .qrm-hd .bd{width:50px;height:50px;flex:none;border-radius:14px;display:grid;place-items:center;border:1px solid #e5be54;color:#efca69;font-weight:900}
 .qrm-hd span{color:#efca69;font-size:13px;font-weight:900}.qrm-hd h2{font-size:26px;font-weight:900;margin:2px 0;color:#fff}.qrm-hd p{color:#cfdae2;font-size:14px;margin:0}
-.qrm-cards{display:grid;grid-template-columns:repeat(5,1fr);gap:11px;margin:14px 0}
+.qrm-cards{display:grid;grid-template-columns:repeat(6,1fr);gap:11px;margin:14px 0}
 .qrm-card{--c:#c8922a;display:flex;flex-direction:column;gap:5px;padding:14px 16px;border-radius:16px;border:1.5px solid #e2d6bf;border-top:5px solid var(--c);background:#fff;color:#14213a;font-family:inherit;text-align:right;cursor:pointer;min-width:0}
-.qrm-card.ok{--c:#1f7a4a}.qrm-card.soft{--c:#d99a1c}.qrm-card.warn{--c:#d9601c}.qrm-card.hard{--c:#a32626}
+.qrm-card.ok{--c:#1f7a4a}.qrm-card.s1{--c:#d9a52c}.qrm-card.s2{--c:#d9771c}.qrm-card.warn{--c:#c9402f}.qrm-card.hard{--c:#a32626}
 .qrm-card .t{font-size:16px;font-weight:900}.qrm-card .n{font-size:32px;font-weight:900;line-height:1.15;color:var(--c)}.qrm-card .n small{font-size:13px;font-weight:800;margin-right:6px;color:#7d8994}
 .qrm-card .a{font-size:13.5px;font-weight:700;color:#5b6470}.qrm-card .a b{font-weight:900;color:#14213a;font-size:15.5px}
 .qrm-card .p{height:7px;border-radius:9px;background:#efe8da;overflow:hidden;margin-top:4px}.qrm-card .p i{display:block;height:100%;background:var(--c);border-radius:9px}.qrm-card .s{font-size:12.5px;font-weight:800;color:#7d8994}
 .qrm-card.on{background:#0b1d2d;border-color:#0b1d2d;border-top-color:var(--c);color:#fff;box-shadow:0 8px 20px rgba(11,29,45,.22)}
 .qrm-card.on .n{color:#efca69}.qrm-card.on .a,.qrm-card.on .s,.qrm-card.on .n small{color:#c3cfda}.qrm-card.on .a b{color:#fff}.qrm-card.on .p{background:rgba(255,255,255,.16)}
-@media(max-width:760px){.qrm-cards{grid-template-columns:1fr 1fr;gap:8px}.qrm-card.all{grid-column:1/3}.qrm-card{padding:11px 12px}.qrm-card .t{font-size:14px}.qrm-card .n{font-size:26px}.qrm-card .a{font-size:12.5px}.qrm-card .a b{font-size:14px}}
+@media(max-width:760px){.qrm-cards{grid-template-columns:1fr 1fr;gap:8px}.qrm-card.all,.qrm-card.hard{grid-column:1/3}.qrm-card{padding:11px 12px}.qrm-card .t{font-size:14px}.qrm-card .n{font-size:26px}.qrm-card .a{font-size:12.5px}.qrm-card .a b{font-size:14px}}
 .qrm-list{display:flex;flex-direction:column;gap:6px}
 .qrm-row{display:grid;grid-template-columns:1.6fr .6fr .7fr 1.3fr 1fr 1.1fr;gap:8px;align-items:center;background:#fff;border:1px solid #eee5d6;border-radius:12px;padding:10px 12px;font-size:14.5px}
 .qrm-row.head{background:none;border:none;font-size:12.5px;color:#6b7480;font-weight:800;padding:2px 12px}
@@ -15186,11 +15695,11 @@ function QrmReminderPage({contracts,investors,payments,doneIds,collectionFollowu
   const sentOf=r=>sentMap[String(r.c.id)+"|"+r.remKey];
   const rowsK=rows; // 21/12: رسالة 3 أشهر والمحامي صارت رسالة وحدة
   const isHard=r=>r.kind==="hard"||r.kind==="final";
-  const grp=k=>k==="all"?rowsK:rowsK.filter(r=>k==="warn"?r.months===3:k==="hard"?r.months>=4:r.kind===k);
+  const grp=k=>k==="all"?rowsK:rowsK.filter(r=>k==="warn"?r.months===3:k==="hard"?r.months>=4:k==="s1"?r.months===1:k==="s2"?r.months===2:r.kind===k);
   const sentIn=l=>l.filter(r=>r.phone&&sentOf(r)).length;
   const sentN=sentIn(rowsK);
   // البطاقات: الكل / بدون تأخير / إلى شهرين / 3 بالضبط إنذار / 4 وأكثر متعثر (نص الرسالة واحد من 3 وفوق)
-  const cards=[["all","الكل","أقساط الشهر",r=>r.dueAmt],["ok","بدون تأخير","أقساط الشهر",r=>r.dueAmt],["soft","متأخر إلى شهرين","أقساط ما سددوها",r=>r.late],["warn","متأخر 3 أشهر (إنذار)","أقساط ما سددوها",r=>r.late],["hard","المتعثرون (4 وأكثر)","كامل المتبقي",r=>r.remaining]]
+  const cards=[["all","الكل","أقساط الشهر",r=>r.dueAmt],["ok","منتظم","أقساط الشهر",r=>r.dueAmt],["s1","تأخير شهر","أقساط ما سددوها",r=>r.late],["s2","تأخير شهرين","أقساط ما سددوها",r=>r.late],["warn","تأخير 3 أشهر (إنذار)","أقساط ما سددوها",r=>r.late],["hard","متعثر (4 أشهر وفوق)","كامل المتبقي",r=>r.remaining]]
     .map(([k,l,t,f])=>{const g=grp(k),wp=g.filter(r=>r.phone);return {k,l,t,n:g.length,amt:g.reduce((x,r)=>x+(+f(r)||0),0),sent:sentIn(g),of:wp.length};});
   const shown=grp(filter);
   const nextId=(shown.find(r=>r.phone&&!sentOf(r))||{}).id;
@@ -15206,7 +15715,7 @@ function QrmReminderPage({contracts,investors,payments,doneIds,collectionFollowu
     }
   };
   const undo=r=>{const f=sentOf(r);if(!f||!setCollectionFollowups)return;if(!window.confirm("إلغاء علامة «أُرسل» عن "+r.client+"؟"))return;setCollectionFollowups(_arr(collectionFollowups).filter(x=>x!==f&&x.id!==f.id));};
-  const tagTxt=r=>r.kind==="ok"?"بدون تأخير":r.kind==="soft"||r.months===3?"متأخر "+qltMonthsText(r.months)+" · "+qrmMoney(r.late):"متأخر "+qltMonthsText(r.months)+" · المتبقي "+qrmMoney(r.remaining);
+  const tagTxt=r=>r.kind==="ok"?"منتظم":r.kind==="soft"||r.months===3?"متأخر "+qltMonthsText(r.months)+" · "+qrmMoney(r.late):"متأخر "+qltMonthsText(r.months)+" · المتبقي "+qrmMoney(r.remaining);
   const hm=f=>{const d=new Date(f.updatedAt||0);return isNaN(d)?"":String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");};
   return <div className="qrm"><style>{QRM_CSS}</style>
     <header className="qrm-hd"><div className="bd">◆</div><div><span>العقود · تذكير المتأخرين</span><h2>تذكير القسط{mainDate?" "+qltShowDate(mainDate).slice(0,5):""}</h2><p>الأقساط اللي موعدها خلال الشهر الجاي · الرسالة تطلع من واتسابك</p></div></header>
@@ -15214,7 +15723,7 @@ function QrmReminderPage({contracts,investors,payments,doneIds,collectionFollowu
       <span className="t">{c.l}</span><span className="n">{c.n}<small>عقد</small></span><span className="a">{c.t} <b>{qrmMoney(c.amt)}</b></span>
       <span className="p"><i style={{width:(c.of?Math.round(c.sent/c.of*100):0)+"%"}}></i></span><span className="s">أُرسل {c.sent} من {c.of}</span></button>)}</div>
     <div className="qrm-list">
-      <div className="qrm-row head"><span>العميل</span><span className="c-num">العقد</span><span>القسط</span><span>{filter==="soft"?"عدد الأشهر والمبلغ المتأخر":"وضعه"}</span><span className="c-ph">الجوال</span><span className="c-act"></span></div>
+      <div className="qrm-row head"><span>العميل</span><span className="c-num">العقد</span><span>القسط</span><span>{filter==="s1"||filter==="s2"?"عدد الأشهر والمبلغ المتأخر":"وضعه"}</span><span className="c-ph">الجوال</span><span className="c-act"></span></div>
       {shown.length===0?<div className="qrm-empty">ما فيه أحد بهالقائمة</div>:shown.map(r=>{const f=sentOf(r);return <div key={r.id} className={"qrm-row k-"+(r.months===3?"warn":isHard(r)?"hard":r.kind)+(f?" sent":r.id===nextId?" next":"")}>
         <span><b>{r.client}</b><br/><small style={{color:"#7d8994",fontWeight:700}}>{r.dueDate?"موعد القسط "+qltShowDate(r.dueDate):"خلصت أقساطه وعليه متأخر"}</small><QltGuar rs={[r]}/></span>
         <span className="c-num">{r.num}</span>
@@ -15796,10 +16305,14 @@ function App() {
   // التقارير الشهرية: لإيميل عبدالله بس (17/12/2026)
   const qmrOwner=useQmrOwner();
   const [qmrReady,setQmrReady]=useState(false);
+  useState(()=>{qwSeed();return 1;}); // نسخة المقارنة قبل أي حفظ
+  const qwLog=useQwLog(qmrOwner,qmrReady,(m,t)=>toast(m,t));
+  const [qwGd,setQwGd]=useState(null);qwLog.gd=qwGd;
   const [qmrBuilt,setQmrBuilt]=useState(0);
 
   // ═══ القراءة: من Firebase أولاً، ثم Google Sheets احتياطاً ═══
-  const gsRead = async (sheet) => {
+  const gsRead = async (sheet) => { const d=await gsRead0(sheet); if(d!=null)qwTake(sheet,d); return d; };
+  const gsRead0 = async (sheet) => {
     // جرّب Firebase أولاً
     if (window._fbReady && window._fbDB) {
       try {
@@ -15854,6 +16367,7 @@ function App() {
 
   // ═══ الكتابة: إلى Firebase (أساسي) + Google Sheets (احتياط) ═══
   const gsWrite = async (sheet, data, _retry) => {
+    if(!_retry)qwNote(sheet,data);
     setSyncStatus("saving");
     let ok = false;
     // Firebase أولاً
@@ -16310,6 +16824,7 @@ function App() {
             let data;
             try { data = typeof raw.payload === "string" ? JSON.parse(raw.payload) : raw.payload; } catch(e) { return; }
             if (data == null) return;
+            qwTake(sheet,data);
             switch(sheet) {
               case "investors": { const orderedInv=sortedInvestors(data); setInvestorsRaw(orderedInv); saveLS("qimma_investors", orderedInv); break; }
               case "contracts": setContractsRaw(data); saveLS("qimma_contracts", data); break;
@@ -16414,7 +16929,7 @@ function App() {
           <button type="button" className={page==="old"?"active":""} onClick={()=>setPage("old")}><i><NavIcon id="contracts" on={page==="old"}/></i><span>القديم</span></button>
           <button type="button" className={page==="contracts"?"active":""} onClick={()=>setPage("contracts")}><i><NavIcon id="contracts" on={page==="contracts"}/></i><span>العقود</span></button>
           <button type="button" className={page==="portfolio"?"active":""} onClick={()=>setPage("portfolio")}><i><NavIcon id="portfolio" on={page==="portfolio"}/></i><span>المالية</span></button>
-          {qmrOwner&&<button type="button" className={page==="reports"?"active":""} onClick={()=>setPage("reports")}><i><NavIcon id="portfolio" on={page==="reports"}/></i><span>التقارير</span></button>}
+          {qmrOwner&&<button type="button" className={page==="reports"?"active":""} onClick={()=>setPage("reports")}><i><NavIcon id="portfolio" on={page==="reports"}/></i><span>التقارير{qwLog.un.length?<b className="qw-bdg">{qwLog.un.length>99?"99+":qwLog.un.length}</b>:null}</span></button>}
           <button type="button" className={page==="settings"?"active":""} onClick={()=>setPage("settings")}><i><NavIcon id="settings" on={page==="settings"}/></i><span>الإعدادات</span></button>
         </nav>
         <div className="q-appbar-actions">
@@ -16434,11 +16949,14 @@ function App() {
 
       <main key={"cal-"+qcalVer} className="q-main" data-fz={fontScale!==1?"1":undefined} style={fontScale!==1?{...styles.main,zoom:fontScale,"--qfz":fontScale}:styles.main}>
         {/* المتعثرون يكتفى ببطاقتهم وتفاصيلهم داخل الرئيسية */}
+        {page==="dashboard" && qmrOwner && <QwBar log={qwLog} onOpen={()=>setPage("reports")}/>}
+        {page==="dashboard" && qmrOwner && <GdBar g={qwGd} onOpen={()=>setPage("reports")}/>}
         {page==="dashboard" && <Dashboard contracts={publicAllContracts} onUpdateContract={updateContract} onFixFirstInst={fixMigratedFirstInst} investors={publicInvestors} settings={settings} setInvestors={setPublicInvestors} daily={daily} setDaily={setDaily} dailyOpen={dailyOpen} setDailyOpen={setDailyOpen} toast={toast} setPage={setPage} payments={publicPayments} zakatTx={publicZakatTx} setZakatTx={setPublicZakatTx} loans={loans} setLoans={setLoans} setPrivateAccMode={setPrivateAccMode} doneIds={doneIds} txList={publicInvTxList} collectionFollowups={publicCollectionFollowups}/>} 
         {page==="search" && <SearchPage contracts={publicContracts} investors={publicInvestors} settings={settings} payments={publicPayments} setPayments={setPublicPayments} toast={toast} setPage={setPage}/>} 
         {page==="customers" && <UpgradesPage key={"customers-"+customersEntry} customerOnly initialCustomerTab={customersEntry} contracts={publicContracts} allContracts={allVisibleContracts} investors={publicInvestors} payments={publicPayments} activity={publicActivity} settings={settings} toast={toast} setPage={setPage} doneIds={doneIds} pastClients={pastClients} setPastClients={setPastClients} pastClientsReady={pastClientsReady} collectionFollowups={publicCollectionFollowups} setCollectionFollowups={setPublicCollectionFollowups} logAct={logAct} hiddenClientMatcher={isOwnerOnlyPastClient}/>} 
         {page==="old" && <QoldPage toast={toast} owner={qmrOwner}/>}
-        {page==="reports" && qmrOwner && <MonthlyReportsPage setTxList={setPublicInvTxList} contracts={publicAllContracts} investors={publicInvestors} payments={publicPayments} doneIds={doneIds} settings={settings} txList={publicInvTxList} bankTx={bankTx} toast={toast} lastBuilt={qmrBuilt} loans={loans}/>}
+        {page==="reports" && qmrOwner && <MonthlyReportsPage log={qwLog} follows={collectionFollowups} setTxList={setPublicInvTxList} contracts={publicAllContracts} investors={publicInvestors} payments={publicPayments} doneIds={doneIds} settings={settings} txList={publicInvTxList} bankTx={bankTx} toast={toast} lastBuilt={qmrBuilt} loans={loans}/>}
+        {qmrOwner && qmrReady && <GdWatch data={{contracts:publicAllContracts,investors:publicInvestors,payments:publicPayments,doneIds,settings,txList:publicInvTxList}} set={setQwGd} toast={toast}/>}
         {qmrOwner && qmrReady && <QmrAuto key={"qa-"+qcalVer} data={{contracts:publicAllContracts,investors:publicInvestors,payments:publicPayments,doneIds,settings,txList:publicInvTxList,monthClose}} onBuilt={()=>setQmrBuilt(Date.now())}/>}
         {page==="contracts" && contractsHub}
         {page==="portfolio" && financeHub}
