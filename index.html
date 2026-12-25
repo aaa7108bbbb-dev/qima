@@ -3167,7 +3167,7 @@ function ContractsPage({onFillOld,onBackup,contracts,investors,settings,onDelete
           return {k:c.id,c:qfnCh(c.client),n:c.client,go:()=>setCardModal(c),grp:statusTab==="active"&&old(c)&&(i===0||!old(arr[i-1]))?"عقود الدورات اللي قبل":null,
             cells:[[num,"tx"],[qltShowDate(op&&op.date||c.date),"tx"],[inv?opportunityNumber(inv):"—","tx"],[SAR(op?op.cash:c.amount)],[SAR(op?op.total:(c.totalInst||0)),"big"],[SAR(c.instAmt||0)],[qltShowDate(op&&op.first||c.firstInst),"tx"],[SAR(op?op.total-op.cash:rr.profit)]],
             sub:moreC===c.id?<div className="dt">{[["رقم الهوية",c.idNum],["الجوال",c.cPhone||c.phone],["العمل",c.job],["الكفيل",[c.gName,c.gPhone].filter(x=>x&&!qopEmpty(x)).join(" · ")],["البضاعة",c.goods],["العدد",c.qty]].map(([l,v])=><div key={l}><small>{l}</small>{v&&!qopEmpty(v)?v:"—"}</div>)}</div>:null,
-            ac:<QcnOpts items={[["info",moreC===c.id?"إخفاء البيانات":"الهوية والكفيل والبضاعة",()=>setMoreC(moreC===c.id?null:c.id)],["pay","تعديل السداد",()=>{setPayModal(c);setPayAmount("");setPayNote("");}],...(isEndedContract(c)||c.deleted?[]:[["info","السداد المبكر",()=>setEarlyModal(c)]]),["print","طباعة",()=>{setPrintSel({contract:true,bond:false,bondG:false,cheque:false,chequeG:false});setPrintModal(c);}],["edit","تعديل العقد",()=>{setEditC(c);const hasNewD=c.deducts&&c.deducts.length>0&&c.deducts.some(d=>d.amount||d.investorId||d.contractNum);const hasOldD=!hasNewD&&c.deductEnabled&&c.deductAmount;const emptyD=()=>({contractNum:"",amount:"",investorId:""});const dArr=hasNewD?[...c.deducts.slice(0,3),...Array(Math.max(0,3-c.deducts.length)).fill(0).map(emptyD)]:hasOldD?[{contractNum:"",amount:String(c.deductAmount),investorId:String(c.deductInvestorId||"")},emptyD(),emptyD()]:[emptyD(),emptyD(),emptyD()];setEditForm({...c, investorId:c.investorId!=null?String(c.investorId):"", deductEnabled:!!(hasNewD||hasOldD), deducts:dArr});}],
+            ac:<QcnOpts items={[["info",moreC===c.id?"إخفاء البيانات":"الهوية والكفيل والبضاعة",()=>setMoreC(moreC===c.id?null:c.id)],...(isEndedContract(c)?[["pay","تعديل السداد",()=>{setPayModal(c);setPayAmount("");setPayNote("");}]]:[]),...(isEndedContract(c)||c.deleted?[]:[["info","السداد المبكر",()=>setEarlyModal(c)]]),["print","طباعة",()=>{setPrintSel({contract:true,bond:false,bondG:false,cheque:false,chequeG:false});setPrintModal(c);}],["edit","تعديل العقد",()=>{setEditC(c);const hasNewD=c.deducts&&c.deducts.length>0&&c.deducts.some(d=>d.amount||d.investorId||d.contractNum);const hasOldD=!hasNewD&&c.deductEnabled&&c.deductAmount;const emptyD=()=>({contractNum:"",amount:"",investorId:""});const dArr=hasNewD?[...c.deducts.slice(0,3),...Array(Math.max(0,3-c.deducts.length)).fill(0).map(emptyD)]:hasOldD?[{contractNum:"",amount:String(c.deductAmount),investorId:String(c.deductInvestorId||"")},emptyD(),emptyD()]:[emptyD(),emptyD(),emptyD()];setEditForm({...c, investorId:c.investorId!=null?String(c.investorId):"", deductEnabled:!!(hasNewD||hasOldD), deducts:dArr});}],
               ...(statusTab==="done"&&unmarkDone?[["back","إرجاع للمستمرة",()=>{if(confirm("إرجاع هذا العقد للعقود المستمرة؟")){unmarkDone(c.id);toast("✅ رجع للمستمرة");}}]]:[]),
               statusTab==="deleted"?["back","استرجاع",()=>{onRestore(c.id);toast("✅ تم الاسترجاع");}]:["del","حذف",()=>{if(confirm("نقل هذا العقد للمحذوفة؟ (يبقى محفوظاً ويمكن استرجاعه)")){onDelete(c.id);toast("تم النقل للمحذوفة");}},1]]}/>};})}/>
 
@@ -4183,75 +4183,6 @@ function DeductionsSheet({contracts, investors, payments, doneIds=[], embedded=f
 }
 
 // ─── Funds Panel (الصناديق) ──────────────────────────────────
-function FundsPanel({investors, contracts, settings, setInvestors, toast}){
-  const [editFund,setEditFund] = React.useState(null);
-  // عقود الشهر المالي الحالي (لحساب فوائد هذا الشهر)
-  const _cd = settings.cycleDay||21;
-  const curYM = fiscalYM(new Date(), _cd);
-  const mc = contracts.filter(c=>fiscalYM(qcalConDate(c), _cd)===curYM);
-  const orderedInvestors = sortedInvestors(investors);
-  return (
-    <div className="q-contracts-funds">
-      <div style={styles.panel}>
-        <div style={styles.panelHdr}><h3 style={{margin:0,fontSize:15,fontWeight:700}}>🏦 الصناديق</h3></div>
-        <div style={{padding:"14px 18px",display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(300px,1fr))",gap:12}}>
-          {[...new Set(orderedInvestors.map(i=>i.fund))].map(fund=>{
-            const fundInvs = orderedInvestors.filter(i=>i.fund===fund);
-            const cap=fundInvs.reduce((s,i)=>s+i.capital,0);
-            const fNet=mc.filter(c=>(investors.find(i=>String(i.id)===String(c.investorId))?.fund)===fund).reduce((s,c)=>s+calcC(c,settings).net,0);
-            return (
-              <div key={fund} style={{padding:"14px",border:"1px solid "+C.border,borderRadius:10,background:"#fcfcfd"}}>
-                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
-                  <div style={{textAlign:"right"}}>
-                    <div style={{fontWeight:800,fontSize:16,color:"#1a1a2e",marginBottom:4}}>{fundInvs.map(x=>x.name).join("، ")}</div>
-                    <div style={{fontWeight:900,fontSize:22,color:cap>=0?C.green:C.red}}>{SAR(cap)}</div>
-                  </div>
-                  <div style={{textAlign:"left"}}>
-                    <div style={{fontSize:13,color:"#1f2937",marginBottom:4}}>فوائد هذا الشهر</div>
-                    <div style={{fontWeight:900,fontSize:19,color:fNet>=0?C.green:C.red}}>{SAR(fNet)}</div>
-                  </div>
-                </div>
-                <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
-                  {fundInvs.map(inv=>(
-                    <button key={inv.id} style={{...styles.btnGold(),fontSize:14,padding:"4px 10px"}}
-                      onClick={()=>setEditFund({inv,form:{name:inv.name,code:inv.code||"",fund:inv.fund,capital:String(inv.capital)}})}>
-                      {invLabel(inv)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      <Modal open={!!editFund} onClose={()=>setEditFund(null)} title="تعديل المستثمر">
-        {editFund && (
-          <div>
-            {[["الاسم","name","text"],["الرمز (اختياري)","code","text"],["الصندوق","fund","text"],["رأس المال","capital","number"]].map(([l,k,t])=>(
-              <div key={k} style={{marginBottom:12}}>
-                <label style={{fontSize:15,fontWeight:800,color:"#141428",display:"block",marginBottom:5}}>{l}</label>
-                <input style={styles.input} type={t} value={editFund.form[k]} onChange={e=>setEditFund(f=>({...f,form:{...f.form,[k]:e.target.value}}))}/>
-              </div>
-            ))}
-            <div style={{display:"flex",gap:8,marginTop:8}}>
-              <button style={{...styles.btnGold(),flex:1}} onClick={()=>{
-                setInvestors(p=>p.map(i=>i.id===editFund.inv.id?{...i,...editFund.form,capital:parseFloat(editFund.form.capital)||0}:i));
-                setEditFund(null); toast&&toast("✅ تم الحفظ");
-              }}>حفظ</button>
-              <button style={styles.btnGold()} onClick={()=>{
-                if(window.confirm("حذف هذا المستثمر؟")){
-                  setInvestors(p=>p.filter(i=>i.id!==editFund.inv.id));
-                  setEditFund(null); toast&&toast("تم الحذف");
-                }
-              }}>حذف</button>
-            </div>
-          </div>
-        )}
-      </Modal>
-    </div>
-  );
-}
 
 // ═══ تحويل من فرصة إلى فرصة ثانية / السلف / المتبقي / الزكاة (21/12/2026) ═══
 // كل طرف يحمل نفس رقم التحويل (xferId) عشان التعديل والحذف يمشون على الطرفين مع بعض.
@@ -5661,14 +5592,6 @@ function BankReconcile({bankTx, contracts, investors, payments, setPayments, don
     return out;
   },[bankTx, contracts, payments, doneIds, ignored]);
 
-  const recordPay = (item) => {
-    const c=item.best.c;
-    const rn=_arr(payments).length+1;
-    setPayments(p=>[...p,{id:Date.now(),contractId:c.id,amount:item.amt,date:item.tx.date,note:"مطابقة بنكية",receipt:rn}]);
-    logAct && logAct("سداد","مطابقة بنكية",c.client+" — "+SAR(item.amt));
-    toast && toast("✅ سُجّل "+SAR(item.amt)+" على "+c.client);
-    ign(item.key);
-  };
   const recordExpense = (item) => {
     const all=_arr(daily);
     const rn=all.reduce((m,d)=>Math.max(m,d.receiptNum||0),0)+1;
@@ -5728,9 +5651,7 @@ function BankReconcile({bankTx, contracts, investors, payments, setPayments, don
         </div>
       )}
       <div className="qmp-match-actions" style={{display:"flex",gap:6,marginTop:10,flexWrap:"wrap"}}>
-        {kind==="alert" && <button style={{flex:1,minWidth:130,padding:"10px",borderRadius:9,border:"1px solid #b8862b",background:"linear-gradient(140deg,#e0b85c,#c8922a)",color:"#141428",fontWeight:800,fontSize:13,cursor:"pointer",fontFamily:"IBM Plex Sans Arabic,Arial",display:"inline-flex",alignItems:"center",justifyContent:"center",gap:6}} onClick={()=>recordPay(item)}><svg width="15" height="15" viewBox="0 0 24 24"><g fill="none" stroke="#e0b85c" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M20 7 10 17l-5-5"/></g></svg>سجّل السداد</button>}
         {(kind==="unknown"||kind==="exp") && item.cls && <button style={{flex:1,minWidth:130,padding:"10px",borderRadius:9,border:"1px solid #b8862b",background:"linear-gradient(140deg,#e0b85c,#c8922a)",color:"#141428",fontWeight:800,fontSize:13,cursor:"pointer",fontFamily:"IBM Plex Sans Arabic,Arial",display:"inline-flex",alignItems:"center",justifyContent:"center",gap:6}} onClick={()=>recordExpense(item)}><svg width="15" height="15" viewBox="0 0 24 24"><g fill="none" stroke="#e0b85c" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M5 4h13v16H7a2 2 0 0 1-2-2Z"/><path d="M5 17h13"/></g></svg>أضف لليومية</button>}
-        {kind==="review" && item.best && <button style={{flex:1,minWidth:130,padding:"10px",borderRadius:9,border:"1px solid #b8862b",background:"linear-gradient(140deg,#e0b85c,#c8922a)",color:"#141428",fontWeight:800,fontSize:13,cursor:"pointer",fontFamily:"IBM Plex Sans Arabic,Arial",display:"inline-flex",alignItems:"center",justifyContent:"center",gap:6}} onClick={()=>{ if(window.confirm("تأكيد ربط "+SAR(item.amt)+" بـ "+item.best.c.client+"؟\n\nالأدلة ضعيفة — تأكد بنفسك.")) recordPay(item); }}><svg width="15" height="15" viewBox="0 0 24 24"><g fill="none" stroke="#e0b85c" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M9 17H7A5 5 0 0 1 7 7h2M15 7h2a5 5 0 0 1 0 10h-2M8 12h8"/></g></svg>اربط يدوياً</button>}
         <button style={{padding:"10px 14px",borderRadius:9,border:"1px solid #e0d8c6",background:"#fff",color:"#94a3b8",fontWeight:700,fontSize:13,cursor:"pointer",fontFamily:"IBM Plex Sans Arabic,Arial"}} onClick={()=>ign(item.key)}>تجاهل</button>
       </div>
     </div>
@@ -5755,7 +5676,7 @@ function BankReconcile({bankTx, contracts, investors, payments, setPayments, don
         <div className="qmp-reconcile-alert" style={{background:"linear-gradient(135deg,#7f1d1d,#991b1b)",borderRadius:16,padding:"16px 18px",marginBottom:14,color:"#fff"}}>
           <div style={{fontSize:16,fontWeight:900}}>⚠️ {nUn} إيداع دخل البنك ولم يُسجّل في النظام</div>
           <div style={{fontSize:22,fontWeight:900,marginTop:6}}>{SAR(sumUn)}</div>
-          <div style={{fontSize:12,opacity:0.85,marginTop:4}}>مطابَقة بأدلة قاطعة (اسم/حساب/جوال) — راجعها وسجّلها</div>
+          <div style={{fontSize:12,opacity:0.85,marginTop:4}}>مطابَقة بأدلة قاطعة (اسم/حساب/جوال) — راجعها وسجّلها من التحصيل</div>
         </div>
       )}
       <div className="qmp-reconcile-kpis" style={{display:"grid",gridTemplateColumns:"repeat(5,1fr)",gap:5,marginBottom:14}}>
@@ -7426,17 +7347,7 @@ function Dashboard({qwLog,qwGd,onLog,onGuard,contracts,onUpdateContract,onFixFir
   const [privPinShow,setPrivPinShow] = useState(false);
   const [privPinErr,setPrivPinErr] = useState(false);
   const handlePrivateAccess = async () => {
-    var savedPin = "1234";
-    try{ savedPin = localStorage.getItem("qimma_settings_pin")||"1234"; }catch(e){}
-    var ok = false;
-    if(savedPin.length===64){
-      var enc = new TextEncoder().encode(privPin+"qima_salt_2024");
-      var buf = await crypto.subtle.digest("SHA-256", enc);
-      var h = Array.from(new Uint8Array(buf)).map(function(b){return b.toString(16).padStart(2,"0");}).join("");
-      ok = (h===savedPin);
-    } else {
-      ok = (privPin===savedPin);
-    }
+    var ok = await qpinCheck(privPin);
     if(ok){ setPrivPinShow(false); setPrivateAccMode(true); setPage("privateAccounts"); }
     else { setPrivPinErr(true); setPrivPin(""); }
   };
@@ -8483,353 +8394,9 @@ function InvestorsPage({investors,contracts,settings,payments,txList={},doneIds=
 }
 
 // ─── Settings Page ───────────────────────────────────────────
-function SettingsPage({settings,onSave,toast,exportBackup,importBackup,payments,setPayments,dailyOpen,setDailyOpen,setPage,investors,contracts,setInvestors,gsWrite,saveLS,loadLS,daily}) {
-  // 🔒 تشفير الرمز السري
-  const hashPin = async (pin) => {
-    const enc = new TextEncoder().encode(pin+"qima_salt_2024");
-    const buf = await crypto.subtle.digest("SHA-256", enc);
-    return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,"0")).join("");
-  };
-  const [settingsPin] = useState(()=>{ try{ return localStorage.getItem("qimma_settings_pin")||"1234"; }catch(e){ return "1234"; } });
-  const [pinInput,setPinInput] = useState("");
-  const [unlocked,setUnlocked] = useState(false);
-  const [pinError,setPinError] = useState(false);
-  const [showChangePin,setShowChangePin] = useState(false);
-  const [newPin,setNewPin] = useState("");
-  const [confirmPin,setConfirmPin] = useState("");
-  const [currentPin,setCurrentPin] = useState(settingsPin);
 
-  const checkPin = async ()=>{
-    // دعم الرمز القديم (نص عادي) والجديد (مشفر)
-    if(currentPin.length===64){
-      const h = await hashPin(pinInput);
-      if(h===currentPin){ setUnlocked(true); setPinError(false); }
-      else { setPinError(true); setPinInput(""); }
-    } else {
-      if(pinInput===currentPin){ setUnlocked(true); setPinError(false); }
-      else { setPinError(true); setPinInput(""); }
-    }
-  };
-  const changePin = async ()=>{
-    if(!newPin||newPin.length<4){ toast&&toast("الرقم السري لازم 4 خانات على الأقل","error"); return; }
-    if(newPin!==confirmPin){ toast&&toast("الرقم السري غير متطابق","error"); return; }
-    const hashed = await hashPin(newPin);
-    try{ localStorage.setItem("qimma_settings_pin",hashed); }catch(e){}
-    setCurrentPin(hashed);
-    setShowChangePin(false); setNewPin(""); setConfirmPin("");
-    toast&&toast("✅ تم تغيير الرقم السري وتشفيره");
-  };
-
-  const [s,setS]=useState({...settings});
-  const upd = (k,v) => { const ns={...s,[k]:v}; setS(ns); onSave(ns); };
-  const r=calcContract(10000,s);
-  // رصيد بداية الصندوق
-  const _do = (dailyOpen && typeof dailyOpen==="object" && !Array.isArray(dailyOpen)) ? dailyOpen : {};
-  const base = _do.__base && typeof _do.__base==="object" ? _do.__base : null;
-  const baseAmount = base ? (+base.amount||0) : 0;
-  const baseDate = base ? base.date : "";
-  const [baseInput,setBaseInput] = useState(base?String(baseAmount):"");
-  const [baseDateInput,setBaseDateInput] = useState(baseDate||todayLocal());
-  const [editingBase,setEditingBase] = useState(false);
-  const [mgrPhone,setMgrPhone] = useState(()=>{ try{ return localStorage.getItem("qimma_mgr_phone")||""; }catch(e){ return ""; } });
-  const [bizPhone,setBizPhone] = useState(()=>{ try{ return localStorage.getItem("qimma_biz_phone")||""; }catch(e){ return ""; } });
-
-  if(!unlocked){
-    return (
-      <div style={{minHeight:"60vh",display:"flex",alignItems:"center",justifyContent:"center"}}>
-        <div style={{background:"#fff",borderRadius:16,padding:"32px 24px",boxShadow:"0 4px 24px rgba(0,0,0,0.12)",textAlign:"center",maxWidth:340,width:"100%"}}>
-          <div style={{fontSize:48,marginBottom:12}}>🔒</div>
-          <div style={{fontSize:18,fontWeight:800,color:"#1f2937",marginBottom:8}}>الإعدادات مقفلة</div>
-          <div style={{fontSize:14,color:"#6b7280",marginBottom:20}}>أدخل الرقم السري للدخول</div>
-          <input type="password" inputMode="numeric" maxLength={8} placeholder="الرقم السري"
-            value={pinInput} onChange={e=>{ setPinInput(e.target.value); setPinError(false); }}
-            onKeyDown={e=>{ if(e.key==="Enter") checkPin(); }}
-            style={{width:"100%",padding:"14px",fontSize:22,textAlign:"center",border:"2px solid "+(pinError?"#dc2626":"#d1d5db"),borderRadius:12,marginBottom:12,fontWeight:800,letterSpacing:8,fontFamily:"monospace",outline:"none",boxSizing:"border-box"}}/>
-          {pinError && <div style={{color:"#dc2626",fontSize:14,fontWeight:700,marginBottom:10}}>رقم سري خاطئ</div>}
-          <button onClick={checkPin}
-            style={{width:"100%",padding:"14px",fontSize:17,fontWeight:800,background:"linear-gradient(140deg,#e0b85c,#c8922a)",color:"#141428",border:"1px solid #b8862b",borderRadius:12,cursor:"pointer",fontFamily:"IBM Plex Sans Arabic,Arial"}}>
-            🔓 فتح الإعدادات
-          </button>
-          <div style={{fontSize:12,color:"#9ca3af",marginTop:16}}>أدخل الرمز السري</div>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div>
-      <div style={{fontSize:19,fontWeight:800,marginBottom:16}}>⚙️ الإعدادات</div>
-
-      {/* 🔒 تغيير الرقم السري */}
-      <div style={{...styles.panel,marginBottom:16,padding:16}}>
-        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-          <span style={{fontSize:15,fontWeight:700}}>🔒 الرقم السري للإعدادات</span>
-          <button onClick={()=>setShowChangePin(v=>!v)} style={{...styles.btn("#475569","#fff"),fontSize:14,padding:"7px 14px"}}>{showChangePin?"✕ إلغاء":"✏️ تغيير"}</button>
-        </div>
-        {showChangePin && (
-          <div style={{marginTop:12,display:"flex",gap:8,flexWrap:"wrap",alignItems:"flex-end"}}>
-            <div>
-              <label style={{fontSize:13,fontWeight:700,color:"#6b7280",display:"block",marginBottom:4}}>الرقم الجديد</label>
-              <input type="password" inputMode="numeric" maxLength={8} value={newPin} onChange={e=>setNewPin(e.target.value)} placeholder="4 خانات+" style={{...styles.input,width:120,textAlign:"center",letterSpacing:6,fontFamily:"monospace"}}/>
-            </div>
-            <div>
-              <label style={{fontSize:13,fontWeight:700,color:"#6b7280",display:"block",marginBottom:4}}>تأكيد</label>
-              <input type="password" inputMode="numeric" maxLength={8} value={confirmPin} onChange={e=>setConfirmPin(e.target.value)} placeholder="أعد الإدخال" style={{...styles.input,width:120,textAlign:"center",letterSpacing:6,fontFamily:"monospace"}}/>
-            </div>
-            <button onClick={changePin} style={styles.btn("#0d9488")}>💾 حفظ</button>
-          </div>
-        )}
-      </div>
-      <button style={{...styles.btn("#475569","#fff"),width:"100%",justifyContent:"center",fontSize:16,padding:"12px",marginBottom:16}} onClick={()=>setPage&&setPage("activity")}>📜 سجل النشاط</button>
-
-      {/* 📱 رقم جوال المدير */}
-      <div style={{...styles.card,marginBottom:16,background:"#f0fdf4",border:"1px solid #e0d8c6"}}>
-        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,flexWrap:"wrap"}}>
-          <div style={{flex:1}}>
-            <label style={{fontSize:14,fontWeight:800,color:"#166534",display:"block",marginBottom:6}}>📱 رقم جوال المدير (للإشعارات)</label>
-            <input type="tel" placeholder="05xxxxxxxx" style={{...styles.input,width:"100%",fontSize:16,fontWeight:700,direction:"ltr"}} value={mgrPhone} onChange={e=>{setMgrPhone(e.target.value);try{localStorage.setItem("qimma_mgr_phone",e.target.value)}catch(x){}}}/>
-          </div>
-        </div>
-        <div style={{fontSize:12,color:"#6b7280",marginTop:6}}>يُستخدم لإرسال ملخص السدادات اليومية عبر واتساب</div>
-      </div>
-
-      {/* 📱 رقم واتساب المؤسسة */}
-      <div style={{...styles.card,marginBottom:16,background:"#eff6ff",border:"1px solid #3b82f6"}}>
-        <div style={{flex:1}}>
-          <label style={{fontSize:14,fontWeight:800,color:"#1e40af",display:"block",marginBottom:6}}>📱 رقم واتساب المؤسسة</label>
-          <input type="tel" placeholder="05xxxxxxxx" style={{...styles.input,width:"100%",fontSize:16,fontWeight:700,direction:"ltr"}} value={bizPhone} onChange={e=>{setBizPhone(e.target.value);try{localStorage.setItem("qimma_biz_phone",e.target.value)}catch(x){}}}/>
-        </div>
-        <div style={{fontSize:12,color:"#6b7280",marginTop:6}}>يُستخدم لإرسال كشوفات الزبائن عبر واتساب</div>
-      </div>
-
-      {/* رصيد بداية الصندوق */}
-      <div style={{...styles.card,marginBottom:16,background:"#fffbf0",border:"1px solid #e0d8c6"}}>
-        {base && !editingBase ? (
-          <div>
-            <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,flexWrap:"wrap",marginBottom:10}}>
-              <div>
-                <span style={{fontSize:14,fontWeight:800,color:"#141428"}}>رصيد بداية الصندوق: </span>
-                <span style={{fontSize:18,fontWeight:900,color:C.ink}}>{SAR(baseAmount)}</span>
-                <span style={{fontSize:13,color:"#1f2937",marginRight:8}}>({baseDate})</span>
-              </div>
-              <button style={styles.btnGold()}
-                onClick={()=>{setBaseInput(String(baseAmount));setBaseDateInput(baseDate);setEditingBase(true);}}>تعديل</button>
-            </div>
-            {/* زر استرجاع البداية السابقة — يحسب الرصيد الفعلي */}
-            {(()=>{
-              const _dox = (dailyOpen && typeof dailyOpen==="object" && !Array.isArray(dailyOpen)) ? dailyOpen : {};
-              const prev = _dox.__prevBase;
-              if(!prev) return null;
-              // حساب الرصيد الحقيقي لنهاية اليوم السابق للإقفال
-              const _dl = Array.isArray(daily) ? daily : [];
-              const prevAmt = +prev.amount||0;
-              const prevDate = prev.date||"0000-00-00";
-              // المتبقي = البداية القديمة + كل الحركات من تاريخ البداية القديمة حتى أمس الإقفال
-              const closureDate = base ? base.date : todayLocal();
-              // نحسب الرصيد قبل يوم الإقفال
-              const dayBefore = (()=>{const d=new Date(closureDate);d.setDate(d.getDate()-1);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");})();
-              const netUpTo = _dl.filter(d=>d.date >= prevDate && d.date <= dayBefore)
-                .reduce((s,d)=>{const t=DAILY_TYPES.find(x=>x.key===d.type);return s+(t?t.sign:1)*(d.amount||0);},0);
-              const realBalance = prevAmt + netUpTo;
-              return (
-                <div style={{marginTop:10}}>
-                  <div style={{fontSize:13,color:"#333",marginBottom:6,fontWeight:700}}>
-                    الرصيد المحسوب لنهاية {dayBefore}: <strong style={{color:"#141428",fontSize:16}}>{SAR(realBalance)}</strong>
-                  </div>
-                  <button style={{...styles.btnGold(),width:"100%",justifyContent:"center",padding:"10px"}}
-                    onClick={()=>{
-                      if(!window.confirm("ضبط البداية على:\n\nالتاريخ: "+dayBefore+"\nالرصيد: "+SAR(realBalance)+"\n\nيرجع كل حركات اليومية تظهر")) return;
-                      setDailyOpen(p=>{
-                        const np = {...(p&&typeof p==="object"&&!Array.isArray(p)?p:{})};
-                        np.__base = {date:dayBefore, amount:realBalance};
-                        delete np.__prevBase;
-                        return np;
-                      });
-                      toast("✅ تم — رجعت البداية لـ "+dayBefore);
-                    }}>استرجاع ليوم {dayBefore} — رصيد {SAR(realBalance)}</button>
-                </div>
-              );
-            })()}
-          </div>
-        ) : (
-          <div style={{display:"flex",alignItems:"flex-end",gap:10,flexWrap:"wrap"}}>
-            <div>
-              <label style={{fontSize:13,fontWeight:700,color:C.ink2,display:"block",marginBottom:4}}>المبلغ</label>
-              <input type="number" placeholder="مثال: 15000" style={{...styles.input,width:150}} value={baseInput} onChange={e=>setBaseInput(e.target.value)}/>
-            </div>
-            <div>
-              <label style={{fontSize:13,fontWeight:700,color:C.ink2,display:"block",marginBottom:4}}>التاريخ</label>
-              <input type="date" style={{...styles.input,width:170}} value={baseDateInput} onChange={e=>setBaseDateInput(e.target.value)}/>
-            </div>
-            <button style={styles.btnGold()}
-              onClick={()=>{
-                const amt=parseFloat(baseInput);
-                if(isNaN(amt)){toast("أدخل مبلغاً صحيحاً","warn");return;}
-                if(!baseDateInput){toast("اختر التاريخ","warn");return;}
-                setDailyOpen(p=>({...(p&&typeof p==="object"&&!Array.isArray(p)?p:{}), __base:{date:baseDateInput,amount:amt}}));
-                setEditingBase(false); toast("✅ تم الحفظ");
-              }}>حفظ</button>
-            {editingBase && <button style={{...styles.btnGold(),background:"#fff"}} onClick={()=>setEditingBase(false)}>إلغاء</button>}
-          </div>
-        )}
-      </div>
-
-      {/* 📅 الدورة المالية */}
-      <div style={{...styles.card,marginBottom:16,background:"#f0f4ff",border:"2px solid #6366f1",borderRadius:14}}>
-        <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:10}}>
-          <span style={{fontSize:22}}>📅</span>
-          <span style={{fontSize:16,fontWeight:800,color:"#312e81"}}>الدورة المالية</span>
-        </div>
-        <div style={{fontSize:13,color:"#555",marginBottom:12,lineHeight:1.7}}>
-          حدد يوم بداية الدورة الشهرية — الدورة تبدأ من هذا اليوم وتنتهي اليوم اللي قبله من الشهر التالي.
-        </div>
-        <div style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}>
-          <div>
-            <label style={{fontSize:13,fontWeight:700,color:"#312e81",display:"block",marginBottom:4}}>يوم بداية الدورة</label>
-            <select style={{...styles.select,width:100,fontWeight:700,fontSize:16,textAlign:"center"}}
-              value={s.cycleDay||21}
-              onChange={e=>{const v=parseInt(e.target.value)||21;const ns={...s,cycleDay:v};setS(ns);onSave(ns);toast("✅ يوم الدورة → "+v);}}>
-              {Array.from({length:28},(_,i)=>i+1).map(d=>(
-                <option key={d} value={d}>{d}</option>
-              ))}
-            </select>
-          </div>
-          <div style={{flex:1,background:"#e0e7ff",borderRadius:10,padding:"10px 14px",fontSize:14,fontWeight:700,color:"#312e81"}}>
-            {"من يوم "+(s.cycleDay||21)+" إلى يوم "+((s.cycleDay||21)-1||28)+" من الشهر التالي"}
-          </div>
-        </div>
-      </div>
-
-      <div style={{...styles.panel,marginBottom:16}}>
-        <div style={styles.panelHdr}><h3 style={{margin:0,fontSize:15,fontWeight:700}}>بيانات المؤسسة</h3></div>
-        <div style={{padding:"16px 20px"}}>          <label style={{fontSize:15,fontWeight:800,color:"#141428",display:"block",marginBottom:5}}>رقم السجل التجاري</label>
-          <input style={{...styles.input,maxWidth:280,borderColor:C.gold,fontWeight:700}} type="text"
-            placeholder="مثال: 1010xxxxxx"
-            value={s.regNum||""} onChange={e=>setS(prev=>({...prev,regNum:e.target.value}))}/>
-          <div style={{fontSize:14,color:"#1f2937",marginTop:5}}>يظهر هذا الرقم تلقائياً في كل عقد مطبوع</div>
-          <div style={{marginTop:16}}>
-            <label style={{fontSize:15,fontWeight:800,color:"#141428",display:"block",marginBottom:5}}>بداية ترقيم العقود</label>
-            <input style={{...styles.input,maxWidth:160,borderColor:"#c9bca3",fontWeight:700}} type="number" min="1"
-              placeholder="مثال: 1"
-              value={s.startNum||1} onChange={e=>setS(prev=>({...prev,startNum:parseInt(e.target.value)||1}))}/>
-            <div style={{fontSize:14,color:"#1f2937",marginTop:5}}>رقم أول عقد جديد (يُطبق فقط إذا لم توجد عقود)</div>
-          </div>
-        </div>
-      </div>
-
-      <div style={styles.panel}>
-        <div style={styles.panelHdr}><h3 style={{margin:0,fontSize:15,fontWeight:700}}>نسب التوزيع</h3></div>
-        <div style={{padding:"16px 20px"}}>
-          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))",gap:14,marginBottom:16}}>
-            {[["نسبة ربح العقد %","profit","من قيمة العقد"],["الرسوم الإدارية %","admin","من قيمة العقد"],["عمولة المحاسبين %","acc","من الربح"],["نصيب المؤسسة %","inst","من الربح"]].map(([l,k,hint])=>(
-              <div key={k}>
-                <label style={{fontSize:15,fontWeight:800,color:"#141428",display:"block",marginBottom:5}}>{l}</label>
-                <input style={styles.input} type="number" value={s[k]} onChange={e=>setS(prev=>({...prev,[k]:parseFloat(e.target.value)||0}))}/>
-                <div style={{fontSize:14,color:"#1f2937",marginTop:3}}>{hint}</div>
-              </div>
-            ))}
-          </div>
-          <div style={styles.calcBox}>
-            <div style={{fontSize:15,fontWeight:700,color:C.gold,marginBottom:10}}>مثال توضيحي — عقد 10,000 ريال</div>
-            <CalcRow label="الربح" value={SAR(r.profit)} color="#16a34a"/>
-            <CalcRow label="الرسوم الإدارية" value={SAR(r.admin)} color="#dc2626"/>
-            <CalcRow label="عمولة المحاسبين" value={SAR(r.acc)} color="#dc2626"/>
-            <CalcRow label="نصيب المؤسسة" value={SAR(r.inst)} color="#dc2626"/>
-            <CalcRow label="صافي ربح المستثمر" value={SAR(r.net)} color={C.gold} total bold/>
-          </div>
-          <div style={{display:"flex",gap:10,marginTop:16}}>
-            <button style={styles.btn(C.teal)} onClick={()=>{onSave(s);toast("✅ تم حفظ الإعدادات");}}>💾 حفظ</button>
-          </div>
-        </div>
-      </div>
-
-      <div style={{...styles.panel,marginTop:16}}>
-        <div style={styles.panelHdr}><h3 style={{margin:0,fontSize:15,fontWeight:700}}>💾 النسخة الاحتياطية</h3></div>
-        <div style={{padding:"16px 20px"}}>
-          <div style={{fontSize:14,color:C.ink,marginBottom:14,lineHeight:1.7}}>
-            احفظ نسخة من كل بياناتك (المستثمرين، العقود، السدادات، البضاعة...) في ملف على جهازك. احتفظ به في مكان آمن — يحميك لو صار أي خطأ أو حذف بالغلط.
-          </div>
-          <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
-            <button style={styles.btn(C.green)} onClick={exportBackup}>⬇️ تنزيل نسخة احتياطية</button>
-            <label style={{...styles.btn(C.gold),cursor:"pointer",margin:0}}>
-              ⬆️ استرجاع من ملف
-              <input type="file" accept=".json,application/json" style={{display:"none"}}
-                onChange={e=>{ const f=e.target.files&&e.target.files[0]; if(f){ if(window.confirm("سيتم استبدال كل البيانات الحالية بالنسخة المستوردة. متأكد؟")){ importBackup(f); } } e.target.value=""; }}/>
-            </label>
-          </div>
-          <div style={{fontSize:13,color:C.red,marginTop:12,fontWeight:700}}>⚠️ الاسترجاع يستبدل كل البيانات الحالية بالكامل.</div>
-
-          {/* إعدادات النسخ التلقائي */}
-          <div style={{marginTop:24,paddingTop:20,borderTop:"2px dashed "+C.border}}>
-            <div style={{fontSize:15,fontWeight:800,color:C.ink,marginBottom:12}}>🔄 نسخ احتياطي تلقائي للإيميل</div>
-            <div style={{fontSize:13,color:"#555",marginBottom:14,lineHeight:1.7}}>يرسل نسخة من كل بياناتك لإيميلك تلقائياً كل فترة بدون أي تدخل منك.</div>
-            <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:12}}>
-              <button
-                style={{...styles.btn(s.autoBackup?C.green:"#e5e7eb",s.autoBackup?"#fff":C.ink),fontSize:14,padding:"8px 16px"}}
-                onClick={()=>upd("autoBackup",!s.autoBackup)}>
-                {s.autoBackup?"✅ مفعّل":"⬜ معطّل"}
-              </button>
-              {s.autoBackup && (
-                <select style={{...styles.select,flex:1}} value={s.autoBackupHours||"24"} onChange={e=>upd("autoBackupHours",e.target.value)}>
-                  <option value="12">كل 12 ساعة</option>
-                  <option value="24">كل 24 ساعة</option>
-                  <option value="48">كل 48 ساعة</option>
-                  <option value="72">كل 3 أيام</option>
-                  <option value="168">كل أسبوع</option>
-                </select>
-              )}
-            </div>
-            {s.autoBackup && (<>
-              <div style={{marginBottom:10}}>
-                <label style={{fontSize:13,fontWeight:700,color:C.ink2,display:"block",marginBottom:4}}>📧 الإيميل</label>
-                <input style={styles.input} type="email" placeholder="example@gmail.com" value={s.backupEmail||""} onChange={e=>upd("backupEmail",e.target.value)}/>
-              </div>
-              <div style={{marginBottom:10}}>
-                <label style={{fontSize:13,fontWeight:700,color:C.ink2,display:"block",marginBottom:4}}>🔗 رابط السكربت (Google Apps Script)</label>
-                <input style={styles.input} type="url" dir="ltr" placeholder="https://script.google.com/macros/s/..." value={s.backupScriptUrl||""} onChange={e=>upd("backupScriptUrl",e.target.value)}/>
-                <div style={{fontSize:11,color:"#999",marginTop:4,lineHeight:1.6}}>أنشئ سكربت Google جديد والصق الرابط هنا. اسأل Claude عن طريقة إنشاء السكربت.</div>
-              </div>
-              <div style={{fontSize:12,color:C.green,fontWeight:700}}>✅ آخر نسخة: {localStorage.getItem("qimma_last_auto_backup")?new Date(parseInt(localStorage.getItem("qimma_last_auto_backup"))).toLocaleString("ar-SA"):"لم تُرسل بعد"}</div>
-              <button style={{...styles.btn(C.teal,"#fff"),fontSize:13,padding:"8px 14px",marginTop:8}} onClick={async()=>{
-                if(!s.backupEmail||!s.backupScriptUrl){toast("حدد الإيميل ورابط السكربت أولاً","error");return;}
-                try{
-                  const out={};Object.keys(localStorage).forEach(k=>{if(k.indexOf("qimma_")===0){try{out[k]=JSON.parse(localStorage.getItem(k));}catch{out[k]=localStorage.getItem(k);}}});
-                  toast("⏳ جارٍ الإرسال...");
-                  const resp=await fetch(s.backupScriptUrl,{method:"POST",headers:{"Content-Type":"text/plain"},body:JSON.stringify({email:s.backupEmail,backup:{_backup:"qima",_date:new Date().toISOString(),data:out}})});
-                  const r=await resp.json();
-                  if(r.success){localStorage.setItem("qimma_last_auto_backup",String(Date.now()));toast("✅ تم الإرسال بنجاح! تفقّد إيميلك");}
-                  else toast("⚠️ فشل الإرسال: "+(r.error||"خطأ"),"error");
-                }catch(e){toast("⚠️ تعذّر الاتصال بالسكربت","error");}
-              }}>📤 إرسال تجريبي الآن</button>
-            </>)}
-          </div>
-
-          <div style={{marginTop:24,paddingTop:20,borderTop:"2px dashed "+C.border}}>
-            <div style={{fontSize:15,fontWeight:800,color:C.red,marginBottom:8}}>🗑️ تصفير الدفعات (المحصّل)</div>
-            <div style={{fontSize:13,color:"#1f2937",marginBottom:12}}>يحذف جميع الدفعات المسجّلة (سداد/تحصيل الأقساط). لا يمس دفتر اليومية ولا العقود ولا المستثمرين. مناسب لبدء التحصيل من الصفر بعد التجربة.</div>
-            <button style={styles.btn(C.red,"#fff")} onClick={()=>{
-              const cnt=(payments||[]).length;
-              if(cnt===0){ toast&&toast("لا توجد دفعات مسجّلة"); return; }
-              if(window.confirm("سيتم حذف جميع الدفعات المسجّلة نهائياً ("+cnt+" دفعة). سيرجع المحصّل إلى صفر. دفتر اليومية والعقود لن تتأثر.\n\nهل أنت متأكد؟")){
-                if(window.confirm("تأكيد أخير: هذا الإجراء لا يمكن التراجع عنه. متابعة الحذف؟")){
-                  setPayments([]); toast&&toast("تم تصفير جميع الدفعات");
-                }
-              }
-            }}>🗑️ حذف جميع الدفعات وتصفير المحصّل</button>
-          </div>
-        </div>
-      </div>
-
-      {/* ═══ الصناديق ═══ */}
-      {investors && <FundsPanel investors={investors} contracts={contracts} settings={settings} setInvestors={setInvestors} toast={toast}/>}
-
-      {/* ═══ الدفتر الخاص (مخفي) ═══ */}
-      <PrivateNotes toast={toast} gsWrite={gsWrite} saveLS={saveLS} loadLS={loadLS}/>
-    </div>
-  );
-}
-
-function PrivateNotes({toast, gsWrite, saveLS, loadLS}){
-  const [pvtOpen,setPvtOpen] = useState(false);
+function PrivateNotes({toast, gsWrite, saveLS, loadLS, start}){
+  const [pvtOpen,setPvtOpen] = useState(!!start);
   const [pvtPin,setPvtPin] = useState("");
   const [pvtUnlocked,setPvtUnlocked] = useState(false);
   const [pvtErr,setPvtErr] = useState(false);
@@ -8904,7 +8471,7 @@ function PrivateNotes({toast, gsWrite, saveLS, loadLS}){
         <div style={{background:"#fff",borderRadius:14,boxShadow:"0 2px 12px rgba(0,0,0,.08)",maxWidth:700,margin:"10px auto",padding:20}}>
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16}}>
             <div style={{fontSize:17,fontWeight:800,color:"#1a1a2e"}}>🔐 الدفتر الخاص</div>
-            <button onClick={()=>{setPvtUnlocked(false);setPvtPin("");setPvtOpen(false);}} style={{padding:"6px 14px",borderRadius:8,border:"1px solid #e0d8c6",background:"#fff",color:"#6b7280",fontSize:12,cursor:"pointer",fontFamily:"inherit"}}>قفل</button>
+            <button onClick={()=>{setPvtUnlocked(false);setPvtPin("");setPvtOpen(!!start);}} style={{padding:"6px 14px",borderRadius:8,border:"1px solid #e0d8c6",background:"#fff",color:"#6b7280",fontSize:12,cursor:"pointer",fontFamily:"inherit"}}>قفل</button>
           </div>
 
           {/* الإجماليات */}
@@ -11059,7 +10626,7 @@ function ApprovedFinancialCollection({contracts,investors,payments,setPayments,t
   const [sel,setSel]=React.useState({});
   const [amts,setAmts]=React.useState({}); // مبلغ معدّل لكل عقد محدد (لو سدد أقل أو أكثر من القسط)
   const [confirmBatch,setConfirmBatch]=React.useState(false);
-  const [batchDate,setBatchDate]=React.useState(curEnd);
+  const payDay=qclPayDay(curEnd),[batchDate,setBatchDate]=React.useState(payDay);
   const [payKey,setPayKey]=React.useState(null);
   const [doneAsk,setDoneAsk]=React.useState(null);
   const savingRef=React.useRef(false);
@@ -11120,6 +10687,7 @@ function ApprovedFinancialCollection({contracts,investors,payments,setPayments,t
     setSel({});setAmts({});setConfirmBatch(false);setTimeout(()=>{savingRef.current=false;},400);
   };
   const payRow=payKey?rows.find(r=>r.id===payKey):null;
+  const [logKey,setLogKey]=React.useState(null),logRow=logKey?rows.find(r=>r.id===logKey):null;
   const sm=s=>qltShowDate(s).slice(0,5);
   const oppTabs=<div className="ots" role="group" aria-label="الفرصة">{["all"].concat(oppKeys).map(k=><button type="button" data-qe-manual="true" key={k} className={opp===k?"on":""} aria-pressed={opp===k} onClick={()=>{setOpp(k);window.scrollTo(0,0);}}>{k==="all"?"كل الفرص":k==="?"?"غير محدد":"الفرصة "+k}</button>)}</div>;
   const views=[["due","ما سدد",lists.due.length],["paid","سدد",lists.paid.length],["all","الكل",lists.all.length]];
@@ -11136,17 +10704,20 @@ function ApprovedFinancialCollection({contracts,investors,payments,setPayments,t
           [on?<input className="am" type="number" inputMode="decimal" min="0" aria-label="المبلغ اللي سدده" value={amts[r.id]!=null?amts[r.id]:String(r.cLeft)} onFocus={e=>e.target.select()} onChange={e=>setAmt(r,e.target.value)}/>:r.cDue>0?(can?NUM(r.cLeft):"مسدد"):NUM(r.remaining),"big"+(can?"":" in")]],btn:["سداد",()=>setPayKey(r.id)]};})}/>
     {view==="due"&&nextNew.length>0&&<QfnTb t="عقود جديدة، أول قسط لها الدورة الجاية" noPrint w="40%" head={["العميل","العقد","الفرصة","أول قسط","القسط"]} rows={nextNew.map(r=>({k:r.id,c:qfnCh(r.client),n:r.client,cells:[[r.num,"tx"],[r.opp==null?"—":r.opp,"tx"],[sm(r.nDate),"tx"],[NUM(r.nAmt),"big"]]}))}/>}
     {picked.length>0&&<div className="qcl-bb"><div><small>محدد {picked.length} {picked.length===1?"قسط":"أقساط"}</small><b>{NUM(pickedSum)}</b></div>
-      <button type="button" onClick={()=>{setBatchDate(curEnd);setConfirmBatch(true);}}>تسجيل بتاريخ {sm(curEnd)}</button></div>}
+      <button type="button" onClick={()=>{setBatchDate(payDay);setConfirmBatch(true);}}>تسجيل بتاريخ {sm(payDay)}</button></div>}
     {confirmBatch&&qclPortal(<div className="qcl-ov" onClick={()=>setConfirmBatch(false)}><div className="qcl-sh" onClick={e=>e.stopPropagation()}>
       <h3>تأكيد التسجيل الجماعي</h3>
       <div className="qcl-lb">تاريخ السداد</div>
-      <div className="qcl-opts"><button type="button" className={batchDate===curEnd?"on":""} onClick={()=>setBatchDate(curEnd)}>{sm(curEnd)} (الإقفال)</button><button type="button" className={batchDate===today?"on":""} onClick={()=>setBatchDate(today)}>اليوم {sm(today)}</button></div>
+      <div className="qcl-opts"><button type="button" className={batchDate===payDay?"on":""} onClick={()=>setBatchDate(payDay)}>{sm(payDay)} (الدورة)</button><button type="button" className={batchDate===today?"on":""} onClick={()=>setBatchDate(today)}>اليوم {sm(today)}</button></div>
       <div className="qcl-cl">{picked.map(r=>{const a=amtOf(r),bad=a<=0||a>r.remaining+0.01;return <div key={r.id} className={bad?"bad":""}><span>{r.client} <small>{r.num} · الفرصة {r.opp}{Math.abs(a-r.cLeft)>0.01?" · القسط "+NUM(r.cLeft):""}</small></span><input type="number" inputMode="decimal" min="0" value={amts[r.id]!=null?amts[r.id]:String(r.cLeft)} onFocus={e=>e.target.select()} onChange={e=>setAmt(r,e.target.value)}/></div>;})}</div>
       {badAmt.length>0&&<div className="qcl-wr">فيه مبلغ صفر أو أكبر من المتبقي على العقد، عدّله قبل التأكيد.</div>}
       <div className="qcl-tot"><span>المجموع ({picked.length})</span><b>{NUM(pickedSum)}</b></div>
       <div className="qcl-sv"><button type="button" className="b" onClick={()=>setConfirmBatch(false)}>رجوع</button><button type="button" className="a" onClick={saveBatch}>تأكيد التسجيل</button></div>
     </div></div>)}
-    {payRow&&qclPortal(<QclPaySheet r={payRow} cut={cut} curEnd={curEnd} today={today} onClose={()=>setPayKey(null)} onSave={(amount,date,finish)=>{
+    {logRow&&qclPortal(<QPayLog c={logRow.c} payments={payments} onClose={()=>setLogKey(null)}
+      onSave={(old,nw)=>{setPayments(prev=>_arr(prev).map(p=>p.id===old.id?{...p,...nw,editedAt:new Date().toISOString()}:p));logAct&&logAct("تعديل سداد","سداد",logRow.client+" — عقد "+logRow.num+" — قبل: "+NUM(old.amount)+" "+(old.date||"")+" | بعد: "+NUM(nw.amount)+" "+nw.date);say("تم تعديل السداد");}}
+      onDelete={old=>{setPayments(prev=>_arr(prev).filter(p=>p.id!==old.id));logAct&&logAct("حذف سداد","سداد",logRow.client+" — عقد "+logRow.num+" — "+NUM(old.amount)+" "+(old.date||""));say("تم حذف السداد");}}/>)}
+    {payRow&&qclPortal(<QclPaySheet r={payRow} cut={cut} curEnd={curEnd} today={today} onClose={()=>setPayKey(null)} onLog={()=>{setLogKey(payRow.id);setPayKey(null);}} onSave={(amount,date,finish)=>{
       if(savingRef.current)return;savingRef.current=true;
       const e=entryOf(payRow,amount,date,finish);const remainingAfter=Math.max(0,payRow.remaining-amount);
       setPayments&&setPayments(prev=>[..._arr(prev),e]);
@@ -11178,7 +10749,7 @@ const qepMon=m=>m===1?"شهر":m===2?"شهرين":m<=10&&m>0?m+" أشهر":m+" �
 function QepBox({c,paid,day,use}){
   const x=qepCalc(c,paid,day);if(!x)return <div className="qcl-wr">النقدي مو مسجل لهالعقد، ما ينحسب.</div>;
   const n=v=>NUM(Math.round(v)),R=(l,v,k)=><div className={k||""}><span>{l}</span><b dir="ltr">{v}</b></div>;
-  return <div className="qep"><style>{QEP_CSS}</style><div className="tp"><span>مبلغ السداد المبكر</span><b dir="ltr">{n(x.due)}</b>{use?<button type="button" onClick={()=>use(x.due)}>حطه</button>:null}</div>{use?null:<>
+  return <div className="qep"><style>{QEP_CSS}</style><div className="tp"><span>أقل مبلغ للسداد المبكر</span><b dir="ltr">{n(x.due)}</b>{use?<button type="button" onClick={()=>use(x.due)}>حطه</button>:null}</div>{use?null:<>
     {R("النقدي",n(x.cash))}{R("نص الربح",n(x.half))}{R("النص الثاني: "+qepMon(x.m)+" من "+x.n,n(x.rest))}{R("المسدد","\u2212"+n(x.got),"g")}{R("المتبقي بدون خصم",n(x.left),"t")}{R("الخصم",n(x.disc),"r")}</>}</div>;
 }
 function QepSheet({c,paid,onClose}){
@@ -11187,7 +10758,7 @@ function QepSheet({c,paid,onClose}){
 }
 const QEP_CSS=`.qep{margin-top:12px;border:1px solid #e2d6bf;border-radius:14px;overflow:hidden;font-size:15px;color:#14213a}.qep>div{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 14px;border-top:1px solid #f0e8d8}.qep span{font-weight:700}.qep b{font-weight:900;font-size:16.5px}.qep .tp{background:linear-gradient(115deg,#0d2b49,#061423);color:#f6e6bd;border:0;padding:14px}.qep .tp b{font-size:30px;line-height:1.2;color:#fff}.qep .tp span{flex:1}.qep .tp button{all:unset;box-sizing:border-box;cursor:pointer;border:1px solid #e0b85c;border-radius:10px;padding:8px 16px;font-family:inherit;font-weight:900;font-size:15px;color:#f6e6bd}.qep .tp button:focus-visible{outline:2px solid #fff}.qep .g b{color:#0e6b49}.qep .r b{color:#b23b3b}.qep .t{background:#faf6ec}body.qfn-hid .qep b{filter:blur(7px)}`;
 
-function QclPaySheet({r,cut,curEnd,today,onClose,onSave}){
+function QclPaySheet({r,cut,curEnd,today,onClose,onSave,onLog}){
   const def=r.cLeft>0.01?r.cLeft:Math.min(r.ia,r.remaining);
   const [amt,setAmt]=React.useState(String(def));
   const [dk,setDk]=React.useState("close");
@@ -11195,8 +10766,8 @@ function QclPaySheet({r,cut,curEnd,today,onClose,onSave}){
   const [finish,setFinish]=React.useState(false);
   const [err,setErr]=React.useState("");
   const amount=+amt||0;
-  const date=dk==="close"?curEnd:dk==="today"?today:od;
-  const eDay=date&&date<today?date:today; // الأشهر لين يوم السداد، وما تتعدى اليوم
+  const payDay=qclPayDay(curEnd),date=dk==="close"?payDay:dk==="today"?today:od;
+  const eDay=dk!=="close"&&date&&date<today?date:today; // الأشهر لين يوم السداد، وما تتعدى اليوم
   // نحاكي وين بينزل المبلغ: كله على قسط دورة تاريخ السداد (كل سداد في شهره)
   let left=amount;const ce=qltPayCyc(date);const sim=r.inst.map(i=>({...i,take:0}));
   sim.forEach(i=>{if(left<=0.001||i.cyc!==ce)return;i.take+=left;left=0;}); // السداد كله يبقى في شهره
@@ -11207,20 +10778,21 @@ function QclPaySheet({r,cut,curEnd,today,onClose,onSave}){
   const sm=s=>qltShowDate(s).slice(0,5);
   return <div className="qcl-ov" onClick={onClose}><div className="qcl-sh" onClick={e=>e.stopPropagation()}>
     <h3>تسجيل سداد — {r.client}</h3><div className="qcl-sub">عقد {r.num} · الفرصة {r.opp} · المتبقي {NUM(r.remaining)}{r.late>0?(qltHard(r)?" · متعثر "+qltMonthsText(r.months):" · متأخر "+NUM(r.late)):""}</div>
+    <div className="qcl-lb">نوع السداد</div>
+    <div className="qcl-opts"><button type="button" className={!finish?"on":""} onClick={()=>setFinish(false)}>سداد قسط</button><button type="button" className={finish?"on red":""} onClick={()=>setFinish(true)}>سداد وإنهاء</button></div>
+    {finish&&<QepBox c={r.c} paid={r.paid} day={eDay} use={v=>setAmt(String(v))}/>}
     <div className="qcl-lb">كم المبلغ؟</div>
     <input className="qcl-in big" type="number" inputMode="decimal" min="0" value={amt} onFocus={e=>e.target.select()} onChange={e=>setAmt(e.target.value)} placeholder="المبلغ"/>
     <div className="qcl-hint">{Math.abs(amount-def)>0.01&&<button type="button" onClick={()=>setAmt(String(def))}>رجّع {NUM(def)}</button>}</div>
     <div className="qcl-lb">تاريخ السداد</div>
-    <div className="qcl-opts"><button type="button" className={dk==="today"?"on":""} onClick={()=>setDk("today")}>اليوم</button><button type="button" className={dk==="close"?"on":""} onClick={()=>setDk("close")}>{sm(curEnd)} (الإقفال)</button><button type="button" className={dk==="other"?"on":""} onClick={()=>setDk("other")}>تاريخ ثاني</button></div>
+    <div className="qcl-opts"><button type="button" className={dk==="today"?"on":""} onClick={()=>setDk("today")}>اليوم</button><button type="button" className={dk==="close"?"on":""} onClick={()=>setDk("close")}>{sm(payDay)} (الدورة)</button><button type="button" className={dk==="other"?"on":""} onClick={()=>setDk("other")}>تاريخ ثاني</button></div>
     {dk==="other"&&<input className="qcl-in" type="date" value={od} onChange={e=>setOd(e.target.value)}/>}
-    <div className="qcl-lb">نوع السداد</div>
-    <div className="qcl-opts"><button type="button" className={!finish?"on":""} onClick={()=>setFinish(false)}>قسط عادي</button><button type="button" className={finish?"on red":""} onClick={()=>setFinish(true)}>سداد وإنهاء</button></div>
-    {finish&&<QepBox c={r.c} paid={r.paid} day={eDay} use={v=>setAmt(String(v))}/>}
     {finish&&<div className="qcl-wr">بينسجل للمستثمر {NUM(amount)} فقط، وينقفل العقد{after>0?"، والمتبقي "+NUM(after)+" ينقفل بدون ما ينضاف لحساب المستثمر":""}.</div>}
     <table className="qcl-mt"><thead><tr><th>القسط</th><th>التاريخ</th><th>الحالة</th></tr></thead><tbody>
       {shown.map(i=><tr key={i.no}><td>{NUM(i.amt)}</td><td>{sm(i.date)}</td><td className={i.un<0.01?"g":i.take>0?"gold":i.date<=cut?"r":""}>{i.un<0.01?"مسدد":i.take>0?(i.take>=i.un-0.01?(i.take>i.un+0.01?"هذا السداد +"+NUM(i.take-i.un)+" زيادة":"هذا السداد"):"هذا السداد (جزء "+NUM(i.take)+")"):i.date<=cut?"متأخر":"قادم"}</td></tr>)}
     </tbody></table>
-    {r.pays.length>0&&<div className="qcl-hist">آخر سداد: {NUM(r.pays[r.pays.length-1].amount)} بتاريخ {qltShowDate(r.pays[r.pays.length-1].date)} · المسدد {NUM(r.paid)} من {NUM(r.total)}</div>}
+    {r.pays.length>0&&onLog&&<div className="qcl-hint"><button type="button" onClick={onLog}>تعديل سداد سابق</button></div>}
+    {r.pays.length>0&&<div className="qcl-hist">آخر سداد: {NUM(r.pays[r.pays.length-1].amount)} لدورة {qltDueDM(qltPayCyc(r.pays[r.pays.length-1].date))} · المسدد {NUM(r.paid)} من {NUM(r.total)}</div>}
     {err&&<div className="qcl-wr">{err}</div>}
     <div className="qcl-sv"><button type="button" className="b" onClick={onClose}>إلغاء</button><button type="button" className={"a"+(finish?" red":"")} onClick={save}>{finish?"تأكيد السداد والإنهاء":"تسجيل السداد"}</button></div>
   </div></div>;
@@ -11903,59 +11475,6 @@ function UpgradesPage({contracts, allContracts, investors, payments, activity, s
   );
 }
 
-function ActivityPage({activity, setActivity, toast, setPage}){
-  const [filter,setFilter] = React.useState("all");
-  const list = _arr(activity);
-  const actColor = a => {
-    if(a.action.indexOf("حذف")>=0) return C.red;
-    if(a.action==="إضافة"||a.action==="سداد") return C.green;
-    if(a.action==="تعديل") return C.gold;
-    if(a.action==="استرجاع") return C.teal;
-    return C.ink;
-  };
-  const filtered = filter==="all" ? list : list.filter(a=>a.entity===filter);
-  const entities = ["all","عقد","دفعة","مستثمر"];
-  const entLabel = e => e==="all"?"الكل":e==="عقد"?"العقود":e==="دفعة"?"السدادات":"المستثمرون";
-  return (
-    <div style={styles.main}>
-      <div style={styles.panel}>
-        <div style={{...styles.panelHdr,display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:8}}>
-          <h2 style={{margin:0,fontSize:18,fontWeight:900,color:C.ink}}>📜 سجل النشاط</h2>
-          <button style={{...styles.btn("#64748b","#fff"),fontSize:14,padding:"7px 14px"}} onClick={()=>setPage&&setPage("settings")}>← رجوع للإعدادات</button>
-          <QprBtn dis={!filtered.length} go={()=>qprOpen({t:"سجل النشاط",land:false,secs:[{h:entLabel(filter),u:"حركة",cols:[["الحركة",a=>a.action],["التفاصيل",a=>[a.entity,a.detail],"n"],["الوقت",a=>a.time],["مين",a=>a.user]],rows:filtered}]})}/>
-          {list.length>0 && (
-            <button style={{...styles.btn(C.red,"#fff"),fontSize:13,padding:"7px 12px"}} onClick={()=>{
-              if(window.confirm("مسح كامل سجل النشاط؟ لا يمكن التراجع.")){ setActivity([]); toast("🗑 تم مسح السجل"); }
-            }}>🗑 مسح السجل</button>
-          )}
-        </div>
-        <div style={{padding:"12px 16px",display:"flex",gap:8,flexWrap:"wrap",borderBottom:"1px solid "+C.border}}>
-          {entities.map(e=>(
-            <button key={e} onClick={()=>setFilter(e)}
-              style={{...styles.btn(filter===e?C.ink:"#e5e7eb", filter===e?"#fff":"#374151"),fontSize:13,padding:"6px 14px"}}>
-              {entLabel(e)}
-            </button>
-          ))}
-        </div>
-        <div style={{padding:16}}>
-          {filtered.length===0
-            ? <div style={{textAlign:"center",padding:30,color:"#1f2937"}}>لا توجد حركات مسجّلة</div>
-            : <div style={{display:"flex",flexDirection:"column",gap:8}}>
-                {filtered.map(a=>(
-                  <div key={a.id} style={{display:"flex",alignItems:"center",gap:12,padding:"10px 12px",background:"#fafafa",borderRadius:8,borderRight:"4px solid "+actColor(a)}}>
-                    <span style={{background:actColor(a),color:"#fff",borderRadius:6,padding:"3px 10px",fontSize:13,fontWeight:800,whiteSpace:"nowrap"}}>{a.action}</span>
-                    <div style={{flex:1}}>
-                      <div style={{fontSize:14,fontWeight:700,color:C.ink}}>{a.entity}{a.detail?(" — "+a.detail):""}</div>
-                      <div style={{fontSize:12,color:"#1f2937",marginTop:2}}>{a.time}{a.user ? (" — بواسطة: "+a.user) : ""}</div>
-                    </div>
-                  </div>
-                ))}
-              </div>}
-        </div>
-      </div>
-    </div>
-  );
-}
 
 // ═════════════════════════════════════════════════════════════
 // الهيكل التنفيذي الموحّد — كل وظيفة في بابها من دون تكرار
@@ -12111,6 +11630,7 @@ const qltHasGuar=c=>!!(c&&(String(c.gName||"").replace(/[\s\-_.0]/g,"")||String(
 const qltGuars=rs=>{const out=[];_arr(rs).forEach(r=>{const c0=r&&(r.c||r);if(!c0)return;const c=qltHasGuar(c0)?c0:(r.gc||c0);const name=String(c.gName||"").trim().replace(/^[\s\-_.0]+$/,""),phone=String(c.gPhone||"").replace(/[^0-9]/g,"");if((name||phone)&&!out.some(x=>x.name===name&&x.phone===phone))out.push({name,phone});});return out;};
 const qltGuarTxt=g=>[g.name||"—",g.phone].filter(Boolean).join(" · ");
 function QltGuar({rs}){const L=qltGuars(rs);if(!L.length)return null;return <span className="qlt-gu">{L.map((g,i)=><span key={i}>الكفيل: <b>{g.name||"—"}</b>{g.phone?<> · <a href={"tel:"+g.phone} onClick={e=>e.stopPropagation()}><bdi>{g.phone}</bdi></a></>:" · ما فيه جوال"}</span>)}</span>;}
+const qclPayDay=k=>{const d=qltAddMonths(k,-1).slice(0,8)+"27";return qcalPayKey(d)===k?d:qcalStart(k);}; // تاريخ تسجيل السداد لدورة k
 const qltPayCyc=d=>qcalPayKey(d); // شهر السداد حسب أيام الإغلاق
 const qltShowDate=s=>{const p=String(s||"").slice(0,10).split("-");return p.length===3?p[2]+"/"+p[1]+"/"+p[0]:"—";};
 const qltNorm=s=>String(s||"").trim().replace(/[أإآ]/g,"ا").replace(/ة/g,"ه").replace(/ى/g,"ي").replace(/\s+/g," ");
@@ -14187,7 +13707,7 @@ function GdPanel({g,openDet}){
       <div className="gd-ax" dir="ltr"><span>{qltShowDate(P[0][0])} · {N(P[0][1])}</span><span>{qltShowDate(today)}</span></div></section>
     <div className="fd">{GD_G.map(([k,t])=>{const L=g.F.filter(f=>f.g===k);return L.length?<QrxPn key={k} t={t}><div className="al">{L.map(f=>{const c=f.L.filter(x=>g.un.has(f.k+":"+x.id)).length,m=f.v!==String(f.L.length)?(f.g==="o"&&f.k!=="one"?qrdCt(f.L.length,"فرصة","فرصتين","فرص","فرصة"):qrdCon(f.L.length)):"";return <div key={f.k} className={GD_LV[f.l][1]+(m?"":" o1")} {...qmdBtn(()=>openDet(pan(f)))}><em>{GD_LV[f.l][0]}</em><b>{f.t}{c?<u>جديد</u>:null}</b><i>{m}</i><strong dir="ltr">{f.v}</strong></div>;})}</div></QrxPn>:null;})}</div>
     <QrxPn t="أقل مبلغ للسداد المبكر"><div className="lm"><input type="search" value={q} onChange={e=>setQ(e.target.value)} placeholder="اسم العميل أو رقم العقد" aria-label="اسم العميل أو رقم العقد"/>
-      {hit.map(x=><div key={x.r.id}><span {...qmdBtn(()=>openDet(D=>D.contract(x.r.c)))}><b>{x.r.client}</b><small>عقد {x.r.num} · {qmrOppName(x.r.opp)}</small></span>{x.no?<p>النقدي غير مسجل</p>:<><span><small>باقي عليه</small><strong>{N(x.left)}</strong></span><span className="a"><small>مبلغ السداد المبكر</small><strong>{N(x.half)}</strong></span><span className="r"><small>تحته يخسر المستثمر</small><strong>{N(x.min)}</strong></span></>}</div>)}
+      {hit.map(x=><div key={x.r.id}><span {...qmdBtn(()=>openDet(D=>D.contract(x.r.c)))}><b>{x.r.client}</b><small>عقد {x.r.num} · {qmrOppName(x.r.opp)}</small></span>{x.no?<p>النقدي غير مسجل</p>:<><span><small>باقي عليه</small><strong>{N(x.left)}</strong></span><span className="a"><small>أقل مبلغ للسداد المبكر</small><strong>{N(x.half)}</strong></span><span className="r"><small>تحته يخسر المستثمر</small><strong>{N(x.min)}</strong></span></>}</div>)}
       {nq&&!hit.length?<p>ما لقيت عقد قائم بهالاسم أو الرقم</p>:null}</div></QrxPn></>;
 }
 
@@ -14753,7 +14273,7 @@ const QFO_CSS=`.qfo{direction:rtl;display:grid;grid-template-columns:232px minma
 .qfo-e{background:#fff;border:1px dashed #d9c9a5;border-radius:13px;padding:26px;text-align:center;font-weight:800;color:#5b6472}.qfo .qlt-tg{font-size:12.5px}.qfo .qlt-tg.vio{background:#ebe6f8;color:#4d3b8c}
 @media(max-width:1300px) and (min-width:1101px){.qfo{grid-template-columns:204px minmax(0,1fr);gap:14px}.qfo-r,.qfo-c{grid-template-columns:minmax(150px,1fr) minmax(0,3.6fr) 150px;gap:10px}.qfo-g{grid-template-columns:50px 84px minmax(100px,1fr) 78px 74px 112px;gap:6px}}
 @media(max-width:1100px){.qfo{grid-template-columns:minmax(0,1fr);gap:12px}.qfo-m{position:static;max-height:none;padding:8px}.qfo .qfo-m .qfo-t{display:flex;font-size:18px;padding:8px 12px}.qfo-t small{display:block;font-size:12px;color:#aebccb;font-weight:700}.qfo-t u{text-decoration:none;font-size:14px;background:#e0b85c;color:#0b2138;border-radius:9px;padding:8px 12px;margin-inline-start:auto}
-.qfo-l{display:none}.op .qfo-l{display:grid;grid-template-columns:1fr 1fr;gap:7px;border-top:1px solid rgba(255,255,255,.18);margin-top:8px;padding-top:10px}.qfo .qfo-l button{min-height:46px;border:1px solid rgba(255,255,255,.16);font-size:14.5px}}
+.qfo-l{display:none}.qfm-op .qfo-l{display:grid;grid-template-columns:1fr 1fr;gap:7px;border-top:1px solid rgba(255,255,255,.18);margin-top:8px;padding-top:10px}.qfo .qfo-l button{min-height:46px;border:1px solid rgba(255,255,255,.16);font-size:14.5px}}
 @media(max-width:900px){.qfo-r{display:none}.qfo-c{grid-template-columns:minmax(0,1fr);gap:9px}.qfo-k{grid-template-columns:1fr 1fr;gap:8px}.qfo-k b{font-size:20px}.qfo .qfo-h h2{font-size:22px}.qfo-a{grid-template-columns:repeat(3,1fr)}.qfo .qfo-a button{padding:9px 2px}
 .qfo-g{grid-template-columns:1fr auto;gap:7px 8px;background:#fbf7ef;border-radius:11px;padding:10px 11px}.qfo-g+.qfo-g,.qfo-pv+.qfo-g{border:0;padding:10px 11px}.qfo-g .d small{display:inline-block;margin-inline-start:8px}.qfo-g .d:before{content:"القسط الجاي ";font-size:13.5px;color:#5b6472}.qfo-f .qpr-b{flex:1 1 auto}.qfo-f select{flex:1 1 40%}.qfo-g .c:before{content:"عقد "}.qfo-g .st{order:-1}.qfo-g .c{order:-2;font-size:15px}.qfo-g .d{grid-column:1/-1}.qfo-g .x{grid-column:1/-1;display:flex;justify-content:space-between}.qfo-g .x small{display:inline;font-size:13.5px;color:#5b6472}.qfo-w{grid-column:1/-1}.qfo button.wa{padding:11px}}
 .qfo-w{display:flex;align-items:center;justify-content:center;gap:4px;flex-wrap:wrap}.qfo-r,.qfo-c{grid-template-columns:minmax(200px,1.05fr) minmax(0,3.6fr) 98px}.qfo-c{padding:9px 12px}
@@ -14974,145 +14494,6 @@ function qoldPagesInvestor(g,rows,label){
     </tbody></table></QoldSheet>);
 }
 
-const QOLD_CSS=`
-.qold{direction:rtl;color:#0b2138;font-family:"IBM Plex Sans Arabic",Tajawal,Arial,sans-serif}.qold *{box-sizing:border-box}
-.qold-bar{background:#fff;border:1px dashed #b98a2c;border-radius:14px;padding:12px 16px;display:flex;align-items:center;gap:12px;font-size:16px;font-weight:700;margin-bottom:14px;flex-wrap:wrap}.qold-bar em{font-style:normal;background:#7a5a17;color:#fff;border-radius:20px;padding:3px 14px;font-size:14px}
-.qold button{font-family:inherit;cursor:pointer}
-.qold-sw{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}.qold .qold-sw button{background:#fff;border:1px solid #e0d3bd;border-radius:14px;padding:11px;font-size:19px;font-weight:800;color:#0b2138}.qold-sw small{display:block;font-size:14px;font-weight:600;color:#5a6b7d}.qold .qold-sw button.on{background:#0b2036;color:#eac46f}.qold-sw .on small{color:#d5dde5}
-.qold-k{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-bottom:14px}.qold-k>div{background:#fff;border:1px solid #e0d3bd;border-radius:14px;padding:12px 8px;text-align:center}.qold-k small{display:block;font-size:14.5px;font-weight:700}.qold-k b{display:block;font-size:26px;font-weight:900;line-height:1.5}.qold-k i{display:block;font-style:normal;font-size:13.5px;font-weight:600;color:#5a6b7d}.qold-k .w{border:2px solid #c8922a;background:#fffaf0}
-.qold .qold-q{width:100%;background:#fff;border:1.5px solid #cdb98f;border-radius:12px;padding:13px 16px;font:700 17px inherit;font-family:inherit;color:#0b2138;margin-bottom:12px}
-.qold-fl{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:center}.qold .qold-fl button,.qold .qold-fl select{background:#fff;border:1px solid #d9cab0;border-radius:22px;padding:8px 17px;font-size:15px;font-weight:700;color:#0b2138;font-family:inherit;max-width:100%}.qold .qold-fl button.on{background:#0b2036;color:#fff;border-color:#0b2036}
-.qold-tw{background:#fff;border:1px solid #e0d3bd;border-radius:14px;overflow:hidden}
-.qold .qold-t{width:100%;border-collapse:collapse;font-size:15.5px;background:#fff;margin:0}.qold .qold-t th{background:#0b2036!important;color:#fff!important;padding:11px 8px;font-weight:700;font-size:15px;text-align:center;border:0}.qold .qold-t td{padding:11px 8px;border:0;border-bottom:1px solid #eee4d3;text-align:center;font-weight:600;color:#0b2138;background:#fff}.qold .qold-t td.n{text-align:right;font-weight:800;padding-right:14px}.qold-t td.n small{display:block;color:#5a6b7d;font-weight:600;font-size:13.5px}.qold .qold-t tbody tr.go{cursor:pointer}.qold .qold-t tbody tr.go:hover td{background:#fbf6ec}.qold .qold-t td.r{color:#a5321f!important;font-weight:800!important}.qold .qold-t td.n{font-weight:800!important}.qold .qold-t tr.tot td{background:#f3ead8;font-weight:900;font-size:16.5px}
-.qold-tg{display:inline-block;border-radius:20px;padding:3px 13px;font-size:13.5px;font-weight:800;white-space:nowrap}.qold-tg.g{background:#e2f3e9;color:#1a6b41}.qold-tg.y{background:#fdf0cf;color:#7a5a17}.qold-tg.b{background:#e3ebf4;color:#1b4470}.qold-tg.r{background:#fbe3df;color:#9c2c1b}
-.qold-mc{display:none}.qold .qold-c{display:block;width:100%;text-align:right;background:#fff;border:1px solid #e0d3bd;border-radius:14px;padding:12px 14px;margin-bottom:9px;color:#0b2138;font-size:15px;font-weight:600}.qold-c b{font-size:17px;font-weight:800}.qold-c p{display:flex;justify-content:space-between;gap:8px;margin:7px 0 0;align-items:center;flex-wrap:wrap}.qold-c .r{color:#a5321f;font-weight:900;font-size:17px}
-.qold-bt{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap}.qold .qold-b{border-radius:12px;padding:11px 22px;font-weight:800;font-size:16px;background:#fff;border:1px solid #cdb98f;color:#0b2138}.qold .qold-b.p{background:#d8a63f;border-color:#d8a63f}.qold .qold-b.x{color:#9c2c1b;border-color:#e2b5ad}.qold .qold-b:disabled{opacity:.55}
-.qold-bx{background:#fff;border:1px solid #e0d3bd;border-radius:16px;overflow:hidden;margin-bottom:14px}.qold .qold-bx>h3{background:#0b2036!important;color:#fff!important;font-size:18px!important;padding:12px 18px!important;margin:0!important;font-weight:800;display:flex;gap:12px;align-items:center;flex-wrap:wrap;border:0!important}.qold-in{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:6px 14px 10px}.qold-in>div{padding:8px 6px;min-width:0}.qold-in small{display:block;color:#5a6b7d;font-size:14px;font-weight:700}.qold-in b{font-size:16.5px;font-weight:800;overflow-wrap:anywhere}.qold-in a{color:#0b4a8f}
-.qold-form{background:#fffaf0;border:2px solid #d8a63f;border-radius:16px;padding:14px 16px;margin-bottom:14px;display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}.qold-form label{font-size:14.5px;font-weight:800;display:block;flex:1 1 170px}.qold .qold-form input,.qold .qold-form select{display:block;width:100%;margin-top:5px;padding:11px;border:1px solid #cdb98f;border-radius:10px;font:700 17px inherit;font-family:inherit;background:#fff;color:#0b2138}
-.qold-more{text-align:center;padding:14px}.qold-mt{text-align:center;padding:34px 16px;font-size:17px;font-weight:700;color:#5a6b7d;background:#fff;border:1px solid #e0d3bd;border-radius:14px}.qold-h{font-size:18px!important;font-weight:900!important;margin:18px 2px 10px!important}
-.qold-end{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px;padding-top:14px;border-top:1px solid #e0d3bd;align-items:center;font-size:14px;font-weight:600;color:#5a6b7d}
-.qold .qold-kb{display:block;width:100%;background:#fff;border:1px solid #e0d3bd;border-radius:14px;padding:12px 8px;text-align:center;color:#0b2138;transition:none}.qold .qold-kb.w{border:2px solid #c8922a;background:#fffaf0}.qold .qold-kb:hover{border-color:#c8922a}.qold .qold-kb.on{background:#0b2036!important;border-color:#0b2036!important;color:#fff!important}.qold .qold-kb.on small,.qold .qold-kb.on b{color:#fff!important}.qold .qold-kb.on i{color:#eac46f!important}.qold .qold-kb:focus-visible{outline:3px solid #c8922a;outline-offset:2px}
-.qold-sb{padding:14px 18px 4px}.qold-pb{height:16px;border-radius:10px;background:#efc9c1;overflow:hidden}.qold-pb span{display:block;height:100%;background:#1a6b41}.qold-sb p{display:flex;justify-content:space-between;margin:8px 0;font-size:16px}.qold-sb b,.qold-sm b{font-weight:800}.qold-st .gr{color:#1a6b41!important;font-weight:800!important}.qold-st .r{color:#a5321f!important}.qold .qold-t tr.cu td{background:#fffaf0}.qold-sm{display:none}
-@media(max-width:1000px){.qold-k{grid-template-columns:repeat(3,minmax(0,1fr))}.qold-in{grid-template-columns:1fr 1fr}}
-@media(max-width:760px){.qold-st .qold-t{display:none!important}.qold-sm{display:block;padding:0 14px 12px}.qold-sm>div{border-top:1px solid #eee4d3;padding:10px 0}.qold-sm>div.tt{border-top:2px solid #0b2036}.qold-sm p{display:flex;justify-content:space-between;margin:5px 0 0;font-size:15.5px;font-weight:600}.qold-sm p b{font-size:17px}.qold-k{grid-template-columns:1fr 1fr;gap:9px}.qold-k b{font-size:21px}.qold-k .w{grid-column:span 2}.qold-list .qold-tw{display:none}.qold-list .qold-mc{display:block}.qold .qold-t{font-size:14px}.qold .qold-t th,.qold .qold-t td{padding:9px 4px}.qold .qold-b{flex:1 1 40%;padding:11px 8px;font-size:15px}.qold .qold-sw button{font-size:16px}.qold .qold-fl button,.qold .qold-fl select{padding:7px 12px;font-size:14px}}
-`;
-const QoldK=({l,v,s,w,on,go})=>{const x=<><small>{l}</small><b>{v}</b><i>{s||"\u00A0"}</i></>;return go?<button type="button" data-qe-manual="true" aria-pressed={!!on} className={"qold-kb"+(w?" w":"")+(on?" on":"")} onClick={go}>{x}</button>:<div className={w?"w":""}>{x}</div>;};
-// الإحصائية: المسدد كله مع المتبقي، للبرنامج المفتوح وللبرنامجين مع بعض
-function QoldStat({D,prog}){
-  const V=k=>({n:D[k].name,p:D[k].paid,r:qmrSum(D[k].live,r=>r.rem)}),a=V("m"),b=V("t"),t={n:"المجموع",p:a.p+b.p,r:a.r+b.r},c=prog==="m"?a:b,pc=x=>x.p+x.r>0?(Math.round(x.p/(x.p+x.r)*1000)/10)+"%":"0%";
-  const R=(x,cl)=><tr key={x.n} className={cl}><td className="n">{x.n}</td><td className="gr">{qmrN(x.p)}</td><td className="r">{qmrN(x.r)}</td><td>{qmrN(x.p+x.r)}</td><td>{pc(x)}</td></tr>;
-  return <div className="qold-bx qold-st"><h3>الإحصائية</h3><div className="qold-sb"><div className="qold-pb"><span style={{width:pc(c)}}/></div><p><b>المسدد {pc(c)}</b><b className="r">المتبقي {(100-parseFloat(pc(c))).toFixed(1).replace(".0","")}%</b></p></div>
-    <table className="qold-t"><thead><tr><th>البرنامج</th><th>المسدد</th><th>المتبقي</th><th>المسدد مع المتبقي</th><th>نسبة المسدد</th></tr></thead><tbody>{R(a,prog==="m"?"cu":"")}{R(b,prog==="t"?"cu":"")}{R(t,"tot")}</tbody></table>
-    <div className="qold-sm">{[a,b,t].map(x=><div key={x.n} className={x===t?"tt":x===c?"cu":""}><b>{x.n}</b><p><span>المسدد</span><b className="gr">{qmrN(x.p)}</b></p><p><span>المتبقي</span><b className="r">{qmrN(x.r)}</b></p><p><span>المسدد مع المتبقي</span><b>{qmrN(x.p+x.r)}</b></p></div>)}</div></div>;
-}
-const QoldTag=({r})=>{const s=qoldState(r);return <span className={"qold-tg "+s[0]}>{s[1]}</span>;};
-const QoldTel=({v})=>v?<a href={"tel:"+v}><bdi>{v}</bdi></a>:"—";
-
-const QOLD_P=[["العميل",r=>[r.name,r.gn?"الكفيل: "+r.gn+(r.gm?" · "+r.gm:""):""],"n"],["العقد",r=>r.no],["التاريخ",r=>qoldDate(r.date)],["النقدي",r=>+r.cash||0,"s"],["الإجمالي",r=>+r.tot||0,"s"],["المسدد",r=>+r.paid||0,"s"],["المتبقي",r=>r.moved&&!r.done?"لا ينحسب":+r.rem||0,"s"],["آخر سداد",r=>r.lastPay?qoldDate(r.lastPay):"—"],["الحالة",r=>qoldState(r)[1]],["الجوال",r=>r.mob]];
-function QoldRows({rows,onOpen}){
-  const [lim,setLim]=React.useState(50);React.useEffect(()=>setLim(50),[rows]);
-  if(!rows.length)return <div className="qold-mt">ما لقينا شي. جرّب جزء من الاسم أو الهوية أو الجوال أو رقم العقد.</div>;
-  const L=rows.slice(0,lim),rm=r=>r.moved&&!r.done?"لا ينحسب":qmrN(r.rem);
-  return <div className="qold-list"><div className="qold-tw"><table className="qold-t"><thead><tr><th>العميل</th><th>العقد</th><th>التاريخ</th><th>نقدي</th><th>الإجمالي</th><th>القسط</th><th>المسدد</th><th>المتبقي</th><th>آخر سداد</th><th>الحالة</th></tr></thead><tbody>
-      {L.map(r=><tr key={r.key} className="go" onClick={()=>onOpen(r.key)}><td className="n">{r.name}<small><bdi>{r.mob||"بدون جوال"}</bdi>{r.gn?" · الكفيل "+r.gn:""}</small></td><td>{r.no}</td><td>{qoldDate(r.date)}</td><td>{qmrN(r.cash)}</td><td>{qmrN(r.tot)}</td><td>{qmrN(r.inst)}</td><td>{qmrN(r.paid)}</td><td className="r">{rm(r)}</td><td>{r.lastPay?qoldDate(r.lastPay):"—"}</td><td><QoldTag r={r}/></td></tr>)}
-    </tbody></table></div>
-    <div className="qold-mc">{L.map(r=><button type="button" data-qe-manual="true" key={r.key} className="qold-c" onClick={()=>onOpen(r.key)}><b>{r.name}</b><p><span>عقد {r.no} · <bdi>{r.mob||"بدون جوال"}</bdi></span><QoldTag r={r}/></p>{r.gn?<p><span>الكفيل {r.gn}</span></p>:null}<p><span>الإجمالي {qmrN(r.tot)} · المسدد {qmrN(r.paid)}</span><span>المتبقي <span className="r">{rm(r)}</span></span></p></button>)}</div>
-    {rows.length>lim?<div className="qold-more"><button type="button" data-qe-manual="true" className="qold-b" onClick={()=>setLim(lim+100)}>عرض المزيد ({qmrN(rows.length-lim)} باقي)</button></div>:null}</div>;
-}
-
-function QoldPage({toast,owner}){
-  const [st,setSt]=React.useState({s:"load"}),[prog,setProg]=React.useState("m"),[tab,setTab]=React.useState("c"),[q,setQ]=React.useState(""),[flt,setFlt]=React.useState("act"),[file,setFile]=React.useState("");
-  const [stack,setStack]=React.useState([]),[pay,setPay]=React.useState(null),[busy,setBusy]=React.useState(""),[pv,setPv]=React.useState(null),[iq,setIq]=React.useState(""),[iflt,setIflt]=React.useState("act");
-  const inp=React.useRef(null),dq=React.useDeferredValue?React.useDeferredValue(q):q;
-  const load=()=>{setSt({s:"load"});qoldLoad(owner).then(d=>setSt(d?{s:"ok",...d}:{s:"empty"})).catch(e=>setSt({s:"err",e:(e&&e.message)||""}));};
-  React.useEffect(load,[owner]);
-  const D=React.useMemo(()=>st.s==="ok"?qoldIndex(st.raw,st.adds):null,[st]);
-  const cur=stack[stack.length-1]||null;
-  const push=v=>{setStack(s=>[...s,v]);setPay(null);window.scrollTo(0,0);},back=()=>{setStack(s=>s.slice(0,-1));setPay(null);window.scrollTo(0,0);};
-  const P=D&&D[prog];
-  const list=React.useMemo(()=>{if(!P)return [];let r=P.rows;if(file)r=r.filter(x=>x.file===file);
-    if(flt==="act")r=r.filter(x=>!x.done&&!x.moved&&x.paid>0);else if(flt==="np")r=r.filter(x=>!x.done&&!x.moved&&!(x.paid>0));else if(flt==="done")r=r.filter(x=>x.done);else if(flt==="paid")r=r.filter(x=>x.paid>0);else if(flt==="mv")r=r.filter(x=>x.moved&&!x.done);
-    if(dq.trim())return qoldSearch(r,dq);return [...r].sort((a,b)=>flt==="act"?b.lastPay-a.lastPay:flt==="paid"?b.paid-a.paid:(+b.no-+a.no));},[P,dq,flt,file]);
-  const other=React.useMemo(()=>D&&dq.trim()?qoldSearch(D[prog==="m"?"t":"m"].rows,dq).length:0,[D,dq,prog]);
-  const onQ=v=>{if(v.trim()&&!q.trim())setFlt("all");setQ(v);};
-  const lst=React.useRef(null),show=k=>{setTab("c");setFlt(k);setQ("");setFile("");setTimeout(()=>{const e=lst.current;if(e)window.scrollTo({top:Math.max(0,e.getBoundingClientRect().top+window.scrollY-(((document.querySelector(".q-appbar")||{}).offsetHeight||80)+12)),behavior:"smooth"});},60);};
-  const pick=p=>{setProg(p);setFile("");if(!q.trim())setFlt("act");};
-  const imp=e=>{const f=e.target.files&&e.target.files[0];e.target.value="";if(!f)return;setBusy("يقرأ الملف...");
-    f.text().then(t=>qoldImport(t,(i,n)=>setBusy("يحفظ "+i+" من "+n))).then(()=>{setBusy("");toast&&toast("انحفظت بيانات القديم");load();}).catch(x=>{setBusy("");alert("ما انحفظ: "+((x&&x.message)||"تأكد من الملف والإنترنت"));});};
-  const put=async(patch,msg)=>{setBusy("يحفظ...");try{await qoldCol().doc("old_pays").set(patch,{merge:true});const adds=await qoldReadAdds();setSt(s=>({...s,adds}));toast&&toast(msg);setBusy("");return true;}catch(e){setBusy("");alert("ما انحفظ: "+((e&&e.message)||"تأكد من الإنترنت"));return false;}};
-  const savePay=async r=>{const a=+qoldDig(pay.a).replace(/,/g,"");if(!(a>0)||!pay.d){alert("اكتب المبلغ والتاريخ");return;}
-    if(a>r.rem+0.5&&!window.confirm("المبلغ "+qmrN(a)+" أكبر من المتبقي "+qmrN(r.rem)+". تسجله؟"))return;
-    const id="p"+Date.now().toString(36);if(await put({m:{[id]:{p:r.pk,no:r.no,d:+pay.d.replace(/-/g,""),a,w:pay.w,at:new Date().toISOString()}}},"انسجل السداد"))setPay(null);};
-  const delPay=p=>{if(window.confirm("تحذف سداد "+qmrN(p.a)+" بتاريخ "+qoldDate(p.d)+"؟"))put({m:{[p.id]:null}},"انحذف السداد");};
-  const setDone=(r,v)=>{if(window.confirm(v?"تنهي عقد "+r.no+" ("+r.name+")؟ يصير المتبقي عليه صفر.":"ترجع عقد "+r.no+" مستمر؟"))put({st:{[r.key]:v?1:0}},v?"انتهى العقد":"رجع العقد مستمر");};
-  const exp=()=>{const u=URL.createObjectURL(new Blob([JSON.stringify({...st.raw,adds:st.adds})],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="نسخة_القديم_"+todayLocal()+".json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);};
-  const wa=r=>{const ph=(r.mob||"").replace(/\D/g,"");window.open("https://wa.me/"+(ph?qltWa(ph):"")+"?text="+encodeURIComponent(["السلام عليكم ورحمة الله وبركاته","عقدكم رقم "+r.no,"الإجمالي: "+qmrN(r.tot),"المسدد: "+qmrN(r.paid),"المتبقي: "+qmrN(r.rem),"",QRM_SIGN].join("\n")),"_blank");};
-  const B=p=><button type="button" data-qe-manual="true" {...p}/>;
-  const file$=<input ref={inp} type="file" accept=".json,application/json" style={{display:"none"}} onChange={imp}/>;
-  const wrap=x=><div className="qold"><style>{QMR_CSS}</style><style>{QOLD_CSS}</style>{file$}<div className="qold-bar"><em>لحاله</em>أرقام هذا القسم ما تدخل في الرئيسية ولا المحفظة ولا التقارير ولا الفرص.</div>{x}</div>;
-  if(st.s==="load")return wrap(<div className="qold-mt">يفتح بيانات القديم...</div>);
-  if(st.s==="err")return wrap(<div className="qold-mt">ما فتحت بيانات القديم. {st.e}<div className="qold-more">{B({className:"qold-b p",onClick:load,children:"جرّب مرة ثانية"})}</div></div>);
-  if(st.s==="empty"&&!owner)return wrap(<div className="qold-mt">بيانات القديم ما انضافت للحين. يستوردها صاحب المؤسسة من حسابه مرة وحدة، وبعدها تطلع هنا.</div>);
-  if(st.s==="empty")return wrap(<div className="qold-mt">باقي خطوة وحدة: استورد ملف بيانات البرنامجين. تسويها مرة وحدة بس.<div className="qold-more">{B({className:"qold-b p",disabled:!!busy,onClick:()=>inp.current&&inp.current.click(),children:busy||"استيراد ملف القديم"})}</div></div>);
-
-  if(cur&&cur.t==="c"){
-    const r=D[cur.k.split(":")[0]].rows.find(x=>x.key===cur.k),same=r.id?[].concat(D.m.rows,D.t.rows).filter(x=>x.id===r.id&&x.key!==r.key):[],lock=r.moved&&!r.done;
-    let run=r.paid;const PL=[...r.pays].reverse().map(p=>{const left=Math.max(0,r.tot-r.disc-run);run-=p.a;return {...p,left};});
-    const F=(l,v)=><div><small>{l}</small><b>{v||"—"}</b></div>;
-    return wrap(<>
-      <div className="qold-bt">
-        {!r.done&&!lock?B({className:"qold-b p",onClick:()=>setPay(pay?null:{a:String(Math.min(r.inst||r.rem,r.rem)||""),d:todayLocal(),w:"نقداً"}),children:"تسجيل سداد"}):null}
-        {B({className:"qold-b",onClick:()=>setPv({title:"كشف حساب "+r.name,pages:qoldPagesClient(r),fileName:"كشف_"+r.name.replace(/\s+/g,"_")+"_"+r.no+".pdf"}),children:"كشف حساب PDF"})}
-        {B({className:"qold-b",onClick:()=>wa(r),children:"واتساب"})}
-        {lock?null:B({className:"qold-b"+(r.done?"":" x"),disabled:!!busy,onClick:()=>setDone(r,!r.done),children:r.done?"رجّعه مستمر":"إنهاء العقد"})}
-        {B({className:"qold-b",onClick:back,children:"رجوع"})}
-      </div>
-      {pay?<div className="qold-form"><label>المبلغ<input inputMode="decimal" value={pay.a} onChange={e=>setPay({...pay,a:e.target.value})}/></label><label>تاريخ السداد<input type="date" value={pay.d} onChange={e=>setPay({...pay,d:e.target.value})}/></label><label>الطريقة<select value={pay.w} onChange={e=>setPay({...pay,w:e.target.value})}>{["نقداً","حوالة","استقطاع","شيك","ايداع"].map(w=><option key={w}>{w}</option>)}</select></label>{B({className:"qold-b p",disabled:!!busy,onClick:()=>savePay(r),children:busy||"حفظ السداد"})}{B({className:"qold-b",onClick:()=>setPay(null),children:"إلغاء"})}</div>:null}
-      {lock?<div className="qold-bar">هذا العقد موجود في البرنامج الجديد. متبقيه ما ينحسب هنا، وسداداته تسجلها هناك.</div>:null}
-      <div className="qold-k"><QoldK l="النقدي" v={qmrN(r.cash)} s={"الربح "+qmrN(r.prof)}/><QoldK l="الإجمالي" v={qmrN(r.tot)} s={r.disc?"خصم "+qmrN(r.disc):""}/><QoldK l="القسط" v={qmrN(r.inst)}/><QoldK l="المسدد" v={qmrN(r.paid)} s={r.pays.length+" سداد"}/><QoldK w l="المتبقي" v={lock?"في الجديد":qmrN(r.rem)} s={r.done?"العقد منتهي":""}/></div>
-      <div className="qold-bx"><h3>عقد {r.no} من {D[r.pk].name} <QoldTag r={r}/></h3><div className="qold-in">
-        {F("العميل",r.name)}{F("الهوية",r.id)}{F("الجوال",<QoldTel v={r.mob}/>)}{F("هاتف ثاني",<QoldTel v={r.tel}/>)}{F("العمل",r.work)}{F("العنوان",r.addr)}{F("تاريخ العقد",qoldDateH(r.date))}{F("المستثمر",r.fname+" · ملف "+r.file)}
-        {F("أول قسط",r.first?qoldDateH(r.first):"")}{F("آخر قسط",r.last?qoldDateH(r.last):"")}{F("السلعة",r.type)}{F("الكمية",r.qty?qmrN(r.qty):"")}</div></div>
-      <div className="qold-bx"><h3>الكفيل</h3><div className="qold-in">{F("الاسم",r.gn||"بدون كفيل")}{F("الهوية",r.gid)}{F("الجوال",<QoldTel v={r.gm}/>)}{F("العمل",r.gw)}</div></div>
-      <h3 className="qold-h">كل السدادات ({r.pays.length})</h3>
-      {PL.length?<div className="qold-tw"><table className="qold-t"><thead><tr><th>تاريخ السداد</th><th>المبلغ</th><th>الطريقة</th><th>المتبقي بعده</th></tr></thead><tbody>{PL.map((p,i)=><tr key={p.id||i}><td>{qoldDate(p.d)}</td><td>{qmrN(p.a)}</td><td>{p.w||"—"}{p.mine?<> {B({className:"qold-b x",style:{padding:"3px 10px",fontSize:13,marginRight:8},disabled:!!busy,onClick:()=>delPay(p),children:"حذف"})}</>:null}</td><td>{qmrN(p.left)}</td></tr>)}</tbody></table></div>:<div className="qold-mt">ما فيه أي سداد مسجل على هذا العقد.</div>}
-      {same.length?<><h3 className="qold-h">عقود ثانية لنفس العميل ({same.length})</h3><QoldRows rows={same} onOpen={k=>push({t:"c",k})}/></>:null}
-      {pv?<QmrViewer ids={[]} ctx={{fileName:pv.fileName}} pages={pv.pages} title={pv.title} onClose={()=>setPv(null)}/>:null}
-    </>);
-  }
-  if(cur&&cur.t==="i"){
-    const g=D[cur.pk].inv.find(x=>x.file===cur.f),rows=g.rows.filter(r=>iflt==="all"||(iflt==="paid"?r.paid>0:!r.done&&!r.moved)).sort((a,b)=>(iflt==="paid"?b.paid-a.paid:b.rem-a.rem)||(+b.no-+a.no)),lab=iflt==="all"?"كل العقود":iflt==="paid"?"العقود اللي عليها سدادات":"العقود المستمرة";
-    return wrap(<>
-      <div className="qold-bt">{B({className:"qold-b p",disabled:!rows.length,onClick:()=>{if(rows.length>300&&!window.confirm("الكشف فيه "+rows.length+" عقد وياخذ وقت لين يجهز. تكمل؟"))return;setPv({title:"كشف "+g.name,pages:qoldPagesInvestor(g,rows,lab),fileName:"كشف_"+g.name.replace(/\s+/g,"_")+".pdf"});},children:"كشف المستثمر PDF"})}{B({className:"qold-b",onClick:back,children:"رجوع"})}</div>
-      <div className="qold-bx"><h3>{g.name} · ملف {g.file} · {D[cur.pk].name}</h3></div>
-      <div className="qold-k"><QoldK l="العقود" on={iflt==="all"} go={()=>setIflt("all")} v={qmrN(g.n)} s={qmrN(g.act)+" مستمرة"+(g.moved?" · "+g.moved+" في الجديد":"")}/><QoldK l="النقدي" v={qmrN(g.cash)}/><QoldK l="الإجمالي" v={qmrN(g.tot)} s={"الربح "+qmrN(g.prof)}/><QoldK l="المسدد" on={iflt==="paid"} go={()=>setIflt("paid")} v={qmrN(g.paid)} s={qmrN(g.rows.filter(r=>r.paid>0).length)+" عقد عليها سدادات"}/><QoldK w l="المتبقي على جميع الزباين" on={iflt==="act"} go={()=>setIflt("act")} v={qmrN(g.rem)} s="على العقود المستمرة"/></div>
-      <div className="qold-fl">{B({className:iflt==="act"?"on":"",onClick:()=>setIflt("act"),children:"المستمرة "+qmrN(g.act)})}{B({className:iflt==="all"?"on":"",onClick:()=>setIflt("all"),children:"كل العقود "+qmrN(g.n)})}{B({className:iflt==="paid"?"on":"",onClick:()=>setIflt("paid"),children:"عليها سدادات "+qmrN(g.rows.filter(r=>r.paid>0).length)})}</div>
-      {rows.length?<QoldRows rows={rows} onOpen={k=>push({t:"c",k})}/>:<div className="qold-mt">ما عليه عقود مستمرة. اضغط «كل العقود» تشوف المنتهية.</div>}
-      {pv?<QmrViewer ids={[]} ctx={{fileName:pv.fileName}} pages={pv.pages} title={pv.title} onClose={()=>setPv(null)}/>:null}
-    </>);
-  }
-  const wr=qmrSum(P.wp,r=>r.rem),nr=qmrSum(P.np,r=>r.rem);
-  const iL=P.inv.filter(g=>!iq.trim()||qoldNorm(g.name+" "+g.file).includes(qoldNorm(iq))),it=k=>qmrSum(iL,k);
-  return wrap(<>
-    <div className="qold-sw">{["m","t"].map(k=><React.Fragment key={k}>{B({className:prog===k?"on":"",onClick:()=>pick(k),children:<>{D[k].name}<small>{qmrN(D[k].rows.length)} عقد</small></>})}</React.Fragment>)}</div>
-    <div className="qold-k">{[["all","كل العقود",qmrN(P.rows.length),P.moved?P.moved+" منها في الجديد":qmrN(P.live.length)+" منها مستمرة"],["done","المنتهية",qmrN(P.done),"المتبقي عليها 0"],["paid","المسدد",qmrN(P.paid),qmrN(P.payers)+" عقد عليها سدادات"],["act","المتبقي على المستمرة",qmrN(wr),P.wp.length+" عقد عليها سدادات"],["np","مستمرة بدون أي سداد",qmrN(nr),P.np.length+" عقد"]].map(([k,l,v,x])=><QoldK key={k} w={k==="np"} l={l} v={v} s={x} on={tab==="c"&&flt===k} go={()=>show(k)}/>)}</div>
-    <QoldStat D={D} prog={prog}/>
-    <div className="qold-fl" ref={lst}>{B({className:tab==="c"?"on":"",onClick:()=>setTab("c"),children:"العقود"})}{B({className:tab==="i"?"on":"",onClick:()=>setTab("i"),children:"المستثمرين"})}</div>
-    {tab==="c"?<>
-      <input className="qold-q" type="search" value={q} onChange={e=>onQ(e.target.value)} placeholder="ابحث بالاسم أو الهوية أو الجوال أو الكفيل أو رقم العقد"/>
-      <div className="qold-fl">{[["all","الكل",P.rows.length],["act","مستمر",P.wp.length],["np","بدون أي سداد",P.np.length],["done","منتهي",P.done],["paid","عليها سدادات",P.payers]].concat(P.moved?[["mv","موجود في الجديد",P.moved]]:[]).map(([k,l,n])=><React.Fragment key={k}>{B({className:flt===k?"on":"",onClick:()=>setFlt(k),children:l+" "+qmrN(n)})}</React.Fragment>)}
-        <select value={file} onChange={e=>setFile(e.target.value)} aria-label="المستثمر"><option value="">كل المستثمرين</option>{P.inv.map(g=><option key={g.file} value={g.file}>{g.name+" · ملف "+g.file}</option>)}</select></div>
-      {dq.trim()?<div className="qold-fl"><b>لقينا {qmrN(list.length)} عقد</b>{other?B({onClick:()=>{setProg(prog==="m"?"t":"m");setFile("");setFlt("all");},children:"و"+qmrN(other)+" في "+D[prog==="m"?"t":"m"].name+" ←"}):null}</div>:null}
-      {list.length?<div className="qpr-r"><QprBtn cls="d" t="طباعة القائمة" go={()=>qprOpen({t:D[prog].name,sc:[({all:"الكل",act:"مستمر",np:"بدون أي سداد",done:"منتهي",paid:"عليها سدادات",mv:"موجود في الجديد"})[flt],file?(P.inv.find(g=>g.file===file)||{}).name:"",dq.trim()?"بحث: "+dq.trim():""].filter(Boolean).join(" · "),secs:[{h:"العقود",cols:QOLD_P,rows:list}]})}/></div>:null}
-      <QoldRows rows={list} onOpen={k=>push({t:"c",k})}/></>
-    :<><input className="qold-q" type="search" value={iq} onChange={e=>setIq(e.target.value)} placeholder="ابحث باسم المستثمر أو رقم ملفه"/><div className="qpr-r"><QprBtn cls="d" t="طباعة المستثمرين" dis={!iL.length} go={()=>qprOpen({t:D[prog].name+" · المستثمرين",secs:[{h:"المستثمرين",u:"ملف",cols:[["المستثمر",g=>g.name,"n"],["الملف",g=>g.file],["العقود",g=>g.n,"s"],["المستمرة",g=>g.act,"s"],["النقدي",g=>+g.cash||0,"s"],["الأرباح",g=>+g.prof||0,"s"],["المسدد",g=>+g.paid||0,"s"],["المتبقي",g=>+g.rem||0,"s"]],rows:iL}]})}/></div>
-      <div className="qold-list"><div className="qold-tw"><table className="qold-t"><thead><tr><th>المستثمر</th><th>الملف</th><th>العقود</th><th>المستمرة</th><th>النقدي</th><th>الأرباح</th><th>المسدد</th><th>المتبقي على الزباين</th></tr></thead><tbody>
-        {iL.map(g=><tr key={g.file} className="go" onClick={()=>{setIflt("act");push({t:"i",pk:prog,f:g.file});}}><td className="n">{g.name}</td><td>{g.file}</td><td>{qmrN(g.n)}</td><td>{qmrN(g.act)}</td><td>{qmrN(g.cash)}</td><td>{qmrN(g.prof)}</td><td>{qmrN(g.paid)}</td><td className="r">{qmrN(g.rem)}</td></tr>)}
-        <tr className="tot"><td className="n">المجموع</td><td></td><td>{qmrN(it(g=>g.n))}</td><td>{qmrN(it(g=>g.act))}</td><td>{qmrN(it(g=>g.cash))}</td><td>{qmrN(it(g=>g.prof))}</td><td>{qmrN(it(g=>g.paid))}</td><td>{qmrN(it(g=>g.rem))}</td></tr></tbody></table></div>
-        <div className="qold-mc"><div className="qold-c"><b>المجموع</b><p><span>{qmrN(it(g=>g.act))} عقد مستمر</span><span>المتبقي <span className="r">{qmrN(it(g=>g.rem))}</span></span></p></div>{iL.map(g=><button type="button" data-qe-manual="true" key={g.file} className="qold-c" onClick={()=>{setIflt("act");push({t:"i",pk:prog,f:g.file});}}><b>{g.name}</b><p><span>ملف {g.file} · {qmrN(g.n)} عقد · {qmrN(g.act)} مستمر</span><span>المتبقي <span className="r">{qmrN(g.rem)}</span></span></p></button>)}</div></div></>}
-    {owner?<div className="qold-end">{B({className:"qold-b",onClick:exp,children:"نسخة احتياطية للقديم"})}{B({className:"qold-b",disabled:!!busy,onClick:()=>{if(window.confirm("تستبدل بيانات القديم بملف جديد؟ السدادات اللي سجلتها هنا تبقى."))inp.current&&inp.current.click();},children:busy||"استيراد ملف من جديد"})}<span>القسم يطلع لكل الحسابات، وهذي الأزرار لك أنت بس. بيانات القديم ما تدخل في النسخة الاحتياطية العادية.</span></div>:null}
-  </>);
-}
 
 // زر «خيارات» واحد لكل سطر
 function QcnOpts({items}){
@@ -15628,7 +15009,7 @@ function QP2Indicators({E,part,onOpen,onClose,onUndo,onPrint,monthClose,stmt}){
 }
 
 // ═══ العمود الكحلي المشترك (25/12/2026): المالية والعقود بنفس الشكل. menu=[المفتاح، الاسم، الرقم، هل هو مبلغ، بالسالب] ═══
-function QfnShell({name,cls,menu,view,onPick,children}){
+function QfnShell({name,cls,menu,view,onPick,children,ic=""}){
   const [open,setOpen]=useState(false);
   // العين: تخفي الأرقام على الشاشة بس، والبيانات ما تتغير. تبقى على آخر اختيار
   const [hide,setHide]=useState(()=>{try{return localStorage.getItem("qfn_hide")==="1";}catch(e){return false;}});
@@ -15645,11 +15026,203 @@ function QfnShell({name,cls,menu,view,onPick,children}){
   const cur=menu.find(m=>m[0]===view)||menu[0];
   const pick=k=>{onPick(k);setOpen(false);try{window.scrollTo({top:0});}catch(e){}};
   return <div ref={root} className={"qfo qfn qp2 "+cls+(hide?" hid":"")}><style>{QFO_CSS}</style><style>{QP2_CSS}</style><style>{QSUP_CSS}</style><style>{QFN_CSS}</style><i className="zpb" aria-hidden="true" style={{position:"absolute",width:100,height:0,visibility:"hidden"}}/>
-    <nav className={"qfo-m"+(open?" op":"")} aria-label={"صفحات "+name}><button type="button" data-qe-manual="true" className="qfo-t" aria-expanded={open} onClick={()=>setOpen(!open)}><span><small>{name}</small>{cur[1]}</span><u>{open?"إغلاق":"كل الصفحات"}</u></button>
+    <nav className={"qfo-m"+(open?" qfm-op":"")} aria-label={"صفحات "+name}><button type="button" data-qe-manual="true" className="qfo-t" aria-expanded={open} onClick={()=>setOpen(!open)}><span><small>{name}</small>{cur[1]}</span><u>{open?"إغلاق":"كل الصفحات"}</u></button>
       <button type="button" data-qe-manual="true" className="eye" aria-pressed={hide} aria-label={hide?"إظهار الأرقام":"إخفاء الأرقام"} title={hide?"إظهار الأرقام":"إخفاء الأرقام"} onClick={eye}><span className="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/>{hide?<path d="M4 20L20 4"/>:null}</svg></span><b>{hide?"إظهار الأرقام":"إخفاء الأرقام"}</b></button>
-      <div className="qfo-l vip">{menu.map(m=><button type="button" data-qe-manual="true" key={m[0]} aria-current={view===m[0]?"page":undefined} className={view===m[0]?"on":""} onClick={()=>pick(m[0])}><span className="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={QFN_IC[m[0]]}/></svg></span><span className="tx"><b>{m[1]}</b>{m[2]?<strong className={m[4]?"neg":""}><bdi>{m[2]}</bdi>{m[3]?<QRiyal/>:null}</strong>:null}</span></button>)}</div></nav>
+      <div className="qfo-l vip">{menu.map(m=><button type="button" data-qe-manual="true" key={m[0]} aria-current={view===m[0]?"page":undefined} className={view===m[0]?"on":""} onClick={()=>pick(m[0])}><span className="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={QFN_IC[ic+m[0]]}/></svg></span><span className="tx"><b>{m[1]}</b>{m[2]?<strong className={m[4]?"neg":""}><bdi>{m[2]}</bdi>{m[3]?<QRiyal/>:null}</strong>:null}</span></button>)}</div></nav>
     <div className="qfo-b">{children}</div>
   </div>;
+}
+// ═══ الإعدادات بنفس عمود الصفحات (25/12/2026). النسب ويوم الدورة وقيمها المحفوظة ما تغيرت ═══
+Object.assign(QFN_IC,{bk:"M12 3.500v11M7.500 10.500l4.500 4.500 4.500-4.500M4 16v4.500h16V16",pct:"M6 18L18 6M7.500 5a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5M16.500 14a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5",box:"M4 8h16v12H4zM4 8l2-4h12l2 4M9.500 12.500h5",org:"M4 21V9l8-5 8 5v12M9 21v-6h6v6M8 11.500h.01M16 11.500h.01",act:"M12 4a8 8 0 1 0 8 8M12 7.500V12l3 2M20 4v4.500h-4.500",pin:"M6 11h12v10H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3M12 15v2.500",pvt:"M6 3h12v18H6zM9 3v18M12 8h3"});
+const QSET_CSS=`
+.qset .pn>header{align-items:center}.qset .g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:stretch}.qset .g2>.pn{margin:0 0 18px;display:flex;flex-direction:column}
+.qset .f{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:end}.qfn.qset .pn>header .md{width:44px;height:44px;margin:0;color:#f3d489}.qfn.qset .pn>.bt{width:100%;margin-top:18px}.qset .f.v{grid-template-columns:minmax(0,1fr)}.qset .f label{display:block;min-width:0;font-size:15px;font-weight:800;color:#6b5a35}
+.qfn.qset .f input{display:block;box-sizing:border-box;width:100%;height:56px;margin-top:7px;padding:0 18px;border:1px solid #ddcda6!important;border-radius:14px!important;background:#fff!important;color:#0b2138!important;font:inherit;font-size:20px;font-weight:900;font-variant-numeric:tabular-nums}.qfn.qset .f input:focus{outline:2px solid #c8922a}.qfn.qset .f input.ln{font-size:15px;font-weight:700;direction:ltr;text-align:left}.qfn.qset .f input.pw{letter-spacing:8px;text-align:center}
+.qfn.qset .bt{all:unset;box-sizing:border-box;cursor:pointer;height:56px;padding:0 34px;display:inline-grid;place-items:center;border-radius:14px;font-family:inherit;font-size:17px;font-weight:900;color:#0b1d2d;background:linear-gradient(135deg,#f6dfa0,#d3a03a);border:1px solid #c8922a;box-shadow:0 8px 18px rgba(200,146,42,.26);text-align:center}.qfn.qset .bt.o{background:#fff;box-shadow:none}.qfn.qset .bt.r{background:#fff;border-color:#c5564b;color:#a5281d;box-shadow:none}.qfn.qset .bt:hover{filter:brightness(1.04)}.qfn.qset .bt:focus-visible,.qfn.qset label.bt:focus-within{outline:3px solid #0b2138;outline-offset:2px}.qset label.bt input{position:absolute;opacity:0;width:1px;height:1px}
+.qset .bts{display:flex;gap:12px;flex-wrap:wrap;margin-top:18px}.qset .bts .bt{flex:1 1 150px}.qset .sg{display:flex;margin-bottom:18px}.qset .sg button{flex:1 1 auto;text-align:center;font-size:15.500px;padding:11px 10px}
+.qset .em{display:grid;justify-items:center;align-content:center;gap:16px;flex:1;padding:14px 0 6px}.qset .em .md{width:92px;height:92px}.qset .em b{font-size:20px;font-weight:900;color:#0b2138;text-align:center}.qset .em .bt{min-width:230px}
+.qset .rc .nm i.n,.qset .rc td i.n{font-style:normal}.qset .rc.tt .cd .nm b{font-size:16.500px;line-height:1.5}
+.qset .pv0>div>button:first-child{display:none!important}
+.qfn.hid.qset .f input:not(.pw):not(:focus),.qfn.hid.qset .rc i.n{filter:blur(8px)}
+.qset-lk{min-height:calc(100vh - 210px);display:grid;place-items:center;padding:24px 12px}.qset-lk form{box-sizing:border-box;position:relative;overflow:hidden;width:min(460px,100%);padding:44px 40px 40px;border-radius:26px;text-align:center;color:#fff;border:1px solid rgba(224,184,92,.6);background:repeating-radial-gradient(circle at 0 100%,transparent 0 26px,rgba(224,184,92,.07) 26px 27px),linear-gradient(140deg,#12355a,#0a2038 52%,#061423);box-shadow:0 26px 60px rgba(7,24,41,.35)}.qset-lk form:after{content:"";position:absolute;inset:auto 0 0;height:4px;background:linear-gradient(90deg,#8d6217,#f6dfa0 50%,#c8922a)}
+.qset-lk .ic{display:grid;place-items:center;width:104px;height:104px;margin:0 auto 20px;border-radius:50%;color:#0b2138;background:linear-gradient(135deg,#fbecc0,#c8922a);box-shadow:0 12px 30px rgba(0,0,0,.4),0 0 0 8px rgba(240,207,126,.12)}.qset-lk .ic svg{width:52px;height:52px}.qset-lk h2{margin:0 0 22px;font-size:27px;font-weight:900;color:#fff}.qset-lk h2:before,.qset-lk h2:after{content:none!important;display:none!important}
+.qset-lk form input{box-sizing:border-box;display:block;width:100%;height:64px;border:1px solid rgba(240,207,126,.55)!important;border-radius:16px!important;background:#0c2745!important;color:#f6dfa0!important;font:inherit;font-size:28px;font-weight:900;letter-spacing:12px;text-align:center}.qset-lk form input:focus{outline:2px solid #f0cf7e}.qset-lk form.er input{border-color:#ff9d90!important}.qset-lk p{margin:12px 0 0;font-size:15px;font-weight:800;color:#ffb3a8}.qset-lk form button{all:unset;box-sizing:border-box;cursor:pointer;width:100%;height:60px;margin-top:16px;display:grid;place-items:center;border-radius:16px;font-family:inherit;font-size:19px;font-weight:900;color:#0b1d2d;background:linear-gradient(135deg,#f6dfa0,#d3a03a)}.qset-lk form button:focus-visible{outline:3px solid #fff}
+@media(max-width:1100px){.qset .g2{grid-template-columns:minmax(0,1fr);gap:0}}
+@media(max-width:900px){.qset .f{grid-template-columns:minmax(0,1fr)}.qset .bts .bt{flex:1 1 130px;padding:0 12px}.qset .sg button{padding:10px 6px;font-size:14px}.qset-lk{min-height:60vh}.qset-lk form{padding:34px 22px 30px}}
+`;
+const QsetIc=({k})=><span className="md"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.600" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={QFN_IC[k]}/></svg></span>;
+// نص الحركة بدون «#»، والمبالغ في وسم لحالها عشان العين تخفيها (رقم العقد يبقى ظاهر)
+const qsetTx=t=>String(t||"").replace(/#undefined( — )?/g,"").replace(/#/g,"").trim();
+const qsetNum=(t,money)=>{const L=qsetTx(t).split(/(\d[\d,]*)/);return L.map((x,i)=>i%2&&(x.includes(",")||money&&!/عقد\s*$/.test(L[i-1]))?<i className="n" key={i}>{x}</i>:x);};
+// ◆ رقم سري واحد لكل الأجهزة: محفوظ مشفر في Firebase (qima/settings_pin)، والجهاز يحتفظ بنسخة منه إذا انقطع النت
+const qpinHash=async p=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(p+"qima_salt_2024")))).map(b=>b.toString(16).padStart(2,"0")).join("");
+const qpinWait=(pr,ms)=>Promise.race([pr,new Promise((_,no)=>setTimeout(()=>no(new Error("timeout")),ms))]);
+const qpinDoc=()=>{if(!window._fbReady||!window._fbDB)throw new Error("offline");return window._fbDB.collection("qima").doc("settings_pin");};
+const qpinGet=async()=>{let v=null;try{v=localStorage.getItem("qimma_settings_pin");}catch(e){}
+  try{const d=await qpinWait(qpinDoc().get(),6000);if(!d.exists)return v||"1234";const h=JSON.parse(d.data().payload).h;if(!/^[0-9a-f]{64}$/.test(h))return v;try{localStorage.setItem("qimma_settings_pin",h);}catch(e){}return h;}catch(e){return v;}};
+// يرجع true إذا صحيح، false إذا خطأ، null إذا الجهاز جديد وما قدر يوصل للرقم
+const qpinCheck=async p=>{const v=await qpinGet();return v==null?null:v.length===64?(await qpinHash(p))===v:p===v;};
+const qpinSet=async p=>{const h=await qpinHash(p);await qpinWait(qpinDoc().set({payload:JSON.stringify({h}),updatedAt:new Date().toISOString()}),8000);try{localStorage.setItem("qimma_settings_pin",h);}catch(e){}};
+function SettingsPage({settings,onSave,toast,exportBackup,importBackup,payments,dailyOpen,setDailyOpen,contracts,gsWrite,saveLS,loadLS,activity}){
+  const ls=(k,d)=>{try{return localStorage.getItem(k)||d;}catch(e){return d;}},say=(m,t)=>toast&&toast(m,t);
+  const own=useQmrOwner(),[pb,setPb]=useState(false),[inp,setInp]=useState(""),[open,setOpen]=useState(false),[bad,setBad]=useState(false),[np,setNp]=useState(""),[np2,setNp2]=useState("");
+  const [tab,setTab]=useState("org"),[af,setAf]=useState("all"),[aq,setAq]=useState(""),[am,setAm]=useState(60);
+  const S=settings||{},D=dailyOpen&&typeof dailyOpen==="object"&&!Array.isArray(dailyOpen)?dailyOpen:{},base=D.__base&&typeof D.__base==="object"?D.__base:null;
+  const [rt,setRt]=useState({inst:String(+S.inst||0),acc:String(+S.acc||0)});
+  const [bx,setBx]=useState({amount:base?String(+base.amount||0):"",date:base&&base.date||todayLocal()});
+  const [og,setOg]=useState({regNum:S.regNum||"1131041762",mgr:ls("qimma_mgr_phone","")});
+  const [ml,setMl]=useState({backupEmail:S.backupEmail||"",backupScriptUrl:S.backupScriptUrl||""}),[busy,setBusy]=useState(false),[last,setLast]=useState(()=>+ls("qimma_last_auto_backup",0)||0);
+  // التعديل من جهاز ثاني يوصل هنا
+  React.useEffect(()=>{setRt({inst:String(+S.inst||0),acc:String(+S.acc||0)});},[S.inst,S.acc]);
+  React.useEffect(()=>{setMl({backupEmail:S.backupEmail||"",backupScriptUrl:S.backupScriptUrl||""});},[S.backupEmail,S.backupScriptUrl]);
+  React.useEffect(()=>{setOg(o=>({...o,regNum:S.regNum||"1131041762"}));},[S.regNum]);
+  React.useEffect(()=>{if(base)setBx({amount:String(+base.amount||0),date:base.date||todayLocal()});},[base&&base.amount,base&&base.date]);
+  const enter=async e=>{e.preventDefault();if(pb)return;setPb(true);const ok=await qpinCheck(inp);setPb(false);setInp("");setBad(ok===null?"net":!ok);if(ok)setOpen(true);};
+  if(!open)return <div className="qset-lk"><style>{QSET_CSS}</style><form className={bad?"er":""} onSubmit={enter}><span className="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.600" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={QFN_IC.pin}/></svg></span><h2>الإعدادات</h2>
+    <input type="password" inputMode="numeric" maxLength={8} autoFocus autoComplete="off" aria-label="الرقم السري" value={inp} onChange={e=>{setInp(e.target.value);setBad(false);}}/>{bad?<p role="alert">{bad==="net"?"تأكد من النت وجرب مرة ثانية":"الرقم السري خطأ"}</p>:null}<button type="submit" data-qe-manual="true">دخول</button></form></div>;
+  const M=qp2Money,put=o=>onSave(p=>({...(p||{}),...o}));
+  const savePin=async()=>{if(np.length<4)return say("الرقم السري لازم 4 خانات على الأقل","error");if(np!==np2)return say("الرقم السري غير متطابق","error");if(pb)return;setPb(true);try{await qpinSet(np);setNp("");setNp2("");say("تم تغيير الرقم السري على كل الأجهزة");}catch(e){say("ما تأكد الحفظ، تأكد من النت وجرب مرة ثانية","error");}setPb(false);};
+  const saveRates=()=>{const a=parseFloat(rt.inst),b=parseFloat(rt.acc);if(!(a>=0)||!(b>=0)||a+b>100)return say("راجع النسب","error");if(a===(+S.inst||0)&&b===(+S.acc||0))return say("ما تغير شي");
+    if(!window.confirm("الرئيس التنفيذي: "+(+S.inst||0)+"% تصير "+a+"%\nالمدير المباشر: "+(+S.acc||0)+"% تصير "+b+"%\n\nالنسب تنحسب على كل العقود القديمة والجديدة، وتتغير معها أرصدة الفرص والتقارير. متأكد؟"))return;put({inst:a,acc:b});say("تم حفظ النسب");};
+  const saveBase=()=>{const a=parseFloat(bx.amount);if(isNaN(a))return say("أدخل مبلغاً صحيحاً","warn");if(!bx.date)return say("اختر التاريخ","warn");
+    if(!window.confirm("رصيد بداية الصندوق: "+NUM(a)+"\nمن تاريخ: "+qltShowDate(bx.date)+"\n\nرصيد دفتر اليومية يتغير معه. متأكد؟"))return;setDailyOpen(p=>({...(p&&typeof p==="object"&&!Array.isArray(p)?p:{}),__base:{date:bx.date,amount:a}}));say("تم الحفظ");};
+  const saveOrg=()=>{put({regNum:og.regNum.trim()});try{localStorage.setItem("qimma_mgr_phone",og.mgr.trim());}catch(e){}say("تم الحفظ");};
+  const send=async()=>{if(!ml.backupEmail||!ml.backupScriptUrl)return say("حدد الإيميل ورابط الإرسال أولاً","error");setBusy(true);
+    try{const out={};Object.keys(localStorage).forEach(k=>{if(k.indexOf("qimma_")===0){try{out[k]=JSON.parse(localStorage.getItem(k));}catch(e){out[k]=localStorage.getItem(k);}}});
+      const r=await (await fetch(ml.backupScriptUrl,{method:"POST",headers:{"Content-Type":"text/plain"},body:JSON.stringify({email:ml.backupEmail,backup:{_backup:"qima",_date:new Date().toISOString(),data:out}})})).json();
+      if(r.success){const n=Date.now();localStorage.setItem("qimma_last_auto_backup",String(n));setLast(n);say("وصلت النسخة لإيميلك");}else say("فشل الإرسال: "+(r.error||"خطأ"),"error");}catch(e){say("تعذر الإرسال","error");}setBusy(false);};
+  const restore=e=>{const f=e.target.files&&e.target.files[0];if(f&&window.confirm("سيتم استبدال كل البيانات الحالية بالنسخة المستوردة. متأكد؟"))importBackup(f);e.target.value="";};
+  const dt=n=>{const d=new Date(n),z=x=>String(x).padStart(2,"0");return {d:z(d.getDate())+"/"+z(d.getMonth()+1),t:(d.getHours()%12||12)+":"+z(d.getMinutes())+(d.getHours()<12?" ص":" م")};};
+  const A=_arr(activity),kind=a=>/حذف/.test(a.action)?"del":/سداد|تسجيل جماعي/.test(a.action)?"pay":/عقد|عقود/.test(a.entity+" "+a.action)?"con":"oth",cnt=k=>A.filter(a=>kind(a)===k).length;
+  const q=qltNorm(aq.replace(/#/g,"")),L=A.filter(a=>(af==="all"||kind(a)===af)&&(!q||qltNorm(qsetTx(a.detail)+" "+a.action+" "+a.user).includes(q))),who=u=>String(u||"").split("@")[0],tm=t=>{const m=/^(\d+)\/(\d+)\/(\d+) (.+)$/.exec(t||"");return m?m[3]+"/"+m[2]+"/"+m[1]+" "+m[4]:t;};
+  const pv=(()=>{try{return JSON.parse(ls("qimma_pvt_loans","[]")).length>0;}catch(e){return false;}})();
+  const l=last?dt(last):null,inst=+S.inst||0,acc=+S.acc||0;
+  const MENU=[["org","المؤسسة",base?M(+base.amount||0):"",1,(base&&+base.amount<0)||false],["bk","النسخ الاحتياطي",l?l.d:""],["act","سجل النشاط",NUM(A.length)]].concat(pv?[["pvt","الدفتر الخاص",""]]:[]);
+  const B=({f,c,children,dis})=><button type="button" data-qe-manual="true" className={"bt"+(c?" "+c:"")} disabled={dis} onClick={f}>{children}</button>;
+  const pages={
+    org:()=><><QfnHero t="رصيد بداية الصندوق" big={base?M(+base.amount||0):""} st={[["من تاريخ",base?qltShowDate(base.date):""],["الرئيس التنفيذي",inst+"%","a"],["المدير المباشر",acc+"%","a"],["الباقي للفرصة",100-inst-acc+"%","g"]]}/>
+      <div className="g2"><section className="pn"><header><QsetIc k="box"/><h3>رصيد بداية الصندوق</h3></header><div className="f"><label>المبلغ<input type="number" inputMode="decimal" value={bx.amount} onChange={e=>setBx({...bx,amount:e.target.value})}/></label><label>التاريخ<input type="date" value={bx.date} onChange={e=>setBx({...bx,date:e.target.value})}/></label></div><B f={saveBase}>حفظ</B></section>
+      <section className="pn"><header><QsetIc k="pct"/><h3>النسب من ربح العقد</h3></header><div className="f"><label>الرئيس التنفيذي %<input type="number" min="0" max="100" value={rt.inst} onChange={e=>setRt({...rt,inst:e.target.value})}/></label><label>المدير المباشر %<input type="number" min="0" max="100" value={rt.acc} onChange={e=>setRt({...rt,acc:e.target.value})}/></label></div><B f={saveRates}>حفظ</B></section></div>
+      <div className="g2"><section className="pn"><header><QsetIc k="org"/><h3>بيانات المؤسسة</h3></header><div className="f"><label>السجل التجاري<input type="text" inputMode="numeric" value={og.regNum} onChange={e=>setOg({...og,regNum:e.target.value})}/></label><label>جوال المدير لملخص اليوم<input type="tel" value={og.mgr} onChange={e=>setOg({...og,mgr:e.target.value})}/></label></div><B f={saveOrg}>حفظ</B></section>
+      {own?<section className="pn"><header><QsetIc k="pin"/><h3>الرقم السري لكل الأجهزة</h3></header><div className="f"><label>الرقم الجديد<input className="pw" type="password" inputMode="numeric" maxLength={8} autoComplete="new-password" value={np} onChange={e=>setNp(e.target.value)}/></label><label>تأكيد الرقم<input className="pw" type="password" inputMode="numeric" maxLength={8} autoComplete="new-password" value={np2} onChange={e=>setNp2(e.target.value)}/></label></div><B f={savePin} dis={pb}>حفظ</B></section>:null}</div></>,
+    bk:()=><><QfnHero t="آخر نسخة وصلت إيميلك" big={l?<bdi>{l.d}</bdi>:""} st={[["الوقت",l?l.t:""],["الإرسال التلقائي",S.autoBackup?"شغال":"موقف",S.autoBackup?"g":"r"],["العقود",NUM(_arr(contracts).length)],["السدادات",NUM(_arr(payments).length)]]}/>
+      <div className="g2"><section className="pn"><header><h3>الإرسال التلقائي للإيميل</h3></header>
+        <QcnSeg label="الإرسال التلقائي" v={S.autoBackup?String(S.autoBackupHours||"24"):"0"} on={k=>put(k==="0"?{autoBackup:false}:{autoBackup:true,autoBackupHours:k})} items={[["12","كل 12 ساعة"],["24","كل يوم"],["72","كل 3 أيام"],["168","كل أسبوع"],["0","موقف"]].concat(S.autoBackup&&String(S.autoBackupHours)==="48"?[["48","كل يومين"]]:[])}/>
+        <div className="f v"><label>الإيميل<input className="ln" type="email" value={ml.backupEmail} onChange={e=>setMl({...ml,backupEmail:e.target.value})}/></label><label>رابط الإرسال<input className="ln" type="url" value={ml.backupScriptUrl} onChange={e=>setMl({...ml,backupScriptUrl:e.target.value})}/></label></div>
+        <div className="bts"><B f={()=>{put({backupEmail:ml.backupEmail.trim(),backupScriptUrl:ml.backupScriptUrl.trim()});say("تم الحفظ");}}>حفظ</B><B c="o" dis={busy} f={send}>{busy?"جاري الإرسال":"إرسال الحين"}</B></div></section>
+      <section className="pn"><header><h3>نسخة على جهازك</h3></header><div className="em"><QsetIc k="bk"/><B f={exportBackup}>تنزيل نسخة</B><label className="bt r">استرجاع من ملف<input type="file" accept=".json,application/json" onChange={restore}/></label></div></section></div></>,
+    act:()=><><QfnHero t="سجل النشاط" big={NUM(A.length)} st={[["السدادات",NUM(cnt("pay")),"g"],["العقود",NUM(cnt("con"))],["الحذف",NUM(cnt("del")),"r"],["غيرها",NUM(cnt("oth"))]]}/>
+      <QfnTb t="الحركات" cls="tt" w="48%" none="ما فيه حركات" prt={()=>qprOpen({t:"سجل النشاط",land:false,secs:[{h:"الحركات",u:"حركة",cols:[["الحركة",a=>a.action],["التفاصيل",a=>[a.entity,qsetTx(a.detail)],"n"],["الوقت",a=>tm(a.time)],["مين",a=>who(a.user)]],rows:L}]})}
+        bar={<><QcnSeg label="نوع الحركة" v={af} on={k=>{setAf(k);setAm(60);}} items={[["all","الكل",A.length],["pay","السدادات",cnt("pay")],["con","العقود",cnt("con")],["del","الحذف",cnt("del")],["oth","غيرها",cnt("oth")]]}/><input type="search" aria-label="بحث" placeholder="اسم العميل أو رقم العقد" value={aq} onChange={e=>{setAq(e.target.value);setAm(60);}}/></>}
+        head={["التفاصيل","الحركة","الوقت","مين"]} rows={L.slice(0,am).map((a,i)=>({k:a.id||i,c:qfnCh(a.action),n:qsetNum(a.detail||a.entity,["pay","del"].includes(kind(a))),cells:[[<span className={"qsup-pill "+({del:"rd",pay:"gn"}[kind(a)]||"or")}>{a.action}</span>,"tx"],[<bdi dir="ltr">{tm(a.time)}</bdi>,"tx"],[who(a.user),"tx"]]}))}/>
+      {L.length>am?<div className="bts" style={{margin:"0 0 18px"}}><B c="o" f={()=>setAm(am+100)}>عرض المزيد</B></div>:null}</>,
+    pvt:()=><div className="pv0"><PrivateNotes toast={toast} gsWrite={gsWrite} saveLS={saveLS} loadLS={loadLS} start/></div>};
+  return <QfnShell name="الإعدادات" cls="qcn qhm qset" menu={MENU} view={tab} onPick={setTab}><style>{QCN_CSS}</style><style>{QHM_CSS}</style><style>{QSET_CSS}</style>{(pages[tab]||pages.org)()}</QfnShell>;
+}
+// ◆ الشاشات بنفس عمود الصفحات (25/12/2026). القراءة والحفظ والحسابات فوق ما تغيرت
+Object.assign(QFN_IC,{oact:"M12 3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 0 0 0-17zM12 7v5l3.500 2",onp:"M12 4l9 16H3zM12 10v4.500M12 17.300h.01",odone:"M12 3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 0 0 0-17zM8.200 12.200l2.500 2.500 5.200-5.400",opaid:"M4 7h16v11H4zM12 10a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5M7 4.500h10",omv:"M4 8h13l-3.500-3.500M20 16H7l3.500 3.500",oall:"M8 3h8l4 4v11H8zM16 3v4h4M4 7v14h11M11 11h6M11 14h6",oinv:"M9 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6M3 19a6 6 0 0 1 12 0M16 5.500a3 3 0 0 1 0 5.500M17.500 13.500A6 6 0 0 1 21 19",ostat:"M5 20V4M5 20h15M9 16v-4M13 16V8M17 16v-6",odata:"M12 3.500v11M7.500 10.500l4.500 4.500 4.500-4.500M4 16v4.500h16V16"});
+Object.assign(QCN_IC,{wa:"M5 19l1.200-3.600A7.500 7.500 0 1 1 9 18zM9.500 9.500c0 3 2 5 5 5"});
+const QOLX_CSS=`
+.qolx .hero h2 .qsup-pill{font-size:15px;padding:4px 14px;margin-inline-start:12px;vertical-align:middle}.qolx .hero .big b.w{font-size:44px;line-height:1.5}
+.qolx .inf{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.qolx .inf>div{min-width:0;border:1px solid #eadfc4;border-radius:14px;background:linear-gradient(160deg,#fffefb,#fbf6e8);padding:11px 16px}.qolx .inf small{display:block;font-size:14px;font-weight:800;color:#6b5a35}.qolx .inf b{display:block;font-size:17px;font-weight:900;color:#0b2138;overflow-wrap:anywhere;line-height:1.5}.qolx .inf a{color:#0b2138;text-decoration:underline;text-decoration-color:#d3a03a;text-underline-offset:4px}
+.qolx .pyf{border:2px solid #d3a03a!important}.qolx .pyf .sg{margin:18px 0 0}.qolx .pyf .bts{margin-top:18px}
+.qolx .st2 h3{font-size:22px}.qolx .st2 .pb{position:relative;height:26px;border-radius:99px;overflow:hidden;background:#ece3cf;box-shadow:inset 0 1px 3px rgba(60,44,12,.22);margin:4px 0 18px}.qolx .st2 .pb i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#8d6217,#f0cf7e)}
+.qolx .st2 dl{margin:0;display:grid}.qolx .st2 dl>div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:13px 4px;border-top:1px solid #f0e7d2}.qolx .st2 dt{font-size:17px;font-weight:800;color:#5c4a22}.qolx .st2 dd{margin:0;font-size:27px;font-weight:900;color:#0b2138;font-variant-numeric:tabular-nums}.qolx .st2 dd.g{color:#1f7a4a}.qolx .st2 dd.r{color:#a5281d}.qolx .st2>header{justify-content:space-between}.qolx .st2>header h3{flex:0 1 auto;width:auto}.qolx .st2 .pc{flex:none;text-align:left;font-size:34px;font-weight:900;color:#8a5f12;direction:ltr}
+.qolx .oth{all:unset;box-sizing:border-box;cursor:pointer;height:46px;padding:0 18px;display:inline-grid;place-items:center;border-radius:12px;font-family:inherit;font-size:15px;font-weight:800;color:#f3d489;background:linear-gradient(135deg,#14395c,#0a2038)}.qolx .oth:focus-visible{outline:3px solid #c8922a}
+.qolx .rc td .m{font-variant-numeric:tabular-nums}.qolx .rc tr.cd{cursor:default}.qolx .rc .nm b[role=button]{cursor:pointer}
+.qolx .wt{display:grid;justify-items:center;gap:18px;padding:64px 20px;text-align:center}.qolx .wt b{font-size:22px;font-weight:900;color:#0b2138}.qolx .wt .md{width:96px;height:96px}
+@media(max-width:900px){.qolx .inf{grid-template-columns:1fr 1fr}.qolx .hero h2 .qsup-pill{margin:6px 0 0;display:table}.qolx .hero .big b.w{font-size:30px}.qolx .st2 dd{font-size:22px}}
+@media screen{.qolx.hid .st2 dd,.qolx.hid .st2 .pc{filter:blur(9px)}.qolx.hid .st2 .pb i{visibility:hidden}body.qfn-hid .qolx .pyf input:not(:focus){filter:blur(7px)}}
+`;
+const qolxTag=r=>{const s=qoldState(r);return [s[1],{g:"gn",b:"vi",y:"or",r:"rd"}[s[0]]];};
+const QoldTel=({v})=>v?<a href={"tel:"+v}><bdi>{v}</bdi></a>:null;
+const QOLD_P=[["العميل",r=>[r.name,r.gn?"الكفيل: "+r.gn+(r.gm?" · "+r.gm:""):""],"n"],["العقد",r=>r.no],["التاريخ",r=>qoldDate(r.date)],["النقدي",r=>+r.cash||0,"s"],["الإجمالي",r=>+r.tot||0,"s"],["المسدد",r=>+r.paid||0,"s"],["المتبقي",r=>r.moved&&!r.done?"لا ينحسب":+r.rem||0,"s"],["آخر سداد",r=>r.lastPay?qoldDate(r.lastPay):""],["الحالة",r=>qoldState(r)[1]],["الجوال",r=>r.mob]];
+// جدول العقود: يستخدم في كل القوائم وصفحة المستثمر وعقود نفس العميل
+function QolxTb({t,rows,bar,open,act,lim,more,tag,done,np,sub}){
+  const head=["العميل","العقد","الجوال","النقدي","الإجمالي","القسط"].concat(np?["تاريخ العقد"]:["المسدد"],done?[]:["المتبقي"],np?[]:["آخر سداد"]);
+  return <><QfnTb t={t} cls="tt" w="24%" none="ما فيه عقود" head={head} bar={bar} prt={()=>qprOpen({t,sc:sub||"",secs:[{h:"العقود",cols:QOLD_P,rows}]})}
+    rows={rows.slice(0,lim).map(r=>({k:r.key,c:qfnCh(r.name),n:r.name,go:()=>open(r.key),tag:tag?qolxTag(r):null,ac:<QcnOpts items={act(r)}/>,
+      cells:[[r.no,"tx"],[r.mob?<bdi>{r.mob}</bdi>:"—","tx"],[qmrN(r.cash)],[qmrN(r.tot)],[qmrN(r.inst)]].concat(np?[[r.date?qoldDateH(r.date):"—","tx"]]:[[qmrN(r.paid)]],done?[]:[[r.moved&&!r.done?"—":qmrN(r.rem),"big"]],np?[]:[[r.lastPay?qoldDate(r.lastPay):"—","tx"]])}))}/>
+    {rows.length>lim?<div className="bts" style={{margin:"0 0 18px"}}><button type="button" data-qe-manual="true" className="bt o" onClick={more}>عرض المزيد</button></div>:null}</>;
+}
+function QoldPage({toast,owner}){
+  const [st,setSt]=React.useState({s:"load"}),[prog,setProg]=React.useState("m"),[tab,setTab]=React.useState("act"),[q,setQ]=React.useState(""),[file,setFile]=React.useState(""),[lim,setLim]=React.useState(50),[lim2,setLim2]=React.useState(50);
+  const [stack,setStack]=React.useState([]),[pay,setPay]=React.useState(null),[busy,setBusy]=React.useState(""),[pv,setPv]=React.useState(null),[iq,setIq]=React.useState(""),[iflt,setIflt]=React.useState("act");
+  const inp=React.useRef(null),pos=React.useRef([]),dq=React.useDeferredValue?React.useDeferredValue(q):q;
+  const load=()=>{setSt({s:"load"});qoldLoad(owner).then(d=>setSt(d?{s:"ok",...d}:{s:"empty"})).catch(e=>setSt({s:"err",e:(e&&e.message)||""}));};
+  React.useEffect(load,[owner]);
+  const D=React.useMemo(()=>st.s==="ok"?qoldIndex(st.raw,st.adds):null,[st]);
+  const cur=stack[stack.length-1]||null,top=y=>setTimeout(()=>window.scrollTo(0,y||0),0);
+  const push=v=>{pos.current.push(window.scrollY||0);setStack(s=>[...s,v]);setPay(null);if(v.t==="i"){setIflt("act");}setLim2(50);top();},back=()=>{const y=pos.current.pop()||0;setStack(s=>s.slice(0,-1));setPay(null);top(y);};
+  const P=D&&D[prog],IS={act:x=>!x.done&&!x.moved&&x.paid>0,np:x=>!x.done&&!x.moved&&!(x.paid>0),done:x=>x.done,paid:x=>x.paid>0,mv:x=>x.moved&&!x.done,all:()=>true},isL=!!IS[tab];
+  const list=React.useMemo(()=>{if(!P||!isL)return [];let r=P.rows.filter(IS[tab]);if(file)r=r.filter(x=>x.file===file);
+    if(dq.trim())return qoldSearch(r,dq);return [...r].sort((a,b)=>tab==="act"?b.lastPay-a.lastPay:tab==="paid"?b.paid-a.paid:tab==="np"?b.rem-a.rem:(+b.no-+a.no));},[P,dq,tab,file]);
+  React.useEffect(()=>setLim(50),[prog,tab,file,dq]);
+  const op=prog==="m"?"t":"m",other=React.useMemo(()=>D&&dq.trim()?qoldSearch(D[op].rows,dq).length:0,[D,dq,prog]);
+  const onQ=v=>{if(v.trim()&&!q.trim())setTab("all");setQ(v);};
+  const pick=k=>{pos.current=[];setStack([]);setPay(null);setTab(k);setQ("");setFile("");},goP=p=>{setProg(p);setFile("");setIq("");if(tab==="mv"&&!D[p].moved)setTab("act");};
+  const imp=e=>{const f=e.target.files&&e.target.files[0];e.target.value="";if(!f)return;setBusy("يقرأ الملف...");
+    f.text().then(t=>qoldImport(t,(i,n)=>setBusy("يحفظ "+i+" من "+n))).then(()=>{setBusy("");toast&&toast("انحفظت بيانات القديم");load();}).catch(x=>{setBusy("");alert("ما انحفظ: "+((x&&x.message)||"تأكد من الملف والإنترنت"));});};
+  const put=async(patch,msg)=>{setBusy("يحفظ...");try{await qoldCol().doc("old_pays").set(patch,{merge:true});const adds=await qoldReadAdds();setSt(s=>({...s,adds}));toast&&toast(msg);setBusy("");return true;}catch(e){setBusy("");alert("ما انحفظ: "+((e&&e.message)||"تأكد من الإنترنت"));return false;}};
+  const savePay=async r=>{const a=+qoldDig(pay.a).replace(/,/g,"");if(!(a>0)||!pay.d){alert("اكتب المبلغ والتاريخ");return;}
+    if(a>r.rem+0.5&&!window.confirm("المبلغ "+qmrN(a)+" أكبر من المتبقي "+qmrN(r.rem)+". تسجله؟"))return;
+    const id="p"+Date.now().toString(36);if(await put({m:{[id]:{p:r.pk,no:r.no,d:+pay.d.replace(/-/g,""),a,w:pay.w,at:new Date().toISOString()}}},"انسجل السداد"))setPay(null);};
+  const delPay=p=>{if(window.confirm("تحذف سداد "+qmrN(p.a)+" بتاريخ "+qoldDate(p.d)+"؟"))put({m:{[p.id]:null}},"انحذف السداد");};
+  const setDone=(r,v)=>{if(window.confirm(v?"تنهي عقد "+r.no+" ("+r.name+")؟ يصير المتبقي عليه صفر.":"ترجع عقد "+r.no+" مستمر؟"))put({st:{[r.key]:v?1:0}},v?"انتهى العقد":"رجع العقد مستمر");};
+  const exp=()=>{const u=URL.createObjectURL(new Blob([JSON.stringify({...st.raw,adds:st.adds})],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="نسخة_القديم_"+todayLocal()+".json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);};
+  const wa=r=>{const ph=(r.mob||"").replace(/\D/g,"");window.open("https://wa.me/"+(ph?qltWa(ph):"")+"?text="+encodeURIComponent(["السلام عليكم ورحمة الله وبركاته","عقدكم رقم "+r.no,"الإجمالي: "+qmrN(r.tot),"المسدد: "+qmrN(r.paid),"المتبقي: "+qmrN(r.rem),"",QRM_SIGN].join("\n")),"_blank");};
+  const B=p=><button type="button" data-qe-manual="true" {...p}/>,ks=r=>setPv({title:"كشف حساب "+r.name,pages:qoldPagesClient(r),fileName:"كشف_"+r.name.replace(/\s+/g,"_")+"_"+r.no+".pdf"});
+  const newPay=r=>setPay({a:String(Math.min(r.inst||r.rem,r.rem)||""),d:todayLocal(),w:"نقداً"}),open=k=>push({t:"c",k});
+  const act=r=>{const L=[["info","فتح العقد",()=>open(r.key)]];if(!r.done&&!r.moved)L.push(["pay","تسجيل سداد",()=>{open(r.key);newPay(r);}]);L.push(["print","كشف حساب",()=>ks(r)],["wa","واتساب",()=>wa(r)]);return L;};
+  const file$=<input ref={inp} type="file" accept=".json,application/json" style={{display:"none"}} onChange={imp}/>,css=<><style>{QMR_CSS}</style><style>{QCN_CSS}</style><style>{QHM_CSS}</style><style>{QSET_CSS}</style><style>{QOLX_CSS}</style></>;
+  if(st.s!=="ok")return <div className="qfo qfn qp2 qcn qhm qset qolx" style={{display:"block"}}><style>{QFO_CSS}</style><style>{QFN_CSS}</style>{css}{file$}<section className="pn wt"><QsetIc k="oall"/>
+    <b>{st.s==="load"?"يفتح بيانات القديم":st.s==="err"?"ما فتحت بيانات القديم. "+st.e:owner?"استورد ملف بيانات القديم":"بيانات القديم ما انضافت للحين"}</b>
+    {st.s==="err"?B({className:"bt",onClick:load,children:"جرّب مرة ثانية"}):st.s==="empty"&&owner?B({className:"bt",disabled:!!busy,onClick:()=>inp.current&&inp.current.click(),children:busy||"استيراد الملف"}):null}</section></div>;
+  const S=(L,k)=>qmrSum(L,k),rm=r=>r.moved&&!r.done?0:r.rem,M=qmrN,wr=S(P.wp,r=>r.rem),nr=S(P.np,r=>r.rem);
+  const V=k=>({k,n:D[k].name,p:D[k].paid,r:S(D[k].live,r=>r.rem)}),VS=[V("m"),V("t")],pc=(a,b)=>a+b>0?(Math.round(a/(a+b)*1000)/10)+"%":"0%",vp=VS[0].p+VS[1].p,vr=VS[0].r+VS[1].r;
+  const MENU=[["act","المستمرة",M(wr),1],["np","بدون أي سداد",M(nr),1],["paid","عليها سدادات",M(P.paid),1],["done","المنتهية",M(P.done)]].concat(P.moved?[["mv","موجود في الجديد",M(P.moved)]]:[],[["all","كل العقود",M(P.rows.length)],["inv","المستثمرين",M(P.inv.length)],["stat","الإحصائية",pc(vp,vr)]],owner?[["data","ملف البيانات",""]]:[]).map(m=>[m[0],m[1],m[2],m[3]]);
+  const sw=["m","t"].map(k=><React.Fragment key={k}>{B({className:prog===k?"go":"","aria-pressed":prog===k,onClick:()=>goP(k),children:D[k].name})}</React.Fragment>);
+  const viewer=pv?<QmrViewer ids={[]} ctx={{fileName:pv.fileName}} pages={pv.pages} title={pv.title} onClose={()=>setPv(null)}/>:null;
+  const pgC=()=>{
+    const r=D[cur.k.split(":")[0]].rows.find(x=>x.key===cur.k),same=r.id?[].concat(D.m.rows,D.t.rows).filter(x=>x.id===r.id&&x.key!==r.key):[],lock=r.moved&&!r.done,tg=qolxTag(r);
+    let run=r.paid;const PL=[...r.pays].reverse().map((p,i)=>{const left=Math.max(0,r.tot-r.disc-run);run-=p.a;return {...p,left,i:r.pays.length-i};});
+    const F=L=><div className="inf">{L.filter(x=>x[1]).map(([l,v])=><div key={l}><small>{l}</small><b>{v}</b></div>)}</div>;
+    return <><QfnHero t={<>{r.name}<span className={"qsup-pill "+tg[1]}>{tg[0]}</span></>} big={lock?"مسجل في البرنامج الجديد":M(r.rem)} act={<>{B({onClick:back,children:"رجوع"})}{B({onClick:()=>ks(r),children:"كشف حساب"})}{B({onClick:()=>wa(r),children:"واتساب"})}{lock?null:B({disabled:!!busy,onClick:()=>setDone(r,!r.done),children:r.done?"رجّعه مستمر":"إنهاء العقد"})}{!r.done&&!lock?B({className:"go",onClick:()=>{pay?setPay(null):newPay(r);top();},children:"تسجيل سداد"}):null}</>}
+        st={[["النقدي",M(r.cash)],["الربح",M(r.prof)],["الإجمالي",M(r.tot)]].concat(r.disc?[["الخصم",M(r.disc),"r"]]:[],[["القسط",M(r.inst)],["المسدد",M(r.paid),"g"]])}/>
+      {pay?<section className="pn pyf"><header><h3>سداد جديد</h3></header><div className="f"><label>المبلغ<input inputMode="decimal" value={pay.a} onChange={e=>setPay({...pay,a:e.target.value})}/></label><label>تاريخ السداد<input type="date" value={pay.d} onChange={e=>setPay({...pay,d:e.target.value})}/></label></div>
+        <QcnSeg label="الطريقة" v={pay.w} on={w=>setPay({...pay,w})} items={["نقداً","حوالة","استقطاع","شيك","ايداع"].map(w=>[w,w])}/><div className="bts">{B({className:"bt",disabled:!!busy,onClick:()=>savePay(r),children:busy||"حفظ السداد"})}{B({className:"bt o",onClick:()=>setPay(null),children:"إلغاء"})}</div></section>:null}
+      <section className="pn"><header><h3>بيانات العقد</h3></header>{F([["رقم العقد",r.no],["البرنامج",D[r.pk].name],["المستثمر",r.fname],["ملف المستثمر",r.file],["الهوية",r.id],["الجوال",r.mob?<QoldTel v={r.mob}/>:""],["هاتف ثاني",r.tel?<QoldTel v={r.tel}/>:""],["العمل",r.work],["العنوان",r.addr],["تاريخ العقد",r.date?qoldDateH(r.date):""],["أول قسط",r.first?qoldDateH(r.first):""],["آخر قسط",r.last?qoldDateH(r.last):""],["السلعة",r.type],["الكمية",r.qty?M(r.qty):""]])}</section>
+      {r.gn?<section className="pn"><header><h3>الكفيل</h3></header>{F([["الاسم",r.gn],["الهوية",r.gid],["الجوال",r.gm?<QoldTel v={r.gm}/>:""],["العمل",r.gw]])}</section>:null}
+      <QfnTb t="السدادات" cls="tt" w="30%" none="ما فيه سدادات" head={["تاريخ السداد","المبلغ","الطريقة","المتبقي بعده"]} rows={PL.map(p=>({k:p.id||p.i,c:String(p.i),n:qoldDate(p.d),cells:[[M(p.a),"big"],[p.w||"—","tx"],[M(p.left)]],ac:p.mine?<QcnOpts items={[["del","حذف السداد",()=>delPay(p),1]]}/>:null}))}/>
+      {same.length?<QolxTb t="عقود ثانية لنفس العميل" rows={same} tag open={open} act={act} lim={lim2} more={()=>setLim2(lim2+100)}/>:null}</>;
+  };
+  const pgG=()=>{
+    const g=D[cur.pk].inv.find(x=>x.file===cur.f),pd=g.rows.filter(r=>r.paid>0),rows=g.rows.filter(r=>iflt==="all"||(iflt==="paid"?r.paid>0:!r.done&&!r.moved)).sort((a,b)=>(iflt==="paid"?b.paid-a.paid:b.rem-a.rem)||(+b.no-+a.no)),lab=iflt==="all"?"كل العقود":iflt==="paid"?"العقود اللي عليها سدادات":"العقود المستمرة";
+    return <><QfnHero t={g.name} big={M(g.rem)} act={<>{B({onClick:back,children:"رجوع"})}{B({className:"go",disabled:!rows.length,onClick:()=>{if(rows.length>300&&!window.confirm("الكشف فيه "+rows.length+" عقد وياخذ وقت لين يجهز. تكمل؟"))return;setPv({title:"كشف "+g.name,pages:qoldPagesInvestor(g,rows,lab),fileName:"كشف_"+g.name.replace(/\s+/g,"_")+".pdf"});},children:"كشف المستثمر"})}</>}
+        st={[["العقود",M(g.n)],["النقدي",M(g.cash)],["الربح",M(g.prof),"a"],["الإجمالي",M(g.tot)],["المسدد",M(g.paid),"g"]]}/>
+      <QolxTb t={lab} rows={rows} tag={iflt!=="act"} open={open} act={act} lim={lim2} more={()=>setLim2(lim2+100)} sub={g.name} bar={<QcnSeg label="العقود" v={iflt} on={k=>{setIflt(k);setLim2(50);}} items={[["act","المستمرة",M(g.act)],["all","كل العقود",M(g.n)],["paid","عليها سدادات",M(pd.length)]]}/>}/></>;
+  };
+  const pgL=()=>{const m=MENU.find(x=>x[0]===tab),money={act:()=>S(list,rm),np:()=>S(list,rm),paid:()=>S(list,r=>r.paid)}[tab],fn=(P.inv.find(g=>g.file===file)||{}).name;
+    return <><QfnHero t={{act:"المتبقي على المستمرة",np:"المتبقي بدون أي سداد",paid:"المسدد"}[tab]||m[1]} big={M(money?money():list.length)} act={sw}
+        st={[["العقود",M(list.length)],["النقدي",M(S(list,r=>r.cash))],["الإجمالي",M(S(list,r=>r.tot))]].concat(tab==="np"?[]:[["المسدد",M(S(list,r=>r.paid)),"g"]],tab==="done"||tab==="mv"?[]:[["المتبقي",M(S(list,rm)),"r"]])}/>
+      <QolxTb t={m[1]} rows={list} tag={tab==="all"||tab==="paid"} done={tab==="done"||tab==="mv"} np={tab==="np"} open={open} act={act} lim={lim} more={()=>setLim(lim+100)} sub={[D[prog].name,fn||"",dq.trim()?"بحث: "+dq.trim():""].filter(Boolean).join(" · ")}
+        bar={<><input type="search" aria-label="بحث" value={q} onChange={e=>onQ(e.target.value)} placeholder="الاسم أو الهوية أو الجوال أو الكفيل أو رقم العقد"/><select value={file} onChange={e=>setFile(e.target.value)} aria-label="المستثمر"><option value="">كل المستثمرين</option>{P.inv.map(g=><option key={g.file} value={g.file}>{g.name+" · ملف "+g.file}</option>)}</select>{other?B({className:"oth",onClick:()=>{setProg(op);setFile("");setTab("all");},children:D[op].name+" ("+M(other)+")"}):null}</>}/></>;
+  };
+  const pgI=()=>{const L=P.inv.filter(g=>!iq.trim()||qoldNorm(g.name+" "+g.file).includes(qoldNorm(iq))),it=k=>S(L,k);
+    return <><QfnHero t="المتبقي على زباين المستثمرين" big={M(it(g=>g.rem))} act={sw} st={[["المستثمرين",M(L.length)],["العقود",M(it(g=>g.n))],["النقدي",M(it(g=>g.cash))],["الأرباح",M(it(g=>g.prof)),"a"],["المسدد",M(it(g=>g.paid)),"g"]]}/>
+      <QfnTb t="المستثمرين" cls="tt" w="27%" none="ما فيه مستثمرين" head={["المستثمر","الملف","العقود","المستمرة","النقدي","الأرباح","المسدد","المتبقي"]} bar={<input type="search" aria-label="بحث" value={iq} onChange={e=>setIq(e.target.value)} placeholder="اسم المستثمر أو رقم ملفه"/>}
+        prt={()=>qprOpen({t:D[prog].name+" · المستثمرين",secs:[{h:"المستثمرين",u:"ملف",cols:[["المستثمر",g=>g.name,"n"],["الملف",g=>g.file],["العقود",g=>g.n,"s"],["المستمرة",g=>g.act,"s"],["النقدي",g=>+g.cash||0,"s"],["الأرباح",g=>+g.prof||0,"s"],["المسدد",g=>+g.paid||0,"s"],["المتبقي",g=>+g.rem||0,"s"]],rows:L}]})}
+        tot={["",M(it(g=>g.n)),M(it(g=>g.act)),M(it(g=>g.cash)),M(it(g=>g.prof)),M(it(g=>g.paid)),M(it(g=>g.rem))]}
+        rows={L.map(g=>({k:g.file,c:qfnCh(g.name),n:g.name,go:()=>push({t:"i",pk:prog,f:g.file}),cells:[[g.file,"tx"],[M(g.n)],[M(g.act)],[M(g.cash)],[M(g.prof)],[M(g.paid)],[M(g.rem),"big"]]}))}/></>;
+  };
+  const pgS=()=><><QfnHero t="المسدد مع المتبقي" big={M(vp+vr)} st={[["المسدد",M(vp),"g"],["المتبقي",M(vr),"r"],["نسبة المسدد",pc(vp,vr),"a"],["العقود",M(D.m.rows.length+D.t.rows.length)]]}/>
+    <div className="g2">{VS.map(x=><section className="pn st2" key={x.k}><header><h3>{x.n}</h3><b className="pc">{pc(x.p,x.r)}</b></header><div className="pb"><i style={{width:pc(x.p,x.r)}}/></div>
+      <dl>{[["المسدد",M(x.p),"g"],["المتبقي",M(x.r),"r"],["المسدد مع المتبقي",M(x.p+x.r)],["العقود",M(D[x.k].rows.length)],["المنتهية",M(D[x.k].done)],["المستمرة",M(D[x.k].live.length)]].map(([l,v,c])=><div key={l}><dt>{l}</dt><dd className={c||""}>{v}</dd></div>)}</dl></section>)}</div></>;
+  const pgD=()=>{const a=Object.values((st.adds&&st.adds.m)||{}).filter(Boolean).length,at=String((st.meta&&st.meta.at)||"").slice(0,10);
+    return <><QfnHero t="عقود القديم" big={M(D.m.rows.length+D.t.rows.length)} st={[["آخر استيراد",at?qltShowDate(at):""],["سدادات سجلتها هنا",M(a)]]}/>
+      <div className="g2"><section className="pn"><header><h3>نسخة احتياطية</h3></header><div className="em"><QsetIc k="odata"/>{B({className:"bt",onClick:exp,children:"تنزيل نسخة القديم"})}</div></section>
+      <section className="pn"><header><h3>استيراد ملف جديد</h3></header><div className="em"><QsetIc k="oall"/>{B({className:"bt r",disabled:!!busy,onClick:()=>{if(window.confirm("تستبدل بيانات القديم بملف جديد؟ السدادات اللي سجلتها هنا تبقى."))inp.current&&inp.current.click();},children:busy||"استيراد ملف"})}</div></section></div></>;};
+  return <QfnShell name="القديم" cls="qcn qhm qset qolx" menu={MENU.map(m=>m)} view={tab} onPick={pick} ic="o">{css}{file$}{cur?(cur.t==="c"?pgC():pgG()):tab==="inv"?pgI():tab==="stat"?pgS():tab==="data"&&owner?pgD():pgL()}{viewer}</QfnShell>;
 }
 // ═══ التقارير بنفس عمود المالية والعقود (25/12/2026): شكل فقط، الحسابات ما تغيرت ═══
 Object.assign(QFN_IC,{home:QFN_IC.hm,log:"M4 10v4h3l6 4V6l-6 4zM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11",guard:"M12 3l7.500 3v5.500c0 4.500-3 8-7.500 9.500-4.500-1.500-7.500-5-7.500-9.500V6zM8.800 12l2.300 2.300 4.200-4.600",map:"M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7M12 12l5.600-5.600",opps:"M4 13h7v7H4zM4 4h7v6H4zM14 4h6v9h-6zM14 16h6v4h-6z",risk:"M12 4l9 16H3zM12 10v4.500M12 17.300h.01",flow:"M4 17l5-5 4 3 7-8M15 7h5v5",early:"M12 6a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM12 9.500V13l2.500 1.500M9.500 3h5",rep:"M8 3h8l4 4v11H8zM16 3v4h4M4 7v14h11M11 11h6M11 14h6",data:"M4 20h4L19 9l-4-4L4 16zM13 7l4 4"});
@@ -16444,8 +16017,7 @@ function App() {
         {page==="portfolio" && financeHub}
         {page==="privateAccounts" && <AccountsPage contracts={activeContracts} investors={investors} setInvestors={setInvestors} settings={settings} txList={invTxList} setTxList={setInvTxList} loans={loans} setLoans={setLoans} zakatTx={zakatTx} setZakatTx={setZakatTx} pending={pending} setPending={setPending} payments={payments} setPayments={setPayments} setContracts={setContracts} toast={toast} goBack={()=>{setPage("dashboard");setPrivateAccMode(false);}} privateAccMode={true} initialSubTab="inv" gsWrite={gsWrite} doneIds={doneIds}/>} 
         {/* البوصلة المالية انتقلت لتبويب داخل المحفظة الشهرية */}
-        {page==="activity" && <ActivityPage activity={publicActivity} setActivity={setPublicActivity} toast={toast} setPage={setPage}/>} 
-        {page==="settings" && <SettingsPage settings={settings} onSave={setSettings} toast={toast} exportBackup={exportBackup} importBackup={importBackup} payments={publicPayments} setPayments={setPublicPayments} dailyOpen={dailyOpen} setDailyOpen={setDailyOpen} setPage={setPage} investors={publicInvestors} contracts={publicContracts} setInvestors={setPublicInvestors} gsWrite={gsWrite} saveLS={saveLS} loadLS={loadLS} daily={daily}/>} 
+        {page==="settings" && <SettingsPage settings={settings} onSave={setSettings} toast={toast} exportBackup={exportBackup} importBackup={importBackup} payments={publicPayments} contracts={publicAllContracts} dailyOpen={dailyOpen} setDailyOpen={setDailyOpen} activity={publicActivity} gsWrite={gsWrite} saveLS={saveLS} loadLS={loadLS}/>}
       </main>
 
       <Toast msg={toastMsg} type={toastType}/>
