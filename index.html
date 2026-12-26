@@ -3856,6 +3856,7 @@ function LoansPage({loans, setLoans}) {
 
 // ─── Zakat Page ───────────────────────────────────────────────
 function ZakatPage({investors, contracts, settings, zakatTx, setZakatTx, txList, setTxList, toast}) {
+  const nt=React.useContext(QfnNoTot);
   const today = todayLocal();
   const [form,setForm]=useState({type:"investor",amount:"",name:"",investorId:"",date:today,note:""});
   const set=(k,v)=>setForm(f=>({...f,[k]:v}));
@@ -3884,7 +3885,7 @@ function ZakatPage({investors, contracts, settings, zakatTx, setZakatTx, txList,
 
   return (
     <div>
-      <QfnHero t="صندوق الزكاة" big={qp2Money(balance)} cap={balance<0?"(انصرف أكثر من اللي انجمع)":"(الباقي في الصندوق)"}/>
+      <QfnHero t="صندوق الزكاة" big={nt?"":qp2Money(balance)} cap={nt?"":balance<0?"(انصرف أكثر من اللي انجمع)":"(الباقي في الصندوق)"}/>
       <div className="qsup-panel qp2-noprint"><div className="qsup-ttl"><h3>حركة جديدة</h3></div>
         <div className="zkf">
           <label>النوع<select value={form.type} onChange={e=>set("type",e.target.value)}><option value="investor">خصم زكاة من فرصة</option><option value="external">إيداع زكاة خارجي</option><option value="pay">صرف زكاة لمستحق</option></select></label>
@@ -3894,12 +3895,12 @@ function ZakatPage({investors, contracts, settings, zakatTx, setZakatTx, txList,
           <button type="button" data-qe-manual="true" className="qsup-btn gold" onClick={save}>{form.type==="pay"?"صرف من الصندوق":form.type==="investor"?"خصم من الفرصة":"إضافة للصندوق"}</button>
         </div></div>
       <div className="qsup-panel rc zk"><div className="qsup-ttl"><h3>سجل الزكاة</h3><QprBtn dis={!zakatTx.length} go={e=>qprDom(e,{t:"سجل الزكاة",land:false})}/></div>
-        <div className="qsup-tw"><table><thead><tr><th style={{width:"34%"}}>الاسم</th><th>التاريخ</th><th>جمع</th><th>صرف</th><th>الرصيد بعدها</th><th></th></tr></thead><tbody>
+        <div className="qsup-tw"><table><thead><tr><th style={{width:"34%"}}>الاسم</th><th>التاريخ</th><th>جمع</th><th>صرف</th>{nt?null:<th>الرصيد بعدها</th>}<th></th></tr></thead><tbody>
           {zakatTx.length===0?<tr><td colSpan={6}>لا توجد حركات</td></tr>:(()=>{let running=0;return zakatTx.map(t=>{const inn=t.type==="collect";running+=inn?t.amount:-t.amount;const nm=String(t.name||"").trim(),op=nm.match(/^الفرص[ةه]\s*(\d+)/);
             const tx=op?"الفرصة "+op[1]:/[^.\s]/.test(nm)?nm:"بدون اسم";
-            return <tr key={t.id} className="cd"><td className="nm" data-c={op?op[1]:tx.charAt(0)}><b>{tx}</b></td><td data-l="التاريخ">{qp2DM(t.date)}<span className="yr">/{String(t.date||"").slice(0,4)}</span></td><td data-l="جمع" className={inn?"big in":""}>{inn?qp2Money(t.amount):"—"}</td><td data-l="صرف" className={inn?"":"big out"}>{inn?"—":qp2Money(t.amount)}</td><td data-l="الرصيد بعدها">{qp2Money(running)}</td>
+            return <tr key={t.id} className="cd"><td className="nm" data-c={op?op[1]:tx.charAt(0)}><b>{tx}</b></td><td data-l="التاريخ">{qp2DM(t.date)}<span className="yr">/{String(t.date||"").slice(0,4)}</span></td><td data-l="جمع" className={inn?"big in":""}>{inn?qp2Money(t.amount):"—"}</td><td data-l="صرف" className={inn?"":"big out"}>{inn?"—":qp2Money(t.amount)}</td>{nt?null:<td data-l="الرصيد بعدها">{qp2Money(running)}</td>}
               <td className="ac"><button type="button" data-qe-manual="true" className="qsup-btn sm" onClick={()=>{if(window.confirm("حذف هذه الحركة وعكس أثرها؟")){setZakatTx(p=>p.filter(x=>x.id!==t.id));if(t.investorId&&t.linkedTxId&&setTxList)setTxList(prev=>({...prev,[t.investorId]:_arr(prev&&prev[t.investorId]).filter(x=>String(x.id)!==String(t.linkedTxId))}));toast&&toast("✅ حُذفت الحركة وعُكس أثرها");}}}>حذف</button></td></tr>;});})()}
-          {zakatTx.length>0&&<tr className="tot"><td className="nm">المجموع</td><td className="xx"></td><td data-l="جمع">{qp2Money(totalIn)}</td><td data-l="صرف">{qp2Money(totalOut)}</td><td data-l="الرصيد">{qp2Money(balance)}</td><td className="xx"></td></tr>}
+          {!nt&&zakatTx.length>0&&<tr className="tot"><td className="nm">المجموع</td><td className="xx"></td><td data-l="جمع">{qp2Money(totalIn)}</td><td data-l="صرف">{qp2Money(totalOut)}</td><td data-l="الرصيد">{qp2Money(balance)}</td><td className="xx"></td></tr>}
         </tbody></table></div></div>
     </div>
   );
@@ -3915,7 +3916,7 @@ const TX_TYPES = [
   {key:"transfer",  label:"تحويل", optLabel:"تحويل لمستثمر آخر", color:"#0b2138", sign:-1},
 ];
 
-function DeductionsSheet({contracts, investors, payments, doneIds=[], embedded=false}){
+function DeductionsSheet({owner, contracts, investors, payments, doneIds=[], embedded=false}){
   const [checked,setChecked]=useState(()=>{try{return JSON.parse(localStorage.getItem("qimma_deduct_check")||"{}");}catch{return{};}});
   const toggle=id=>{const n={...checked,[id]:!checked[id]};setChecked(n);localStorage.setItem("qimma_deduct_check",JSON.stringify(n));};
   const [payF,setPayF]=useState(new Set(["الكل"])); // التقارير تفتح بجميع طرق السداد
@@ -4068,7 +4069,7 @@ function DeductionsSheet({contracts, investors, payments, doneIds=[], embedded=f
         return `<tr><td>${i+1}</td><td>${esc(cNum(c))}</td><td>${esc(c.client||"—")}</td><td>${esc(c.cPhone||"—")}</td>${checkCol}<td>${esc(bankVal)}</td><td>${esc(cleanInv(c.invName))}</td><td class="amt">${fmt(c.instAmt)}</td><td></td></tr>`;
       }).join("");
       const subtotal=rows.reduce((sum,c)=>sum+(+c.instAmt||0),0);
-      return `<table><thead><tr><th>م</th><th>رقم العقد</th><th>اسم الزبون</th><th>رقم الجوال</th>${hasChecks?`<th>رقم الشيك</th>`:""}<th>البنك</th><th>المستثمر</th><th>القسط</th><th>ملاحظات</th></tr></thead><tbody>${body||`<tr><td colspan="${colCount}" style="text-align:center;color:#666">لا يوجد بيانات</td></tr>`}<tr class="total-row"><td colspan="${colCount-2}">الإجمالي</td><td class="amt">${fmt(subtotal)}</td><td></td></tr></tbody></table>`;
+      return `<table><thead><tr><th>م</th><th>رقم العقد</th><th>اسم الزبون</th><th>رقم الجوال</th>${hasChecks?`<th>رقم الشيك</th>`:""}<th>البنك</th><th>المستثمر</th><th>القسط</th><th>ملاحظات</th></tr></thead><tbody>${body||`<tr><td colspan="${colCount}" style="text-align:center;color:#666">لا يوجد بيانات</td></tr>`}${owner?`<tr class="total-row"><td colspan="${colCount-2}">الإجمالي</td><td class="amt">${fmt(subtotal)}</td><td></td></tr>`:""}</tbody></table>`;
     };
     const printedDate=(()=>{const d=new Date();return d.getFullYear()+"/"+String(d.getMonth()+1).padStart(2,"0")+"/"+String(d.getDate()).padStart(2,"0");})();
     const headerHtml=qlhHtml("التقارير والكشوف",["التاريخ: "+printedDate]);
@@ -4193,7 +4194,7 @@ function DeductionsSheet({contracts, investors, payments, doneIds=[], embedded=f
         </div>
       )}</>}
         rows={dRows.map(c=>({k:c.id,c:qfnCh(c.client),n:c.client,cls:checked[c.id]?"sl":"",go:()=>toggle(c.id),pre:<button type="button" data-qe-manual="true" className={"cx1"+(checked[c.id]?" on":"")} aria-pressed={!!checked[c.id]} aria-label={"تعليم "+c.client} onClick={()=>toggle(c.id)}>✓</button>,tag:c.contractStatus==="مؤجل"?["مؤجل","am"]:null,
-          cells:[[c.cPhone||"—","tx"],[reportContractNumber(c),"tx"],[c.bankAccount||"—","tx"],[_bankOf(c)||"—","tx"],[(String(c.invName).match(/\d+/)||["—"])[0],"tx"],[c.dueDay||"—","tx"],[SAR(c.instAmt||0),"big"],[SAR(c.left)]]}))} tot={["","","","","","",SAR(totalInst),SAR(dRows.reduce((s,c)=>s+(c.left||0),0))]}/>
+          cells:[[c.cPhone||"—","tx"],[reportContractNumber(c),"tx"],[c.bankAccount||"—","tx"],[_bankOf(c)||"—","tx"],[(String(c.invName).match(/\d+/)||["—"])[0],"tx"],[c.dueDay||"—","tx"],[SAR(c.instAmt||0),"big"],[SAR(c.left)]]}))} tot={owner?["","","","","","",SAR(totalInst),SAR(dRows.reduce((s,c)=>s+(c.left||0),0))]:null}/>
     </div>
   );
 }
@@ -7564,20 +7565,21 @@ const QHM_CSS=`
 .qhm .fr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr) auto auto;gap:12px;align-items:end;margin-top:16px}.qhm .fr label{display:block;font-size:14px;font-weight:800;color:#6b5a35;min-width:0}.qhm .fr input{display:block;box-sizing:border-box;width:100%;height:52px;margin-top:6px;padding:0 16px;border:1px solid #ddcda6!important;border-radius:13px!important;background:#fff!important;color:#0b2138!important;font:inherit;font-size:18px;font-weight:900}.qhm .fr input:focus{outline:2px solid #c8922a}.qhm .fr .sg{height:52px;box-sizing:border-box;align-items:stretch}.qhm .fr .sg button{display:flex;align-items:center;padding:0 20px}
 .qhm .fr .add{all:unset;box-sizing:border-box;cursor:pointer;height:52px;padding:0 30px;display:grid;place-items:center;border-radius:13px;font-family:inherit;font-size:17px;font-weight:900;color:#0b1d2d;background:linear-gradient(135deg,#f6dfa0,#d3a03a);border:1px solid #c8922a;box-shadow:0 8px 18px rgba(200,146,42,.28)}.qhm .fr .add:focus-visible{outline:3px solid #0b2138;outline-offset:2px}
 .qfn.qhm .hero .act input[type=date]{width:158px;color-scheme:dark}.qhm .lk{display:inline-block;padding:4px 12px;border-radius:99px;background:#fbe3e0;color:#98231a;font-size:13px;font-weight:800}
-.qhm .lt button,.qhm .lt button:nth-child(-n+5){grid-column:span 5!important}.qhm .lt em{font-size:14px}.qhm .rc td .qlt-gu{font-size:13px}
+.qhm .lt em{font-size:14px}.qhm .rc td .qlt-gu{font-size:13px}
 .qhm .big .ry{width:32px;height:32px;color:#e6bd5e;margin-bottom:5px}.qfn.hid.qhm .hh .big .ry{opacity:.5}
 .qfn.hid.qhm .hh .ln b,.qfn.hid.qhm .rg b,.qfn.hid.qhm .tk strong,.qfn.hid.qhm .op em,.qfn.hid.qhm .op b,.qfn.hid.qhm .td div b,.qfn.hid.qhm .lt strong,.qfn.hid.qhm .lt em{filter:blur(9px)}.qfn.hid.qhm .rg circle+circle,.qfn.hid.qhm .op .tr{visibility:hidden}.qfn.hid.qhm .fr input[type=number]:not(:focus){filter:blur(7px)}
 .qhm .nx{display:grid;gap:10px;background:#fff8e8;border:1.500px solid #c8922a;border-radius:16px;padding:13px 18px;margin:0 0 16px;grid-template-columns:1fr auto;align-items:center;font-weight:800;color:#0b2138}
 @media(min-width:1101px) and (max-width:1500px){.qhm .hh .big b{font-size:64px}.qhm .tk strong{font-size:23px}.qhm .tk button{padding:15px 13px;gap:10px}.qhm .tk .md{width:44px;height:44px}}
 @media(max-width:1300px){.qhm .ty.w{grid-template-columns:repeat(4,minmax(0,1fr))}.qhm .fr{grid-template-columns:1fr 1.4fr}.qhm .fr .add{padding:0 16px}}
 @media(max-width:900px){.qhm .hh{padding:18px 18px 20px!important}.qhm .hh .g{gap:10px}.qhm .hh h2{font-size:19px}.qhm .hh .big{padding:8px 0 14px}.qhm .hh .big b{font-size:43px}.qhm .hh .big .ry{width:27px;height:27px;margin-bottom:3px}.qhm .rg{width:96px;height:96px}.qhm .rg b{font-size:24px}.qhm .tk button:last-child:nth-child(odd){grid-column:1/-1}.qhm .rc td{white-space:normal!important}.qhm .hh .ln button{flex-direction:column;gap:0;font-size:13px}.qhm .hh .ln b{font-size:18px}
-.qhm .tk{grid-template-columns:1fr 1fr;gap:9px}.qhm .tk button{padding:14px 11px;gap:9px}.qhm .tk .md{width:38px;height:38px}.qhm .tk small{font-size:13px;white-space:normal;line-height:1.3}.qhm .tk strong{font-size:20px}.qhm .duo{grid-template-columns:minmax(0,1fr);gap:16px}.qhm .duo .pn{padding:15px 13px}.qhm .op button{grid-template-columns:34px minmax(0,1fr) 46px 72px;gap:9px;padding:5px 2px}.qhm .op b{font-size:16.500px}.qhm .ty,.qhm .ty.w{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}.qhm .ty button{font-size:12.500px;padding:10px 2px}.qhm .fr{grid-template-columns:1fr}.qhm .fr .sg{display:flex}.qhm .fr .sg button{justify-content:center}.qhm .lt button:nth-child(5){grid-column:auto!important}.qhm .lt button,.qhm .lt button:nth-child(-n+5){grid-column:auto!important}}
+.qhm .tk{grid-template-columns:1fr 1fr;gap:9px}.qhm .tk button{padding:14px 11px;gap:9px}.qhm .tk .md{width:38px;height:38px}.qhm .tk small{font-size:13px;white-space:normal;line-height:1.3}.qhm .tk strong{font-size:20px}.qhm .duo{grid-template-columns:minmax(0,1fr);gap:16px}.qhm .duo .pn{padding:15px 13px}.qhm .op button{grid-template-columns:34px minmax(0,1fr) 46px 72px;gap:9px;padding:5px 2px}.qhm .op b{font-size:16.500px}.qhm .ty,.qhm .ty.w{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}.qhm .ty button{font-size:12.500px;padding:10px 2px}.qhm .fr{grid-template-columns:1fr}.qhm .fr .sg{display:flex}.qhm .fr .sg button{justify-content:center}}
 `;
 const QHM_IC={sadad:"M12 3.500v12M7 11l5 5 5-5M4.500 20.500h15",sahb:"M12 16V4M7 8.500l5-5 5 5M4.500 20.500h15",masroof:"M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6",estilam:"M4 7h16v11H4zM12 10a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5",mgr:"M4 18h16M5 15L3.500 7l5 3.500L12 5l3.500 5.500 5-3.500L19 15z",acc:"M6 3h12v18H6zM9 7h6M9 11.500h.01M12 11.500h.01M15 11.500h.01M9 15.500h.01M12 15.500h.01M15 15.500h.01",zakat:"M19 14.500A8 8 0 1 1 10.500 4a6.300 6.300 0 0 0 8.500 10.500z",salf:"M4 8h13M14 4.500L17.500 8 14 11.500M20 16H7M10 12.500L6.500 16l3.500 3.500",
  box:"M4 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 7l11-3v3M15 13.500h2",prom:"M5 6h14v14H5zM5 10.500h14M9 4v4M15 4v4M9 15l2 2 4-4",guard:"M12 3l7.500 3v5.500c0 4.500-3 8-7.500 9.500-4.500-1.500-7.500-5-7.500-9.500V6zM12 8v4.500M12 15.800h.01",log:"M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4.500l3 1.800"};
 const QhmIc=({k})=><span className="md"><img src={window._QIMA_MARK_C} alt="" aria-hidden="true" style={{display:"block",width:"82%",height:"82%"}}/></span>;
 const QhmRing=({v})=>{const R=74,L=2*Math.PI*R,p=Math.max(0,Math.min(100,v));return <div className="rg" role="img" aria-label={"نسبة الإنجاز "+v+"%"}><svg viewBox="0 0 172 172" aria-hidden="true"><defs><linearGradient id="qhmg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#fdf0c8"/><stop offset=".5" stopColor="#e6bd5e"/><stop offset="1" stopColor="#b9821f"/></linearGradient></defs><g transform="rotate(-90 86 86)" fill="none"><circle cx="86" cy="86" r={R} stroke="rgba(255,255,255,.12)" strokeWidth="14"/><circle cx="86" cy="86" r={R} stroke="url(#qhmg)" strokeWidth="14" strokeLinecap="round" strokeDasharray={(p?L*p/100:0.01)+" "+L}/></g><circle cx="86" cy="86" r="61" fill="none" stroke="rgba(240,207,126,.4)" strokeDasharray="1.500 6"/></svg><b>{v}%</b></div>;};
 function DailyPage({H, setPage, daily, setDaily, dailyOpen, setDailyOpen, contracts, settings, toast, zakatTx, setZakatTx, loans, setLoans, investors, payments}) {
+  const nt=React.useContext(QfnNoTot);
   const today = todayLocal();
   const [hv,setHv]=useState("hm"),[io,setIo]=useState("all"),[iv,setIv]=useState("due"),[iq,setIq]=useState(""),[pv,setPv]=useState(null),[pAll,setPAll]=useState(false),[tAll,setTAll]=useState(false),amtRef=React.useRef(null);
   const [selDay,setSelDay] = useState(today);
@@ -7796,7 +7798,7 @@ let mgrP = "";
             const mgrNum = mgrP.replace(/^0/,"966");
             window.open("https://wa.me/"+mgrNum+"?text="+encodeURIComponent(msg),"_blank");
 };
-  const MENU=[["hm","الرئيسية",H.donePct+"%"],["ks","كشف الحساب",M(stmtNet),1,stmtNet<0],["due","الدورة",M(H.remAmount),1]];
+  const MENU=[["hm","الرئيسية",H.donePct+"%"],["ks","كشف الحساب",nt?"":M(stmtNet),1,stmtNet<0],["due","الدورة",nt?"":M(H.remAmount),1]];
   const TypeGrid=(cls,on)=><div className={"ty"+cls} role="group" aria-label="نوع الحركة">{DAILY_TYPES.map(t=><button type="button" data-qe-manual="true" key={t.key} className={on===t.key?"on":""} aria-pressed={on===t.key} onClick={()=>on==null?startMove(t.key):set("type",t.key)}><QhmIc k={t.key}/>{t.key==="sadad"?"سداد للصندوق":t.label}</button>)}</div>;
   const pinBox=<React.Fragment>{pinModal && (
         <div style={{position:"fixed",top:0,left:0,right:0,bottom:0,background:"rgba(0,0,0,.6)",zIndex:9999,display:"flex",alignItems:"center",justifyContent:"center"}} onClick={()=>setPinModal(null)}>
@@ -7818,9 +7820,9 @@ let mgrP = "";
       )}</React.Fragment>;
   const pgHome=()=>{
     const todayRows=_daily.filter(d=>d.date===today).sort((a,b)=>b.id-a.id);
-    const tiles=[["box","الصندوق",M(closingBalance),1,closingBalance<0,()=>go("day")],["prom",H.promToday.length?"وعود اليوم":pBad?"وعود مكسورة":"وعود السداد",H.promToday.length?H.promToday.length:M(pOpen),!H.promToday.length,false,()=>go("prom")],["mgr","الرئيس التنفيذي",M(mgrLeft),1,mgrLeft<0,()=>go("take")],["acc","المدير المباشر",M(accLeft),1,accLeft<0,()=>go("take")]].concat(H.alerts);
-    return <><div className="hwr"><section className="hero hh"><div className="g"><div><h2>تحصيل دورة {qltDueDM(qcalOpenKey())}</h2><div className="big"><b>{M(H.remAmount)}</b><QRiyal/></div>
-      <div className="ln"><button type="button" data-qe-manual="true" onClick={()=>{setIv("all");setIo("all");go("due");}}>المحصّل <b>{M(H.collectedAmount)}</b></button><button type="button" data-qe-manual="true" onClick={()=>{setIv("all");setIo("all");go("due");}}>أقساط الدورة <b>{M(H.targetAmount)}</b></button></div></div><QhmRing v={H.donePct}/></div></section></div>
+    const tiles=[["box","الصندوق",M(closingBalance),1,closingBalance<0,()=>go("day")],["prom",H.promToday.length?"وعود اليوم":pBad?"وعود مكسورة":"وعود السداد",H.promToday.length?H.promToday.length:nt?(pBad?H.promBroken.length:H.promOpen.length):M(pOpen),!nt&&!H.promToday.length,false,()=>go("prom")],["mgr","الرئيس التنفيذي",M(mgrLeft),1,mgrLeft<0,()=>go("take")],["acc","المدير المباشر",M(accLeft),1,accLeft<0,()=>go("take")]].concat(H.alerts);
+    return <><div className="hwr"><section className="hero hh"><div className="g"><div><h2>تحصيل دورة {qltDueDM(qcalOpenKey())}</h2>{nt?null:<div className="big"><b>{M(H.remAmount)}</b><QRiyal/></div>}
+      {nt?null:<div className="ln"><button type="button" data-qe-manual="true" onClick={()=>{setIv("all");setIo("all");go("due");}}>المحصّل <b>{M(H.collectedAmount)}</b></button><button type="button" data-qe-manual="true" onClick={()=>{setIv("all");setIo("all");go("due");}}>أقساط الدورة <b>{M(H.targetAmount)}</b></button></div>}</div><QhmRing v={H.donePct}/></div></section></div>
       <div className="tk" style={{"--n":tiles.length}}>{tiles.map(([k,l,v,m,neg,f])=><button type="button" data-qe-manual="true" key={k} onClick={f}><QhmIc k={k}/><span className="t"><small>{l}</small><strong className={neg?"r":""}><bdi>{v}</bdi>{m?<QRiyal/>:null}</strong></span></button>)}</div>
       <div className="duo d1"><section className="pn dj"><header><h3>دفتر اليومية</h3><button type="button" data-qe-manual="true" className="all" onClick={()=>go("day")}>فتح الدفتر</button></header>
         <div className="ds">{[["الرصيد الافتتاحي",openingBalance,openingBalance<0?"ou":""],["السدادات",sumByType("sadad"),"in"],["المصروفات والسحوبات",sumByType("masroof")+sumByType("sahb")+sumByType("estilam"),"ou"],["صافي اليوم",dayNet,dayNet<0?"ou":""]].map(([l,v,c])=><div key={l}><small>{l}</small><b className={v?c:""}>{M(v)}</b></div>)}</div>
@@ -7836,26 +7838,26 @@ let mgrP = "";
     const list=L[iv].filter(hit).sort((a,b)=>(+noOf(a.c)||99)-(+noOf(b.c)||99)||qltContractOrder(a.c,b.c)),vs=[["due","الباقي",L.due.length],["paid","المنجز",L.paid.length],["all","الكل",S.length]],ph=c=>c.cPhone||c.phone||"";
     const chips=<div className="ots" role="group" aria-label="الفرصة">{["all"].concat(opps.map(x=>x.k)).map(k=><button type="button" data-qe-manual="true" key={k} className={io===k?"on":""} aria-pressed={io===k} onClick={()=>{setIo(k);if(window.innerWidth>900)window.scrollTo(0,0);}}>{k==="all"?"كل الفرص":oL(k)}</button>)}</div>;
     const big=iv==="due"?sum(S,"remainingDue"):iv==="paid"?sum(L.paid,"due"):sum(S,"due");
-    return <><QfnHero t={"أقساط دورة "+qltDueDM(qcalOpenKey())} big={M(big)} ft={chips} act={<button type="button" data-qe-manual="true" className="go" onClick={()=>setPage("collect")}>التحصيل</button>}/><div className="duo d2">{bxProm()}{bxTake()}</div><div className="otm">{chips}</div>
+    return <><QfnHero t={"أقساط دورة "+qltDueDM(qcalOpenKey())} big={nt?"":M(big)} ft={chips} act={<button type="button" data-qe-manual="true" className="go" onClick={()=>setPage("collect")}>التحصيل</button>}/><div className="duo d2">{bxProm()}{bxTake()}</div><div className="otm">{chips}</div>
       <QfnTb t={io==="all"?"كشف الأقساط":oL(io)} cls="tt" w="34%" none="ما فيه أقساط هنا" head={["العميل","العقد","الفرصة","الموعد","القسط","المدفوع","الباقي"]} prt={()=>qprOpen({t:"أقساط دورة "+qltDueDM(qcalOpenKey()),sc:[vs.find(x=>x[0]===iv)[1],io==="all"?"كل الفرص":oL(io),iq.trim()?"بحث: "+iq.trim():""].filter(Boolean).join(" · "),secs:[{h:vs.find(x=>x[0]===iv)[1],u:"قسط",cols:[["العميل",r=>r.c.client,"n"],["العقد",r=>reportContractNumber(r.c)],["الفرصة",r=>noOf(r.c)],["الموعد",r=>r.dueDateStr?qltShowDate(r.dueDateStr):""],["القسط",r=>r.due,"s"],["المدفوع",r=>r.paidApplied,"s"],["الباقي",r=>r.remainingDue,"s"],["الجوال",r=>ph(r.c)]],rows:list}]})}
         bar={<><QcnSeg label="حالة القسط" v={iv} on={setIv} items={vs}/><input type="search" value={iq} onChange={e=>setIq(e.target.value)} placeholder="الاسم أو الجوال أو رقم العقد" aria-label="بحث"/></>}
         rows={list.map(r=>({k:r.c.id,c:qfnCh(r.c.client),n:r.c.client||"",cells:[[reportContractNumber(r.c),"tx"],[noOf(r.c),"tx"],[r.dueDateStr?qltShowDate(r.dueDateStr).slice(0,5):"—","tx"],[M(r.due),""],[r.paidApplied?M(r.paidApplied):"—",r.paidApplied?"in":""],[r.remainingDue?M(r.remainingDue):"مسدد","big"+(r.remainingDue?"":" in")]]}))}
-        tot={["","","",M(sum(list,"due")),M(sum(list,"paidApplied")),M(sum(list,"remainingDue"))]}/></>;};
+        tot={nt?null:["","","",M(sum(list,"due")),M(sum(list,"paidApplied")),M(sum(list,"remainingDue"))]}/></>;};
   const bxProm=()=>{const L={t:H.promToday,n:H.promOpen.filter(p=>!p.today),x:H.promBroken},cur=pv||(L.t.length?"t":L.n.length?"n":L.x.length?"x":"t"),R=L[cur],nm=cur==="t"?"وعود اليوم":cur==="n"?"وعود جاية":"وعود مكسورة",sh=pAll?R:R.slice(0,4);
-    return <section className="pn fb" id="qhm-prom"><header><h3>وعود السداد</h3><b className="tt">{M(R.reduce((s,p)=>s+p.amount,0))}<QRiyal/></b></header>
+    return <section className="pn fb" id="qhm-prom"><header><h3>وعود السداد</h3>{nt?null:<b className="tt">{M(R.reduce((s,p)=>s+p.amount,0))}<QRiyal/></b>}</header>
       <div className="br"><QcnSeg label="الوعود" v={cur} on={k=>{setPv(k);setPAll(false);}} items={[["t","اليوم",L.t.length],["n","جاية",L.n.length],["x","مكسورة",L.x.length]]}/></div>
       {R.length?<div className="li">{sh.map(p=>{const g=qltGuars(p.rs).map(qltGuarTxt).join("، ");return <div key={p.key}><span><b>{p.name}</b><small>{qltShowDate(p.due)}{p.rs[0].phone?<> · <bdi>{p.rs[0].phone}</bdi></>:null}</small>{g?<small>الكفيل: {g}</small>:null}</span><strong>{M(p.amount)}</strong></div>;})}</div>:<p className="no0">ما فيه وعود</p>}
       {R.length>sh.length?<button type="button" data-qe-manual="true" className="all mr" onClick={()=>setPAll(true)}>عرض الباقي ({R.length-sh.length})</button>:null}
       <div className="ft"><QprBtn dis={!R.length} go={()=>qprOpen({t:"وعود السداد",sc:nm,secs:[{h:"الوعود",u:"وعد",cols:[["العميل",p=>p.name,"n"],["الموعد",p=>qltShowDate(p.due)],["الجوال",p=>p.rs[0].phone||""],["الكفيل",p=>qltGuars(p.rs).map(qltGuarTxt).join("، ")],["المبلغ",p=>p.amount,"s"]],rows:R}]})}/><button type="button" data-qe-manual="true" className="all" onClick={()=>setPage("promises")}>تذكير المتأخرين</button></div></section>;};
   const bxTake=()=>{const W=[["mgr","الرئيس التنفيذي",mgrLeft,mgrEarnedAll,mgrTakenAll],["acc","المدير المباشر",accLeft,accEarnedAll,accTakenAll]],who=d=>d.type==="acc"?"المدير المباشر":"الرئيس التنفيذي",R=_daily.filter(d=>(_isMgrDailyTake(d)||d.type==="acc")&&d.date&&fiscalYM(d.date,cycleDay)===selectedCycleYM).sort((a,b)=>String(b.date).localeCompare(String(a.date))||b.id-a.id),nm=d=>d.desc||tyOf(d.type).label,ch=d=>d.channel==="transfer"?"تحويل":"نقدي",sh=tAll?R:R.slice(0,4);
-    return <section className="pn fb" id="qhm-take"><header><h3>المستحقات</h3><b className={"tt"+(mgrLeft+accLeft<0?" ou":"")}>{M(mgrLeft+accLeft)}<QRiyal/></b></header>
+    return <section className="pn fb" id="qhm-take"><header><h3>المستحقات</h3>{nt?null:<b className={"tt"+(mgrLeft+accLeft<0?" ou":"")}>{M(mgrLeft+accLeft)}<QRiyal/></b>}</header>
       <div className="tw">{W.map(([k,l,left,e,t])=><div key={k}><small>{l}</small><strong className={left<0?"ou":""}>{M(left)}</strong><p>المستحق <b>{M(e)}</b></p><p>المستلم <b>{M(t)}</b></p></div>)}</div>
       <h4>اللي استلموه في الدورة</h4>
       {R.length?<div className="li">{sh.map(d=><div key={d.id}><span><b>{nm(d)}</b><small>{nm(d)===who(d)?"":who(d)+" · "}{dLabel(d.date)} · {ch(d)}</small></span><strong>{M(d.amount)}</strong></div>)}</div>:<p className="no0">ما استلموا شي في هالدورة</p>}
       {R.length>sh.length?<button type="button" data-qe-manual="true" className="all mr" onClick={()=>setTAll(true)}>عرض الباقي ({R.length-sh.length})</button>:null}
       {R.length?<div className="ft"><QprBtn go={()=>qprOpen({t:"المستحقات",sc:"اللي استلموه في الدورة",secs:W.map(([k,l])=>({h:l,u:"حركة",cols:[["البيان",nm,"n"],["التاريخ",d=>dLabel(d.date)],["الطريقة",ch],["المبلغ",d=>+d.amount||0,"s"]],rows:R.filter(d=>(d.type==="acc")===(k==="acc"))})).filter(x=>x.rows.length)})}/></div>:null}</section>;};
-  const pgKs=()=><><QfnHero t="كشف الحساب" big={M(stmtNet)} act={<button type="button" data-qe-manual="true" className="go" onClick={()=>printAccountStatement(stmtFrom,stmtTo,stmtTotals,stmtIn,stmtOut,stmtNet)}>طباعة الكشف</button>} st={[["الداخل",M(stmtIn),"g"],["الطالع",M(stmtOut),"r"]]}/>
-    <div className="lt" role="group" aria-label="نوع الحركة">{stmtTotals.map(t=><button type="button" data-qe-manual="true" key={t.key} style={{"--c":t.sign<0?"#e4685c":"#46b583"}} className={stmtTypeFilter===t.key?"on":""} aria-pressed={stmtTypeFilter===t.key} onClick={()=>setStmtTypeFilter(f=>f===t.key?"all":t.key)}><b>{t.label}</b><span><strong>{M(t.total)}</strong><em>{t.count}</em></span></button>)}</div><div style={{height:12}}/>
+  const pgKs=()=><><QfnHero t="كشف الحساب" big={nt?"":M(stmtNet)} act={nt?null:<button type="button" data-qe-manual="true" className="go" onClick={()=>printAccountStatement(stmtFrom,stmtTo,stmtTotals,stmtIn,stmtOut,stmtNet)}>طباعة الكشف</button>} st={nt?null:[["الداخل",M(stmtIn),"g"],["الطالع",M(stmtOut),"r"]]}/>
+    <div className="lt" role="group" aria-label="نوع الحركة">{stmtTotals.map(t=><button type="button" data-qe-manual="true" key={t.key} style={{"--c":t.sign<0?"#e4685c":"#46b583"}} className={stmtTypeFilter===t.key?"on":""} aria-pressed={stmtTypeFilter===t.key} onClick={()=>setStmtTypeFilter(f=>f===t.key?"all":t.key)}><b>{t.label}</b><span><strong>{nt?t.count:M(t.total)}</strong>{nt?null:<em>{t.count}</em>}</span></button>)}</div><div style={{height:12}}/>
     <QfnTb t={stmtTypeFilter==="all"?"كل الحركات":tyOf(stmtTypeFilter).label} cls="tt" w="40%" none="ما فيه حركات" head={["الاسم","التاريخ","النوع","المبلغ"]} prt={()=>qprOpen({t:"تفاصيل الحركات",sc:[stmtTypeFilter==="all"?"كل الأنواع":tyOf(stmtTypeFilter).label,stmtFrom?"من "+dLabel(stmtFrom):"",stmtTo?"إلى "+dLabel(stmtTo):"",stmtQuery.trim()?"بحث: "+stmtQuery.trim():""].filter(Boolean).join(" · "),secs:[{h:"الحركات",u:"حركة",cols:[["الاسم",d=>d.desc||tyOf(d.type).label,"n"],["التاريخ",d=>dLabel(d.date)],["النوع",d=>tyOf(d.type).label],["المبلغ",d=>tyOf(d.type).sign*(+d.amount||0),"s"]],rows:stmtDetailRows}]})}
       bar={<><input type="search" value={stmtQuery} onChange={e=>setStmtQuery(e.target.value)} placeholder="بحث بالاسم" aria-label="بحث"/><label>من<input type="date" value={stmtFrom} onChange={e=>setStmtFrom(e.target.value)}/></label><label>إلى<input type="date" value={stmtTo} onChange={e=>setStmtTo(e.target.value)}/></label></>}
       rows={(stmtShowAll?stmtDetailRows:stmtDetailRows.slice(0,50)).map((d,i,A)=>{const t=tyOf(d.type),pr=A[i-1];return {k:d.id,c:qfnCh(d.desc||t.label),n:d.desc||t.label,grp:baseDate!=="0000-00-00"&&d.date<baseDate&&(!pr||pr.date>=baseDate)?"حركات الدورات السابقة":null,cells:[[<span onDoubleClick={()=>editDate(d)}>{dLabel(d.date)}</span>,"tx"],[t.label,"tx"],[sg(t.sign,d.amount),"big"]]};})}/>
@@ -9362,6 +9364,7 @@ function LegacyGoodsPage({investors, contracts, toast, gsWrite, goBack, embedded
 }
 
 function GoodsPage({investors, contracts, toast, gsWrite, goBack, embedded=false}) {
+  const nt=React.useContext(QfnNoTot);
   const readPrices=()=>{try{return JSON.parse(localStorage.getItem("qimma_price_ov")||"{}");}catch{return {};}};
   const readManual=()=>{try{return JSON.parse(localStorage.getItem("qimma_goods3")||"[]");}catch{return [];}};
   const [priceOverrides,setPriceOverrides]=useState(readPrices);
@@ -9466,7 +9469,7 @@ function GoodsPage({investors, contracts, toast, gsWrite, goBack, embedded=false
   const mv=(v,row)=>v?(row.movementUnit==="ر.س"?money(v):qty(v)):"—",TY=row=>row.unclassified?"غير مصنف":row.cashOnly?"سلعة":"بطاقات",sn=v=>v<0?"⁦−"+money(-v)+"⁩":money(v);
   const PC=[["العميل",x=>x.client||"—","n"],["التاريخ",x=>qltShowDate(x.date)],["العقد",x=>x.contractNum||"—"],["قيمة العقد",x=>x.contractAmount||0,"m"],["الفرصة",x=>(String(x.investor||"").match(/\d+/)||["—"])[0]],["النوع",TY],["دعم العميل",x=>x.supportClient||0,"m"],["دعم الحساب",x=>x.supportAcc||0,"m"],["داخل",x=>x.movementIn||0,"m"],["خارج",x=>x.movementOut||0,"m"],["رصيد البطاقات",x=>x.runningCards||0,"m"],["نقدي السلع",x=>x.goodsCash||0,"m"],["الإجمالي",x=>x.cashBalance||0,"m"]];
   return <div className="qcn-goods">
-    <QfnHero t="البضاعة" big={sn(totals.totalCash)} st={[["البطاقات",sn(totals.cards),totals.cards<0?"r":"a"],["قيمة البطاقات",sn(totals.cardsCash),totals.cardsCash<0?"r":""],["السلع الأخرى",sn(totals.goodsCash),totals.goodsCash<0?"r":""]]}
+    <QfnHero t="البضاعة" big={nt?"":sn(totals.totalCash)} st={nt?[["البطاقات",sn(totals.cards),totals.cards<0?"r":"a"]]:[["البطاقات",sn(totals.cards),totals.cards<0?"r":"a"],["قيمة البطاقات",sn(totals.cardsCash),totals.cardsCash<0?"r":""],["السلع الأخرى",sn(totals.goodsCash),totals.goodsCash<0?"r":""]]}
       act={<><label>سعر البطاقة<input type="number" min="0" step="0.01" value={defaultPrice} placeholder="19.70" onChange={e=>setDefaultPrice(e.target.value)} onBlur={e=>commitDefaultPrice(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"){e.currentTarget.blur();}}}/></label><button type="button" data-qe-manual="true" className="go" onClick={()=>setShowAdd(v=>!v)}>{showAdd?"إغلاق":"إضافة دعم"}</button></>}/>
     {showAdd&&<div className="qsup"><div className="qsup-panel"><div className="qsup-ttl"><h3>إضافة دعم</h3></div>
       <div className="br"><QcnSeg label="نوع الدعم" v={newRow.itemType} on={k=>setNewRow(p=>({...p,itemType:k}))} items={[["cards","بطاقات"],["other","سلعة أخرى"]]}/></div>
@@ -10657,6 +10660,7 @@ function ApprovedTodayFollowup({contracts,investors,payments,doneIds,toast,logAc
 
 // ═══════════ التحصيل المالي المعتمد: السداد للعقد المختار فقط ═══════════
 function ApprovedFinancialCollection({contracts,investors,payments,setPayments,toast,logAct,doneIds,markDone,onOpenLate,allContracts}){
+  const nt=React.useContext(QfnNoTot);
   const cut=qltCut(), curEnd=qltAddMonths(cut,1), cycFrom=cut.slice(0,8)+"21", today=todayLocal();
   const prevFrom=qltAddMonths(cut,-1).slice(0,8)+"21";
   const [opp,setOpp]=React.useState("all");
@@ -10732,7 +10736,7 @@ function ApprovedFinancialCollection({contracts,investors,payments,setPayments,t
   const views=[["due","ما سدد",lists.due.length],["paid","سدد",lists.paid.length],["all","الكل",lists.all.length]];
   return <div className="qcl">
     <style>{QCL_CSS}</style>
-    <QfnHero t={"تحصيل دورة "+qltDueDM(curEnd)} big={NUM(Math.max(0,D-Cv))}
+    <QfnHero t={"تحصيل دورة "+qltDueDM(curEnd)} big={nt?"":NUM(Math.max(0,D-Cv))}
       ft={oppTabs}/>
     <div className="otm">{oppTabs}</div>
     <QfnTb t={opp==="all"?"كشف التحصيل":opp==="?"?"زباين غير محدد":"زباين الفرصة "+opp} cls="ck tt" w="33%" none={search?"ما فيه عقود بهذا البحث":"ما فيه عقود هنا"} head={["العميل","العقد","الفرصة","موعد القسط","وضعه","عليه من قبل","المطلوب"]} prt={()=>{const C=QPR_C,nm=views.find(v=>v[0]===view)[1];qprOpen({t:"تحصيل دورة "+qltDueDM(curEnd),sc:[nm,opp==="all"?"كل الفرص":"الفرصة "+opp,search.trim()?"بحث: "+search.trim():""].filter(Boolean).join(" · "),secs:[{h:nm,cols:[C.n,C.num,C.opp,["قسط الدورة",r=>r.cDue||0,"s"],["سدد منه",r=>r.cCov||0,"s"],["باقي منه",r=>r.cLeft||0,"s"],["متأخر سابق",r=>r.late||0,"s"],C.rem,C.ph],rows:list}]});}}
@@ -11573,7 +11577,7 @@ function PaymentsReportPage({contracts,allContracts,investors,payments}){
   </div>;
 }
 
-function InvestorClientsReportPage({contracts,investors,payments,doneIds}){
+function InvestorClientsReportPage({owner,contracts,investors,payments,doneIds}){
   const [invId,setInvId]=useState("__all__");
   const [mode,setMode]=useState("brief");
   const invs=sortedInvestors(_arr(investors)).filter((inv,i,list)=>list.findIndex(x=>String(x.id)===String(inv.id))===i);
@@ -11611,12 +11615,12 @@ function InvestorClientsReportPage({contracts,investors,payments,doneIds}){
       if(mode==="brief"){
         body=g.rows.map((c,i)=>{const left=Math.max(0,totalOf(c)-paidOf(c));return `<tr><td>${i+1}</td><td class="contract-no">${esc(cNum(c))}</td><td>${esc(c.client||"—")}</td><td>${esc(c.cPhone||c.phone||"—")}</td><td class="num red">${NUM(left)}</td><td class="num">${NUM(c.instAmt||c.installment||0)}</td><td></td></tr>`;}).join("");
         const leftTotal=g.rows.reduce((s,c)=>s+Math.max(0,totalOf(c)-paidOf(c)),0),installmentTotal=g.rows.reduce((s,c)=>s+(+(c.instAmt||c.installment)||0),0);
-        body+=`<tr class="total"><td colspan="4">الإجمالي</td><td class="num red">${NUM(leftTotal)}</td><td class="num">${NUM(installmentTotal)}</td><td></td></tr>`;
+        if(owner)body+=`<tr class="total"><td colspan="4">الإجمالي</td><td class="num red">${NUM(leftTotal)}</td><td class="num">${NUM(installmentTotal)}</td><td></td></tr>`;
         return `<section${index?' class="page-break"':''}><h2>${esc(g.name)} <small>(${g.rows.length} زبون)</small></h2><table><thead><tr><th>م</th><th class="contract-no">رقم العقد</th><th>اسم الزبون</th><th>رقم الجوال</th><th>المتبقي</th><th>القسط</th><th>ملاحظات</th></tr></thead><tbody>${body}</tbody></table></section>`;
       }
       body=g.rows.map((c,i)=>{const paid=paidOf(c),left=Math.max(0,totalOf(c)-paid);return `<tr><td>${i+1}</td><td class="contract-no">${esc(cNum(c))}</td><td>${esc(c.client||"—")}</td><td class="num red">${NUM(left)}</td><td class="num">${NUM(c.amount||0)}</td><td class="num">${NUM(totalOf(c))}</td><td class="num">${NUM(c.instAmt||c.installment||0)}</td><td class="num green">${NUM(paid)}</td></tr>`;}).join("");
       const ta=g.rows.reduce((s,c)=>s+(+c.amount||0),0),tt=g.rows.reduce((s,c)=>s+totalOf(c),0),ti=g.rows.reduce((s,c)=>s+(+(c.instAmt||c.installment)||0),0),tp=g.rows.reduce((s,c)=>s+paidOf(c),0),tl=g.rows.reduce((s,c)=>s+Math.max(0,totalOf(c)-paidOf(c)),0);
-      body+=`<tr class="total"><td colspan="3">الإجمالي</td><td class="num red">${NUM(tl)}</td><td class="num">${NUM(ta)}</td><td class="num">${NUM(tt)}</td><td class="num">${NUM(ti)}</td><td class="num green">${NUM(tp)}</td></tr>`;
+      if(owner)body+=`<tr class="total"><td colspan="3">الإجمالي</td><td class="num red">${NUM(tl)}</td><td class="num">${NUM(ta)}</td><td class="num">${NUM(tt)}</td><td class="num">${NUM(ti)}</td><td class="num green">${NUM(tp)}</td></tr>`;
       return `<section${index?' class="page-break"':''}><h2>${esc(g.name)} <small>(${g.rows.length} زبون)</small></h2><table><thead><tr><th>م</th><th class="contract-no">رقم العقد</th><th>اسم الزبون</th><th>المتبقي</th><th>الأصل</th><th>الإجمالي</th><th>القسط</th><th>الواصل</th></tr></thead><tbody>${body}</tbody></table></section>`;
     };
     const content=printable.map(section).join("");
@@ -11631,12 +11635,12 @@ function InvestorClientsReportPage({contracts,investors,payments,doneIds}){
     <QfnTb t={"زبائن "+(invId==="__all__"?"كل الفرص":selectedName)} cls="tt" noPrint w="32%" none="ما فيه عقود جارية" bar={<><QcnSeg label="شكل الكشف" v={mode} on={setMode} items={[["brief","مختصر"],["detailed","مفصل"]]}/><select aria-label="الفرصة" value={invId} onChange={e=>setInvId(e.target.value)}><option value="__all__">كل الفرص</option>{invs.map(inv=><option key={inv.id} value={inv.id}>{invLabel(inv)}</option>)}{orphanRows.length>0&&<option value="__none">غير محدد</option>}</select></>}
       head={br?["العميل","العقد","الفرصة","الجوال","القسط","المتبقي"]:["العميل","العقد","الفرصة","الأصل","الإجمالي","القسط","الواصل","المتبقي"]}
       rows={rows.map(({c,group})=>({k:c.id,c:qfnCh(c.client),n:c.client||"—",cells:[[cNum(c),"tx"],[(String(group.name).match(/\d+/)||["—"])[0],"tx"]].concat(br?[[c.cPhone||c.phone||"—","tx"],[NUM(ia(c))]]:[[NUM(c.amount||0)],[NUM(totalOf(c))],[NUM(ia(c))],[NUM(paidOf(c)),"in"]]).concat([[NUM(dl(c)),"big"]])}))}
-      tot={br?["","","",sm(ia),sm(dl)]:["","",sm(c=>c.amount),sm(totalOf),sm(ia),sm(paidOf),sm(dl)]}/>
+      tot={!owner?null:br?["","","",sm(ia),sm(dl)]:["","",sm(c=>c.amount),sm(totalOf),sm(ia),sm(paidOf),sm(dl)]}/>
   </div>;
 }
 
-function ContractReportsCenter({contracts,allContracts,investors,payments,doneIds,tab="contracts"}){
-  return tab==="contracts"?<DeductionsSheet embedded contracts={contracts} investors={investors} payments={payments} doneIds={doneIds}/>:tab==="investors"?<InvestorClientsReportPage contracts={contracts} investors={investors} payments={payments} doneIds={doneIds}/>:<PaymentsReportPage contracts={contracts} allContracts={allContracts} investors={investors} payments={payments}/>;
+function ContractReportsCenter({owner,contracts,allContracts,investors,payments,doneIds,tab="contracts"}){
+  return tab==="contracts"?<DeductionsSheet embedded owner={owner} contracts={contracts} investors={investors} payments={payments} doneIds={doneIds}/>:tab==="investors"?<InvestorClientsReportPage owner={owner} contracts={contracts} investors={investors} payments={payments} doneIds={doneIds}/>:<PaymentsReportPage contracts={contracts} allContracts={allContracts} investors={investors} payments={payments}/>;
 }
 
 
@@ -12199,7 +12203,9 @@ tbody tr:nth-child(even) td{background:#fbf8f1}tr.t td{background:#f3ead6!import
 .kp{display:flex;gap:8px;margin:0 0 8px}.kp div{flex:1;border:1px solid #b9b09c;border-radius:8px;padding:6px 8px;text-align:center}.kp small{display:block;font-size:11px;font-weight:700;color:#555}.kp b{font-size:15px}
 @media(max-width:700px){body{overflow-x:auto}.pg{min-width:760px}}@media print{body{padding:0}.pg{min-width:0}}`;
 const qprE=v=>String(v==null?"":v).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])),qprN=v=>v==null||v===""?"—":typeof v==="number"?qmrN(v):String(v);
+const QNT={v:false}; // true = الداخل غير المالك، الطباعة بدون مجاميع
 function qprTable(cols,rows,wide){
+  if(QNT.v&&!QNT.on)cols=cols.map(c=>c[2]==="s"?[c[0],c[1],"m"]:c);
   const sum=c=>rows.reduce((t,r)=>t+(+c[1](r)||0),0),hs=cols.some(c=>c[2]==="s"),k=cols.findIndex(c=>c[2]==="s");
   return '<table'+(wide?' class="sm"':'')+'><thead><tr>'+(wide?'':'<th>م</th>')+cols.map(c=>'<th>'+qprE(c[0])+'</th>').join("")+'</tr></thead><tbody>'+rows.map((r,i)=>'<tr>'+(wide?'':'<td>'+(i+1)+'</td>')+cols.map(c=>{const v=c[1](r);
     return c[2]==="n"?'<td class="n">'+(Array.isArray(v)?qprE(v[0])+v.slice(1).filter(Boolean).map(x=>'<small>'+qprE(x)+'</small>').join(""):qprE(v))+'</td>':c[2]==="s"||c[2]==="m"?'<td class="m">'+qprE(qprN(v))+'</td>':'<td>'+(v==null||v===""?"—":qprE(v))+'</td>';}).join("")+'</tr>').join("")
@@ -12207,14 +12213,15 @@ function qprTable(cols,rows,wide){
 }
 // p={t العنوان, l سطور تحت العنوان, sc وش المعروض, secs:[{h,cols,rows,u,sum}], html, land, all:ملخص للأقسام}
 function qprOpen(p){
+  QNT.on=!!p.tot;
   const secs=_arr(p.secs).filter(x=>x.rows.length),n=secs.reduce((t,x)=>t+x.rows.length,0);
   if(!n&&!p.html){alert("ما فيه شي ينطبع بهالاختيار");return;}
   if(n>600&&!window.confirm("القائمة فيها "+NUM(n)+" سطر وتاخذ أوراق واجد. تكمل؟"))return;
   const w=window.open("","_blank");if(!w){alert("المتصفح منع نافذة الطباعة، اسمح بالنوافذ وجرّب مرة ثانية");return;}
   const land=p.land!=null?p.land:Math.max(0,...secs.map(x=>x.cols.length))>8,today=qltShowDate(todayLocal()),un=x=>x.rows.length+" "+(x.u||"عقد");
   let b=p.kp?'<div class="kp">'+p.kp.map(k=>'<div><small>'+qprE(k[0])+'</small><b dir="ltr">'+qprE(k[1])+'</b></div>').join("")+'</div>':'';
-  if(p.all&&secs.length>1){const c0=secs[0].cols.filter(c=>c[2]==="s");b+=qprTable([["القسم",x=>x.h,"n"],["العدد",x=>x.rows.length,"s"]].concat(c0.map(c=>[c[0],x=>x.rows.reduce((t,r)=>t+(+c[1](r)||0),0),"s"])),secs,true);}
-  b+=(p.html||"")+secs.map(x=>'<h3><span>'+qprE(x.h||"")+'</span><small>'+qprE(un(x))+(x.sum!=null?' · <bdi>'+qprN(x.sum)+'</bdi>':'')+'</small></h3>'+qprTable(x.cols,x.rows)).join("");
+  if(p.all&&secs.length>1&&(!QNT.v||p.tot)){const c0=secs[0].cols.filter(c=>c[2]==="s");b+=qprTable([["القسم",x=>x.h,"n"],["العدد",x=>x.rows.length,"s"]].concat(c0.map(c=>[c[0],x=>x.rows.reduce((t,r)=>t+(+c[1](r)||0),0),"s"])),secs,true);}
+  b+=(p.html||"")+secs.map(x=>'<h3><span>'+qprE(x.h||"")+'</span><small>'+qprE(un(x))+(x.sum!=null&&!QNT.v?' · <bdi>'+qprN(x.sum)+'</bdi>':'')+'</small></h3>'+qprTable(x.cols,x.rows)).join("");
   w.document.write('<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+qprE(p.t+" "+today.replace(/\//g,"-"))+'</title><style>@page{size:A4 '+(land?"landscape":"portrait")+';margin:9mm}'+QPR_CSS+(p.css||"")+'</style></head><body><div class="pg">'+qlhHtml(p.t,["التاريخ: "+today].concat(_arr(p.l)))+(p.sc?'<p class="sc">'+qprE(p.sc)+'</p>':'')+b+'<div class="ft"><span>مؤسسة قمة الفرصة التجارية</span><span>'+qprE(today)+'</span></div></div></body></html>');
   w.document.close();attachPrintReturn(w);setTimeout(()=>{try{w.focus();w.print();}catch(e){}},500);
 }
@@ -13944,7 +13951,7 @@ const QRD_CSS=`
 .qrd-fc{grid-template-columns:minmax(0,1fr);gap:8px}.qrd-bars{gap:5px}.qrd-bars em{font-size:11.5px}.qrd-bars small.d{font-size:10.5px}.qrd-cs{grid-template-columns:minmax(0,1fr)}.qrd-st>div{grid-template-columns:58px 1fr 104px;gap:8px}.qmr .qrd table{font-size:14px!important}.qmr .qrd th{font-size:12px!important;padding:6px 3px!important;white-space:normal}.qmr .qrd td{padding:4px 2px!important}.qrd td span{min-width:44px;padding:4px 5px}}
 `;
 
-function MonthlyReportsPage({log,setTxList,follows,contracts,investors,payments,doneIds,settings,txList,bankTx,toast,lastBuilt,loans}){
+function MonthlyReportsPage({portfolioComp,payComp,log,setTxList,follows,contracts,investors,payments,doneIds,settings,txList,bankTx,toast,lastBuilt,loans}){
   const [extra,setExtra]=React.useState(null);const [arch,setArch]=React.useState(null);const [paper,setPaper]=React.useState(null);const [bank,setBank]=React.useState(null);
   const [err,setErr]=React.useState("");const [sel,setSel]=React.useState(null);const [view,setView]=React.useState(null);const [busy,setBusy]=React.useState(false);
   const today=todayLocal(),lastCut=qmrCutFor(today),nextCut=qltAddMonths(lastCut,1);
@@ -14003,7 +14010,9 @@ function MonthlyReportsPage({log,setTxList,follows,contracts,investors,payments,
   const pRem=paperOk?qmrPaperCalc(paper,lastCut,true).rem:null;
   const cyc=keys.length>1?<select aria-label="الدورة" value={cur} onChange={e=>setSel(e.target.value)}>{keys.map(k=><option key={k} value={k}>{qmrCycleName(arch[k].cut)}</option>)}</select>:null;
   const mk=arch&&!arch[qmrKey(lastCut)]?<button type="button" data-qe-manual="true" className="go" disabled={busy} onClick={buildNow}>{busy?"يبني...":"ابنِ تقارير "+qmrCycleName(lastCut)}</button>:null;
-  const MENU=[["home","الملخص",hk?M(hk.tot):"",1],["log","نقال العلوم",log?String(log.un.length):""],["guard","حامي البرنامج",log&&log.gd?String(gdNew(log.gd).length):""],["map","خريطة العقود",R?String(R.rows.length):""],["opps","الفرص",all0?M(all0.bal):"",1,!!all0&&all0.bal<0],["risk","المخاطر",R?qmrPct(qmrSum(R.lv[4].L,r=>r.remaining),R.tot):""],["flow","التحصيل المتوقع",R?M(qmrSum(R.flow,f=>f.v)*(pc==null?avg:pc)/100):"",1],["early","السداد المبكر",""],["rep","التقارير الثمانية",""],["data","بيانات تعبيها انت",pRem==null?"":M(pRem),1]];
+  const PF=portfolioComp.props,E1=React.useMemo(()=>qp2Engine({contracts:PF.allContracts||PF.contracts,investors:PF.investors,payments:PF.accountPayments||PF.payments,doneIds:PF.doneIds,settings:PF.settings,txList:PF.txList,cycleDay:PF.settings.cycleDay||21}),[PF.allContracts,PF.contracts,PF.investors,PF.accountPayments,PF.payments,PF.doneIds,PF.settings,PF.txList]);
+  const payAll=React.useMemo(()=>{const ids=new Set(_arr(contracts).filter(c=>c&&!c.deleted).map(c=>String(c.id)));return _arr(payments).reduce((t,p)=>t+(p&&ids.has(String(p.contractId))?+p.amount||0:0),0);},[contracts,payments]);
+  const MENU=[["home","الملخص",hk?M(hk.tot):"",1],["log","نقال العلوم",log?String(log.un.length):""],["guard","حامي البرنامج",log&&log.gd?String(gdNew(log.gd).length):""],["map","خريطة العقود",R?String(R.rows.length):""],["opps","الفرص",all0?M(all0.bal):"",1,!!all0&&all0.bal<0],["risk","المخاطر",R?qmrPct(qmrSum(R.lv[4].L,r=>r.remaining),R.tot):""],["flow","التحصيل المتوقع",R?M(qmrSum(R.flow,f=>f.v)*(pc==null?avg:pc)/100):"",1],["early","السداد المبكر",""],["cycle","الدورة الحالية",M(E1.cur.due),1],["inst","الأقساط الجاية",M(qmrSum(E1.forecast,f=>f.v)),1],["center","المراكز المالية",M(E1.sumMine.bal+E1.sumInv.bal+E1.sumMine.rem+E1.sumInv.rem),1],["pays","تقرير السدادات",M(payAll),1],["rep","التقارير الثمانية",""],["data","بيانات تعبيها انت",pRem==null?"":M(pRem),1]];
   const cv=(v,f)=>v==="—"?v:<span className="cv" {...B(f)}>{v}</span>,pl=(v,a,b)=>v==null?"—":<span className={"qsup-pill "+(v>=b?"rd":v>=a?"or":"gn")}>{Math.round(v)+"%"}</span>;
   const pgHome=()=>{
     if(!hk)return <QfnHero t="التقارير" big="" act={mk}/>;
@@ -14027,7 +14036,7 @@ function MonthlyReportsPage({log,setTxList,follows,contracts,investors,payments,
       <QmrBankBox bank={bank} setBank={setBank} cycEnd={bEnd} bankTx={bankTx} toast={toast} seg={<QcnSeg label="الدورة" v={bEnd} on={setBoxEnd} items={[lastCut,nextCut].map(e=>[e,qmrCycleName(e)])}/>}/></>:<QfnHero t="بيانات تعبيها انت" big=""/>}</div>;
   return <QfnShell name="التقارير" cls="qcn qhm qrx" menu={MENU} view={tab} onPick={go}><style>{QLT_CSS}</style><style>{QMR_CSS}</style><style>{QRD_CSS}</style><style>{QMD_CSS}</style><style>{QCN_CSS}</style><style>{QHM_CSS}</style><style>{QRX_CSS}</style>
     {err?<div className="nt">{err}</div>:null}
-    {tab==="home"?pgHome():tab==="log"?(log?<QwPanel log={log} openDet={openDet} contracts={contracts}/>:<QfnHero t="نقال العلوم" big=""/>):tab==="guard"?(log&&log.gd?<GdPanel g={log.gd} openDet={openDet}/>:<QfnHero t="حامي البرنامج" big=""/>):tab==="opps"?pgOpps():tab==="early"?<QmrEarly data={{contracts,investors,payments,doneIds,settings,txList}} openDet={openDet}/>:tab==="rep"?pgRep():tab==="data"?pgData():<QrdPage part={tab} R={R} avg={avg} pc={pc} setPc={setPc} openDet={openDet}/>}
+    {tab==="cycle"||tab==="inst"||tab==="center"?React.cloneElement(portfolioComp,{key:tab,view:tab,E0:E1}):tab==="pays"?payComp:tab==="home"?pgHome():tab==="log"?(log?<QwPanel log={log} openDet={openDet} contracts={contracts}/>:<QfnHero t="نقال العلوم" big=""/>):tab==="guard"?(log&&log.gd?<GdPanel g={log.gd} openDet={openDet}/>:<QfnHero t="حامي البرنامج" big=""/>):tab==="opps"?pgOpps():tab==="early"?<QmrEarly data={{contracts,investors,payments,doneIds,settings,txList}} openDet={openDet}/>:tab==="rep"?pgRep():tab==="data"?pgData():<QrdPage part={tab} R={R} avg={avg} pc={pc} setPc={setPc} openDet={openDet}/>}
     {view&&ctx?<QmrViewer ids={view.ids} auto={view.auto} ctx={{...ctx,live}} title={view.ids.length>1?"كل التقارير · "+qmrCycleName(snap.cut):QMR_REPORTS.find(r=>r.id===view.ids[0]).t+" · "+qmrCycleName(snap.cut)} onClose={()=>setView(null)}/>:null}
     {det?<QmdSheet key={det.k} first={det.p} onClose={()=>setDet(null)}/>:null}
   </QfnShell>;
@@ -14342,7 +14351,7 @@ function QrmLateHub({contracts,investors,payments,doneIds,onOpenStatement,collec
   React.useEffect(()=>{if(!mn)return;const off=e=>{if(e.type==="keydown"?e.key==="Escape":!(e.target.closest&&e.target.closest(".qfo-a")))setMn(null);};document.addEventListener("mousedown",off);document.addEventListener("keydown",off);return()=>{document.removeEventListener("mousedown",off);document.removeEventListener("keydown",off);};},[mn]);
   const today=todayLocal(),cut=qltCut(),show=qltShowDate,D5=d=>show(d).slice(0,5);
   const [own,setOwn]=useState(false);React.useEffect(()=>{let on=true;qmrCheckOwner().then(v=>{if(on)setOwn(!!v);});return()=>{on=false;};},[]);
-  const [view,setView]=useState(initialView==="promise"?"promise":"m1"),[open,setOpen]=useState(false);
+  const [view,setView]=useState(initialView==="promise"?"promise":"hard"),[open,setOpen]=useState(false);
   const [opp,setOpp]=useState("all"),[search,setSearch]=useState(""),[sortBy,setSortBy]=useState("def");
   const [prev,setPrev]=useState(null),[pmKey,setPmKey]=useState(null),[pick,setPick]=useState(null),[exC,setExC]=useState(null);
   const data=React.useMemo(()=>qltBuildRows(contracts,investors,payments,doneIds,cut).filter(r=>r.remaining>0.001),[contracts,investors,payments,doneIds,cut]);
@@ -14365,7 +14374,7 @@ function QrmLateHub({contracts,investors,payments,doneIds,onOpenStatement,collec
   // مبلغ الوعود: وعد واحد لكل عميل، وإذا ما كتب مبلغ ناخذ المتأخر عليه
   const pmSum=G=>group(G).reduce((s,c)=>s+(+(c.st&&c.st.promise&&c.st.promise.amount)||c.late||0),0);
   const nCl=k=>new Set(base.filter(F[k]).map(r=>r.key)).size;
-  const MENU=[["m1","تأخير شهر","قسط واحد","المبلغ أقساط ما سددوها"],["m2","تأخير شهرين","قسطين","المبلغ أقساط ما سددوها"],["m3","تأخير 3 أشهر","إنذار","إنذار، المبلغ أقساط ما سددوها"],["hard","متعثر","4 أشهر وفوق","4 أشهر وفوق، المبلغ كامل المتبقي"],["ex","مستثنى من التعثر","ظروفه تعبانة","ظروفه تعبانة ومتجاوب، المبلغ كامل المتبقي"],
+  const MENU=[["hard","متعثر"],["ex","مستثنى من التعثر"],["m3","تأخير 3 أشهر"],["m2","تأخير شهرين"],
     ["todo","لم يرسل لهم","رسالة القسط الجاي","ما أرسلت لهم رسالة القسط الجاي"],["sent","تم الإرسال لهم","رسالة القسط الجاي","أرسلت لهم رسالة القسط الجاي"],["promise","وعد بالسداد","ينتظر موعده","وعد وللحين ما جا موعده"],["broken","كسر الوعد","ما سدد بموعده","جا موعد وعده وما سدد"],
     ...(QFO_EXTRA?[["quiet","ساكتين 3 أشهر","ما سددوا شي","متأخرين وما سددوا ولا ريال من 90 يوم"],["nophone","بدون جوال","ما توصلهم رسالة","ما لهم رقم جوال مسجل، وما تقدر ترسل لهم"]]:[])];
   const cur=MENU.find(m=>m[0]===view),byPm=view==="promise"||view==="broken",byDue=["all","m0","todo","sent","nophone"].includes(view);
@@ -14393,8 +14402,8 @@ function QrmLateHub({contracts,investors,payments,doneIds,onOpenStatement,collec
     if(c.st&&c.st.contactedToday&&l&&l.type!=="reminder")return <div className="qlt-tg blu">تم التواصل اليوم{l.note?" ("+l.note+")":""}</div>;return null;};
   const lastPay=c=>c.rs.map(qrdLast).filter(Boolean).sort().pop()||"";
   const C=QPR_C,cDue=[["موعد القسط",r=>rem[r.id]&&rem[r.id].dueDate?show(rem[r.id].dueDate):"—"],["القسط",r=>due(r)||0,"s"]],sc=["محسوب لين قسط "+qltDueDM(cut),opp==="all"?"":"الفرصة "+opp,search.trim()?"بحث: "+search.trim():""].filter(Boolean).join(" · ");
-  const pOne=()=>qprOpen({t:cur[1],sc,secs:[{h:cur[1],cols:byPm?[C.ng,C.num,C.opp,["موعد الوعد",r=>pmOf(r)?show(pmOf(r).due):""],["مبلغ الوعد",r=>pmOf(r)&&+pmOf(r).amount||"","m"],C.late,C.rem,C.ph]:view==="m0"?[C.ng,C.num,C.opp,...cDue,C.rem,C.last,C.ph]:[C.ng,C.num,C.opp,...cDue,C.mo,C.late,C.rem,["الباقي عن رأس المال",r=>r.months>0?C.cap[1](r):"","s"],C.ph],rows:list.flatMap(c=>c.rs)}]});
-  const pAll=()=>qprOpen({t:"المتعثرين والمتأخرين",sc,all:true,secs:[["m1","تأخير شهر"],["m2","تأخير شهرين"],["m3","تأخير 3 أشهر (إنذار)"],["hard","متعثر (4 أشهر وفوق)"],["ex","مستثنى من التعثر"]].map(([k,h])=>({h,cols:[C.ng,C.num,C.opp,C.mo,C.late,C.rem,C.cap,C.last,C.ph],rows:base.filter(F[k]).sort((a,b)=>b.remaining-a.remaining)}))});
+  const pOne=()=>qprOpen({tot:1,t:cur[1],sc,secs:[{h:cur[1],cols:byPm?[C.ng,C.num,C.opp,["موعد الوعد",r=>pmOf(r)?show(pmOf(r).due):""],["مبلغ الوعد",r=>pmOf(r)&&+pmOf(r).amount||"","m"],C.late,C.rem,C.ph]:view==="m0"?[C.ng,C.num,C.opp,...cDue,C.rem,C.last,C.ph]:[C.ng,C.num,C.opp,...cDue,C.mo,C.late,C.rem,["الباقي عن رأس المال",r=>r.months>0?C.cap[1](r):"","s"],C.ph],rows:list.flatMap(c=>c.rs)}]});
+  const pAll=()=>qprOpen({tot:1,t:"المتعثرين والمتأخرين",sc,all:true,secs:[["hard","متعثر"],["ex","مستثنى من التعثر"],["m3","تأخير 3 أشهر"],["m2","تأخير شهرين"]].map(([k,h])=>({h,cols:[C.ng,C.num,C.opp,C.mo,C.late,C.rem,C.cap,C.last,C.ph],rows:base.filter(F[k]).sort((a,b)=>b.remaining-a.remaining)}))});
   const actL=(c,x)=>[["call","اتصال",()=>call(c)],["doc","الكشف",()=>onOpenStatement&&onOpenStatement(c.key)],["cal","وعد سداد",()=>setPmKey(c.key)],...(exBtn&&x?[["ex","رجعه للتعثر",()=>setExC({c,back:true})]]:exBtn&&c.rs.some(qltHard)?[["ex","إلغاء التعثر",()=>setExC({c})]]:[])];
   const acts=(c,x)=><div className="qfo-a"><button type="button" data-qe-manual="true" aria-expanded={mn===c.key} onClick={e=>{const b=e.currentTarget.getBoundingClientRect();setUp(b.bottom+215>window.innerHeight&&b.top>300);setMn(mn===c.key?null:c.key);}}>خيارات</button>{mn===c.key&&<div className={"qfo-mn"+(up?" up":"")}>{actL(c,x).map(([k,t,f])=><button type="button" data-qe-manual="true" key={k} onClick={()=>{setMn(null);f();}}><QfoIc k={k}/>{t}</button>)}</div>}</div>;
   const pmC=pmKey?all.find(c=>c.key===pmKey):null,pq=qltNorm(pick||""),pd=String(pick||"").replace(/\D/g,"");
@@ -14523,13 +14532,13 @@ function qoldPagesClient(r){
       {k===ch.length-1&&L.length?<tr className="tot"><td colSpan={2} className="n">مجموع المسدد</td><td>{qmrN(r.paid)}</td><td></td><td>{qmrN(r.rem)}</td></tr>:null}
     </tbody></table></QoldSheet>);
 }
-function qoldPagesInvestor(g,rows,label){
+function qoldPagesInvestor(g,rows,label,nt){
   const ch=qoldChunks(rows,15,19),S=k=>qmrSum(rows,k),rem=S(r=>r.moved?0:r.rem);let i=0;
   return ch.map((c,k)=><QoldSheet key={k} title="كشف عقود مستثمر" lines={[g.name,label+" · "+rows.length+" عقد","حتى تاريخ "+qltShowDate(todayLocal())]} foot={"صفحة "+(k+1)+" من "+ch.length}>
-    {k===0?<div className="qmr-ks"><QmrK l="القيمة نقداً" v={qmrN(S(r=>r.cash))}/><QmrK l="الإجمالي" v={qmrN(S(r=>r.tot))}/><QmrK l="المسدد" v={qmrN(S(r=>r.paid))}/><QmrK cls="gold" l="المتبقي" v={qmrN(rem)}/></div>:null}
+    {k===0&&!nt?<div className="qmr-ks"><QmrK l="القيمة نقداً" v={qmrN(S(r=>r.cash))}/><QmrK l="الإجمالي" v={qmrN(S(r=>r.tot))}/><QmrK l="المسدد" v={qmrN(S(r=>r.paid))}/><QmrK cls="gold" l="المتبقي" v={qmrN(rem)}/></div>:null}
     <table className="qmr-t sm"><thead><tr><th>م</th><th>العميل</th><th>العقد</th><th>نقدي</th><th>الإجمالي</th><th>القسط</th><th>المسدد</th><th>المتبقي</th><th>الكفيل</th></tr></thead><tbody>
       {c.map(r=>{i++;return <tr key={r.key}><td>{i}</td><td className="n">{r.name}<br/><bdi>{r.mob}</bdi></td><td>{r.no}</td><td>{qmrN(r.cash)}</td><td>{qmrN(r.tot)}</td><td>{qmrN(r.inst)}</td><td>{qmrN(r.paid)}</td><td>{r.moved&&!r.done?"في الجديد":qmrN(r.rem)}</td><td className="n">{r.gn||"—"}<br/><bdi>{r.gm}</bdi></td></tr>;})}
-      {k===ch.length-1?<tr className="tot"><td colSpan={3} className="n">المجموع</td><td>{qmrN(S(r=>r.cash))}</td><td>{qmrN(S(r=>r.tot))}</td><td></td><td>{qmrN(S(r=>r.paid))}</td><td>{qmrN(rem)}</td><td></td></tr>:null}
+      {k===ch.length-1&&!nt?<tr className="tot"><td colSpan={3} className="n">المجموع</td><td>{qmrN(S(r=>r.cash))}</td><td>{qmrN(S(r=>r.tot))}</td><td></td><td>{qmrN(S(r=>r.paid))}</td><td>{qmrN(rem)}</td><td></td></tr>:null}
     </tbody></table></QoldSheet>);
 }
 
@@ -14548,6 +14557,7 @@ function ContractsCenter({manageComp,newComp,goodsComp,reportsComp,collectComp,c
   const [tab,setTab]=useState(initialTab==="promises"?"late":initialTab==="reports"?"rc":initialTab);
   const [stmtKey,setStmtKey]=useState(null),[gt,setGt]=useState(0);
   React.useEffect(()=>{const f=()=>setGt(x=>x+1);window.addEventListener("qimma-goods-sync",f);return()=>window.removeEventListener("qimma-goods-sync",f);},[]);
+  const nt=React.useContext(QfnNoTot);
   const M=qp2Money,cut=qltCut(),mc=manageComp.props.contracts||(manageComp.props.children&&manageComp.props.children.props||{}).contracts;
   const rows=React.useMemo(()=>qltBuildRows(contracts,investors,payments,doneIds,cut),[contracts,investors,payments,doneIds,cut]);
   const nums=React.useMemo(()=>{
@@ -14555,16 +14565,15 @@ function ContractsCenter({manageComp,newComp,goodsComp,reportsComp,collectComp,c
     let left=0;rows.forEach(r=>r.inst.forEach(i=>{if(i.date>=from&&i.date<=end)left+=Math.max(0,i.amt-i.paid);}));
     const act=_arr(mc).filter(c=>c&&!c.deleted&&c.contractType!=="defer"&&!ds.has(String(c.id))&&!c.done&&c.status!=="done").length;
     const run=_arr(contracts).filter(c=>c&&!c.deleted&&!ds.has(String(c.id))&&!c.done&&c.status!=="done").length;
-    const ids=new Set(_arr(allContracts||contracts).filter(c=>c&&!c.deleted).map(c=>String(c.id)));
-    return {late:sp.late+sp.hard+sp.ex,left,act,run,cl:new Set(rows.map(r=>r.key)).size,pays:_arr(payments).reduce((s,p)=>s+(p&&ids.has(String(p.contractId))?+p.amount||0:0),0)};
+    return {late:sp.hard,left,act,run,cl:new Set(rows.map(r=>r.key)).size};
   },[rows,mc,contracts,allContracts,payments,doneIds,cut]);
   const goods=React.useMemo(()=>{try{const G=goodsComp.props,rd=(k,d)=>JSON.parse(localStorage.getItem(k)||d),po=rd("qimma_price_ov","{}");return buildGoodsLedger({contracts:G.contracts,investors:G.investors,manualRows:rd("qimma_goods3","[]"),priceOverrides:po,defaultPrice:String(po.__default||localStorage.getItem("qimma_default_price")||"")}).totals.totalCash;}catch(e){return null;}},[goodsComp.props.contracts,goodsComp.props.investors,gt]);
-  const MENU=[["manage","العقود",String(nums.act)],["new","عقد جديد",""],["collect","التحصيل",M(nums.left),1],["goods","البضاعة",goods==null?"":(goods<0?"\u2066−":"\u2066")+Math.abs(goods).toLocaleString("en-US",{maximumFractionDigits:2})+"\u2069",1,goods<0],["stmt","ملف العميل",String(nums.cl)],["late","تذكير المتأخرين",M(nums.late),1],["rc","كشوف العقود",String(nums.run)],["ri","طباعة الزبائن",""],["rp","تقرير السدادات",M(nums.pays),1]];
+  const MENU=[["manage","العقود",String(nums.act)],["new","عقد جديد",""],["collect","التحصيل",M(nums.left),1],["goods","البضاعة",goods==null?"":(goods<0?"\u2066−":"\u2066")+Math.abs(goods).toLocaleString("en-US",{maximumFractionDigits:2})+"\u2069",1,goods<0],["stmt","ملف العميل",String(nums.cl)],["late","تذكير المتأخرين",M(nums.late),1],["rc","كشوف العقود",String(nums.run)],["ri","طباعة الزبائن",""]];
   const openStatement=key=>{setStmtKey(key);setTab("stmt");if(window.scrollTo)window.scrollTo(0,0);};
   const pick=id=>{if(id==="stmt")setStmtKey(null);setTab(id);if(id==="stmt"&&tab==="stmt")setGt(x=>x+1);};
-  return <QfnShell name="العقود" cls="qcn" menu={MENU} view={tab} onPick={pick}>
+  return <QfnShell name="العقود" cls="qcn" menu={nt?MENU.map(m=>m[3]?[m[0],m[1],""]:m):MENU} view={tab} onPick={pick}>
     <style>{QLT_CSS}</style><style>{QLT_FOLLOW_CSS}</style><style>{QCN_CSS}</style>
-    {tab==="manage"?manageComp:tab==="collect"?collectComp:tab==="new"?newComp:tab==="goods"?goodsComp:tab==="late"?<QrmLateHub onHardOff={onHardOff} initialView={initialTab==="promises"?"promise":"all"} contracts={contracts} investors={investors} payments={payments} doneIds={doneIds} onOpenStatement={openStatement} collectionFollowups={collectionFollowups} setCollectionFollowups={setCollectionFollowups} logAct={logAct} toast={toast}/>:tab==="stmt"?<ClientStatementPage key={(stmtKey||"search")+(stmtKey?"":gt)} contracts={contracts} allContracts={allContracts} investors={investors} payments={payments} doneIds={doneIds} initialKey={stmtKey} toast={toast} collectionFollowups={collectionFollowups} setCollectionFollowups={setCollectionFollowups} logAct={logAct} onEditData={()=>setTab("manage")} pastClients={pastClients} setPastClients={setPastClients} pastClientsReady={pastClientsReady} hiddenClientMatcher={hiddenClientMatcher}/>:React.cloneElement(reportsComp,{key:tab,tab:tab==="ri"?"investors":tab==="rp"?"payments":"contracts"})}
+    {tab==="manage"?manageComp:tab==="collect"?collectComp:tab==="new"?newComp:tab==="goods"?goodsComp:tab==="late"?<QrmLateHub onHardOff={onHardOff} initialView={initialTab==="promises"?"promise":"all"} contracts={contracts} investors={investors} payments={payments} doneIds={doneIds} onOpenStatement={openStatement} collectionFollowups={collectionFollowups} setCollectionFollowups={setCollectionFollowups} logAct={logAct} toast={toast}/>:tab==="stmt"?<ClientStatementPage key={(stmtKey||"search")+(stmtKey?"":gt)} contracts={contracts} allContracts={allContracts} investors={investors} payments={payments} doneIds={doneIds} initialKey={stmtKey} toast={toast} collectionFollowups={collectionFollowups} setCollectionFollowups={setCollectionFollowups} logAct={logAct} onEditData={()=>setTab("manage")} pastClients={pastClients} setPastClients={setPastClients} pastClientsReady={pastClientsReady} hiddenClientMatcher={hiddenClientMatcher}/>:React.cloneElement(reportsComp,{key:tab,tab:tab==="ri"?"investors":"contracts"})}
   </QfnShell>;
 }
 const QCN_CSS=`
@@ -14602,8 +14611,8 @@ body .qfn.qcn .qsup-tw table:has(.qfo-mn),html body .qfn .qsup-panel .qsup-tw ta
 .qcn .qcn-new .pk{border:1px solid #ddcda6!important;background:#fff!important;color:#4a3c1c!important;border-radius:11px!important}.qcn .qcn-new .pk.on{background:linear-gradient(135deg,#14395c,#0a2038)!important;color:#f3d489!important;border-color:#0b2138!important}
 .qcn .sv{display:grid;grid-template-columns:1fr auto;gap:12px;margin:0 0 30px}.qcn .sv button{all:unset;box-sizing:border-box;cursor:pointer;text-align:center;border-radius:14px;padding:16px 26px;font-family:inherit;font-size:18px;font-weight:900;border:1px solid #c8922a;background:#fff;color:#6b4a0c}.qcn .sv button.go{background:linear-gradient(135deg,#f6dfa0,#d3a03a);color:#0b1d2d;box-shadow:0 10px 22px rgba(200,146,42,.28)}.qcn .sv button:focus-visible{outline:3px solid #0b2138;outline-offset:2px}
 /* المتأخرين */
-.qcn .lt{display:grid;grid-template-columns:repeat(20,minmax(0,1fr));gap:11px;margin:0 0 6px}
-.qcn .lt button{all:unset;box-sizing:border-box;cursor:pointer;grid-column:span 5;position:relative;overflow:hidden;isolation:isolate;border-radius:16px;padding:11px 15px 12px;color:#fff;font-family:inherit;border:1px solid rgba(224,184,92,.42);background:linear-gradient(140deg,#12355a,#0a2038 55%,#071626);box-shadow:0 10px 22px rgba(7,24,41,.2),inset 0 1px 0 rgba(255,255,255,.16)}.qcn .lt button:nth-child(-n+5){grid-column:span 4}
+.qcn .lt{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px;margin:0 0 6px}
+.qcn .lt button{all:unset;box-sizing:border-box;cursor:pointer;position:relative;overflow:hidden;isolation:isolate;border-radius:16px;padding:11px 15px 12px;color:#fff;font-family:inherit;border:1px solid rgba(224,184,92,.42);background:linear-gradient(140deg,#12355a,#0a2038 55%,#071626);box-shadow:0 10px 22px rgba(7,24,41,.2),inset 0 1px 0 rgba(255,255,255,.16)}
 .qcn .lt button:after{content:"";position:absolute;top:0;bottom:0;right:0;width:4px;background:var(--c)}.qcn .lt button:hover{border-color:#f0cf7e}.qcn .lt button:focus-visible{outline:3px solid #c8922a;outline-offset:2px}
 .qcn .lt b{display:block;font-size:15.500px;font-weight:800;color:#e8eef5;line-height:1.5}.qcn .lt span{display:flex;align-items:baseline;justify-content:space-between;gap:8px}.qcn .lt strong{font-size:27px;font-weight:900;color:#f3d489;line-height:1.25;font-variant-numeric:tabular-nums}.qcn .lt em{font-style:normal;font-size:14.500px;font-weight:800;color:#c4d0dc;font-variant-numeric:tabular-nums}
 .qcn .lt button.on{background:linear-gradient(135deg,#fbecc0 0,#e4ba5b 48%,#b9821f 100%);border-color:#fff1c9}.qcn .lt .on b,.qcn .lt .on strong{color:#0b1d2d}.qcn .lt .on em{color:#3b2a08}
@@ -14617,7 +14626,7 @@ body .qfn.qcn .qsup-tw table:has(.qfo-mn),html body .qfn .qsup-panel .qsup-tw ta
 .qcn .qcf2-strip b{color:#f3d489}.qcn .qcf2-paper,.qcn .qcf2-card{background:#fffefb;border:1px solid #e7dabd;border-radius:18px;box-shadow:0 10px 26px rgba(60,44,12,.07)}.qcn .qcf2-bar span{display:none}.qcn .qcf2-back{border-color:#c8922a;border-radius:12px;padding:10px 18px}
 .qcn .qpc-sum{display:none}
 @media(max-width:1300px){.qcn .qsup .rc.tt tr.cd td{font-size:14.500px!important;padding:10px 5px!important}.qcn .rc.tt .cd .nm b{font-size:17px}.qcn .rc.tt .cd .nm:before{display:none}.qcn .rc.tt .cd .nm b{max-width:100%}.qcn.qfo.qp2 .qsup .rc.tt table thead tr th:first-child{padding-right:16px!important}.qcn .rc.ck .cd .nm b{max-width:calc(100% - 42px)}.qcn.qfo.qp2 .qsup .rc.ck table thead tr th:first-child{padding-right:54px!important}}
-@media(max-width:900px){.qcn .lt{grid-template-columns:1fr 1fr;gap:8px}.qcn .lt button,.qcn .lt button:nth-child(-n+5){grid-column:auto;padding:10px 12px}.qcn .lt button:nth-child(5){grid-column:1/-1}.qcn .lt b{font-size:14px}.qcn .lt strong{font-size:23px}.qcn .fm2{grid-template-columns:minmax(0,1fr)}.qcn .sg{display:flex}.qcn .sg button{flex:1 1 auto;text-align:center;padding:8px 9px;font-size:13.500px}.qcn .br>input[type=search],.qcn .br>select{flex:1 1 100%}.qcn .sv{grid-template-columns:1fr}}
+@media(max-width:900px){.qcn .lt{grid-template-columns:1fr 1fr;gap:8px}.qcn .lt button{padding:10px 12px}.qcn .lt b{font-size:14px}.qcn .lt strong{font-size:23px}.qcn .fm2{grid-template-columns:minmax(0,1fr)}.qcn .sg{display:flex}.qcn .sg button{flex:1 1 auto;text-align:center;padding:8px 9px;font-size:13.500px}.qcn .br>input[type=search],.qcn .br>select{flex:1 1 100%}.qcn .sv{grid-template-columns:1fr}}
 @media(max-width:760px){.qcn .qsup .rc.tt tr.cd td{padding:0!important}.qcn .rc td.ac .qfo-a{display:block;min-width:0}.qcn .rc.ck .cd .nm b{max-width:calc(100% - 96px)}.qcn .rc.tt .cd .nm:before{display:inline-grid}.qcn .rc.tt .cd .nm b{max-width:calc(100% - 54px)}.qcn .rc.ck.tt .cd .nm b{max-width:calc(100% - 96px)}.qcn .rc tr.grp.nx td{padding:10px 4px!important}.qcn .qfo-a>.qfo-mn{width:200px}.qcn .rc td input.am{width:100%}}
 @media screen{
 .qcn.hid .lt em,.qcn.hid .lt strong,.qcn.hid .qfo-g .d,.qcn.hid .qfo-g .x b,.qcn.hid .qfo-pv,.qcn.hid .qlt-tg,.qcn.hid .qcf2-strip b,.qcn.hid .qcf2-strip i,.qcn.hid .qst-wrap,.qcn.hid .qcn-calc,.qcn.hid .qcl-bb b,.qcn.hid .nt b,.qcn.hid .rc td input,.qcn.hid .hero .act input,.qcn.hid .qcf2-card .qlt-row{filter:blur(9px)}
@@ -14725,6 +14734,7 @@ function QSupportView({which,onBack,loans,setLoans,zakatTx,setZakatTx,pending,se
 }
 
 function QLoansV2({loans,setLoans}){
+  const nt=React.useContext(QfnNoTot);
   const today=todayLocal();
   const [old,setOld]=useState(false);
   const [sheet,setSheet]=useState(null); // {id, mode:"pay"|"add"}
@@ -14745,7 +14755,7 @@ function QLoansV2({loans,setLoans}){
   const saveNew=()=>{const a=parseFloat(nw.amount);if(!nw.name||!(a>0))return;
     setLoans(p=>[..._arr(p),{id:Date.now(),name:nw.name.trim(),amount:a,monthly:parseFloat(nw.monthly)||0,date:nw.date,note:nw.note,payments:[],additions:[]}]);setNw(null);};
   return <div>
-    <QfnHero t="السلف" big={qsupNum(tot)} cap={"(المتبقي على "+act.length+" شخص)"} act={<><button type="button" data-qe-manual="true" onClick={()=>setOld(true)}>السجل والتفاصيل</button><button type="button" data-qe-manual="true" className="go" onClick={()=>setNw({name:"",amount:"",monthly:"",date:today,note:""})}>سلفة جديدة</button></>}/>
+    <QfnHero t="السلف" big={nt?"":qsupNum(tot)} cap={nt?"":"(المتبقي على "+act.length+" شخص)"} act={<><button type="button" data-qe-manual="true" onClick={()=>setOld(true)}>السجل والتفاصيل</button><button type="button" data-qe-manual="true" className="go" onClick={()=>setNw({name:"",amount:"",monthly:"",date:today,note:""})}>سلفة جديدة</button></>}/>
     {nw&&<div className="qsup-sheet"><div className="sh"><span>◆ سلفة جديدة</span><button type="button" className="qsup-btn sm" onClick={()=>setNw(null)}>✕</button></div>
       <div className="qsup-fr">{[["اسم الشخص","name","text"],["المبلغ","amount","number"],["القسط الشهري المقترح","monthly","number"],["التاريخ","date","date"],["ملاحظة","note","text"]].map(([l,k,t])=><label key={k}>{l}<input type={t} value={nw[k]} onChange={e=>setNw(o=>({...o,[k]:e.target.value}))}/></label>)}</div>
       <button type="button" className="qsup-btn gold" onClick={saveNew}>تسجيل السلفة</button></div>}
@@ -14756,7 +14766,7 @@ function QLoansV2({loans,setLoans}){
     <div className="qsup-panel rc"><div className="qsup-ttl"><h3>كشف السلف</h3><QprBtn go={e=>qprDom(e,{t:"كشف السلف",land:false})}/></div>
       <div className="qsup-tw"><table><thead><tr><th style={{width:"32%"}}>الاسم</th><th>إجمالي السلفة</th><th>المسدد</th><th>المتبقي</th><th>آخر دفعة</th><th>بدون سداد</th><th></th></tr></thead><tbody>
         {act.map(x=>{const bad=x.mo!=null&&x.mo>=3;return <tr key={x.l.id} className={"cd"+(bad?" bad":"")}><td className="nm" data-c={String(x.name||"").trim().charAt(0)}><b>{x.name}</b></td><td data-l="إجمالي السلفة">{qsupNum(x.tot)}</td><td data-l="المسدد">{qsupNum(x.paid)}</td><td data-l="المتبقي" className="big">{qsupNum(x.rem)}</td><td data-l="آخر دفعة">{qsupDM(x.lp)}</td><td data-l="بدون سداد"><span className={"qsup-pill"+(bad?" bad":"")}>{x.mo===0?"هالشهر":x.mo==null?"—":x.mo===1?"شهر":x.mo===2?"شهرين":x.mo<=10?x.mo+" أشهر":x.mo+" شهر"}</span></td><td className="ac"><button type="button" data-qe-manual="true" className="qsup-btn sm nv" onClick={()=>open(x,"pay")}>دفعة</button><button type="button" data-qe-manual="true" className="qsup-btn sm" onClick={()=>open(x,"add")}>إضافة</button></td></tr>;})}
-        <tr className="tot"><td className="nm">المجموع</td><td data-l="إجمالي السلفة">{qsupNum(act.reduce((s,x)=>s+x.tot,0))}</td><td data-l="المسدد">{qsupNum(act.reduce((s,x)=>s+x.paid,0))}</td><td data-l="المتبقي">{qsupNum(tot)}</td><td colSpan={3}></td></tr>
+        {nt?null:<tr className="tot"><td className="nm">المجموع</td><td data-l="إجمالي السلفة">{qsupNum(act.reduce((s,x)=>s+x.tot,0))}</td><td data-l="المسدد">{qsupNum(act.reduce((s,x)=>s+x.paid,0))}</td><td data-l="المتبقي">{qsupNum(tot)}</td><td colSpan={3}></td></tr>}
         {done.length>0&&<tr className="grp"><td colSpan={7}>سلف مسددة بالكامل</td></tr>}
         {done.map(x=><tr key={x.l.id} className="cd dn"><td className="nm" data-c={String(x.name||"").trim().charAt(0)}><b>{x.name}</b></td><td data-l="إجمالي السلفة">{qsupNum(x.tot)}</td><td data-l="المسدد">{qsupNum(x.paid)}</td><td data-l="المتبقي" className="big">0</td><td data-l="آخر دفعة">{qsupDM(x.lp)}</td><td data-l="بدون سداد"><span className="qsup-pill">مسددة</span></td><td className="ac"><button type="button" data-qe-manual="true" className="qsup-btn sm" onClick={()=>open(x,"add")}>إضافة</button></td></tr>)}
       </tbody></table></div></div>
@@ -14765,6 +14775,7 @@ function QLoansV2({loans,setLoans}){
 
 const QPD_FROM=["البنك الرئيسي","حساب الطلبات","الأهلي","كاش"];
 function QPendingV2({pending,setPending,toast}){
+  const nt=React.useContext(QfnNoTot);
   const today=todayLocal();
   const [sheet,setSheet]=useState(null);
   const [f,setF]=useState({amount:"",date:today,from:QPD_FROM[0],note:""});
@@ -14787,7 +14798,7 @@ function QPendingV2({pending,setPending,toast}){
     <td className="ac">{!dn&&<button type="button" data-qe-manual="true" className="qsup-btn sm nv" onClick={()=>open(p)}>سداد</button>}{hs&&<button type="button" data-qe-manual="true" className="qsup-btn sm" aria-expanded={hist===p.id} onClick={()=>setHist(hist===p.id?null:p.id)}>السجل</button>}</td></tr>
     {hist===p.id&&<tr className="hs"><td colSpan={6}><div className="qsup-hist">{nt&&<div><span>ملاحظة: {nt}</span></div>}{_arr(p.adds).map(e=><div key={"a"+e.id}><span>{qsupDM(e.date)} · {e.note}</span><span><b className="g">+{qsupNum(e.amount)}</b></span></div>)}{_arr(p.paid).map(e=><div key={e.id}><span>{qsupDM(e.date)} · {e.from||""}{e.note?" · "+e.note:""}</span><span><b>{qsupNum(e.amount)}</b> <button type="button" data-qe-manual="true" className="qsup-btn sm" onClick={()=>delPay(p,e)}>حذف</button></span></div>)}</div></td></tr>}</>;};
   return <div>
-    <QfnHero t="المبالغ المعلّقة" big={qsupNum(tot)} cap="(مبالغ لأشخاص عندي)" act={<button type="button" data-qe-manual="true" className="go" onClick={()=>setNw({name:"",amount:"",date:today,note:""})}>مبلغ معلّق جديد</button>}/>
+    <QfnHero t="المبالغ المعلّقة" big={nt?"":qsupNum(tot)} cap={nt?"":"(مبالغ لأشخاص عندي)"} act={<button type="button" data-qe-manual="true" className="go" onClick={()=>setNw({name:"",amount:"",date:today,note:""})}>مبلغ معلّق جديد</button>}/>
     {nw&&<div className="qsup-sheet"><div className="sh"><span>◆ مبلغ معلّق جديد</span><button type="button" className="qsup-btn sm" onClick={()=>setNw(null)}>✕</button></div>
       <div className="qsup-fr">{[["الاسم / الجهة","name","text"],["المبلغ","amount","number"],["التاريخ","date","date"],["ملاحظة","note","text"]].map(([l,k,t])=><label key={k}>{l}<input type={t} value={nw[k]} onChange={e=>setNw(o=>({...o,[k]:e.target.value}))}/></label>)}</div>
       <button type="button" className="qsup-btn gold" onClick={saveNew}>إضافة</button></div>}
@@ -14800,7 +14811,7 @@ function QPendingV2({pending,setPending,toast}){
     <div className="qsup-panel rc"><div className="qsup-ttl"><h3>كشف المبالغ المعلّقة</h3><QprBtn go={e=>qprDom(e,{t:"المبالغ المعلّقة",land:false})}/></div>
       <div className="qsup-tw"><table><thead><tr><th style={{width:"36%"}}>الاسم</th><th>التاريخ</th><th>المبلغ</th><th>المسدد</th><th>المتبقي</th><th></th></tr></thead><tbody>
         {act.map(p=><Row key={p.id} p={p}/>)}
-        <tr className="tot"><td className="nm">المجموع</td><td className="xx"></td><td data-l="المبلغ">{qsupNum(act.reduce((s,p)=>s+(+p.amount||0),0))}</td><td data-l="المسدد">{qsupNum(act.reduce((s,p)=>s+qpdPaid(p),0))}</td><td data-l="المتبقي">{qsupNum(tot)}</td><td className="xx"></td></tr>
+        {nt?null:<tr className="tot"><td className="nm">المجموع</td><td className="xx"></td><td data-l="المبلغ">{qsupNum(act.reduce((s,p)=>s+(+p.amount||0),0))}</td><td data-l="المسدد">{qsupNum(act.reduce((s,p)=>s+qpdPaid(p),0))}</td><td data-l="المتبقي">{qsupNum(tot)}</td><td className="xx"></td></tr>}
         {done.length>0&&<tr className="grp"><td colSpan={6}>مبالغ مسددة بالكامل</td></tr>}
         {done.map(p=><Row key={p.id} p={p} dn/>)}
       </tbody></table></div></div>
@@ -14912,6 +14923,7 @@ const QFN_CSS=`
 .qfn .cx{display:flex;gap:20px;padding:8px 10px 0}.qfn .cx div{flex:1;max-width:96px;margin:0 auto;text-align:center;font-size:13.5px;font-weight:800;color:#5b6472}
 /* بطاقات الفرص: صفيحة كحلية */
 .qfn .plates{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:0 0 20px}
+@media(min-width:1101px){.qfn .qfo-m .vip.lg{gap:5px!important}.qfn .qfo-m .vip.lg button{flex-basis:36px!important;min-height:36px!important;padding-top:3px!important;padding-bottom:3px!important}.qfn .vip.lg .ic{width:30px!important;height:30px!important;flex:0 0 30px!important}.qfn .vip.lg .tx{display:flex!important;align-items:center;justify-content:space-between;gap:6px;flex:1;min-width:0}.qfn .vip.lg .tx b{font-size:14px!important;white-space:nowrap}.qfn .vip.lg .tx strong{font-size:14.5px!important;white-space:nowrap}.qfn .vip.lg .tx .ry{display:none}}
 .qfn .plate{position:relative;overflow:hidden;isolation:isolate;cursor:pointer;border-radius:16px;padding:14px 16px 13px;color:#fff;background:linear-gradient(140deg,#12355a,#0a2038 55%,#071626);border:1px solid rgba(224,184,92,.42);box-shadow:0 10px 22px rgba(7,24,41,.2),inset 0 1px 0 rgba(255,255,255,.16);transition:transform .16s,border-color .16s}
 .qfn .plate:hover{transform:translateY(-3px);border-color:#f0cf7e}.qfn .plate:focus-visible{outline:3px solid #c8922a;outline-offset:2px}
 .qfn .plate em{position:absolute;z-index:-1;left:10px;top:-16px;font-style:normal;font-size:104px;line-height:1.2;font-weight:900;color:transparent;-webkit-text-stroke:1.5px rgba(240,207,126,.24)}
@@ -14982,10 +14994,13 @@ const QfnPn=({t,n,children})=><section className="pn"><header><h3>{t}</h3>{n?<sp
 const QfnBars=({L,nowAt})=>{const mx=Math.max(1,...L.map(x=>x.v));return <><div className="cb">{L.map((x,i)=><div key={x.k} className={i===nowAt?"now":""}>{x.t}<i style={{height:Math.max(4,Math.round(x.v/mx*178))+"px"}}/></div>)}</div><div className="cx">{L.map(x=><div key={x.k}>{x.l}</div>)}</div></>;};
 const qfnTone=p=>p==null?"a":p>=80?"g":p>=60?"a":"r";
 
+// 26/12 بطلبه: الإجماليات للمالك بس. true = الداخل غير المالك
+const QfnNoTot=React.createContext(false);
 function QfnAccounts({list,remain,sel,onSel,onStmt}){
+  const nt=React.useContext(QfnNoTot);
   const R=list.map(r=>({r,o:opportunityNumber(r.inv),rem:remain[String(r.inv.id)]||0}));
   const bal=R.reduce((s,x)=>s+(+x.r.balance||0),0),rem=R.reduce((s,x)=>s+x.rem,0);
-  return <><QfnHero t="الحسابات" under big={qp2Money(bal+rem)} cap="(الرصيد مع المتبقي على العملاء)" st={[["رصيد الفرص",qp2Money(bal),bal<0?"r":"a"],["المتبقي على العملاء",qp2Money(rem)],["فرص رصيدها بالسالب",R.filter(x=>Math.round(x.r.balance)<0).length,R.some(x=>Math.round(x.r.balance)<0)?"r":"g"]]}/>
+  return <><QfnHero t="الحسابات" under big={nt?"":qp2Money(bal+rem)} cap={nt?"":"(الرصيد مع المتبقي على العملاء)"} st={nt?null:[["رصيد الفرص",qp2Money(bal),bal<0?"r":"a"],["المتبقي على العملاء",qp2Money(rem)],["فرص رصيدها بالسالب",R.filter(x=>Math.round(x.r.balance)<0).length,R.some(x=>Math.round(x.r.balance)<0)?"r":"g"]]}/>
     <div className="plates">{R.map(x=>{const on=String(sel)===String(x.r.inv.id),go=()=>onSel(x.r.inv.id);return <div role="button" tabIndex={0} key={x.r.inv.id} aria-pressed={on} className={"plate"+(on?" on":"")} onClick={go} onKeyDown={e=>{if(e.key==="Enter"&&e.target===e.currentTarget)go();}}>
       <em aria-hidden="true">{x.o}</em><h4>{x.o!=null?"الفرصة "+x.o:invLabel(x.r.inv)}</h4><small>الرصيد</small><span className={"m"+(Math.round(x.r.balance)<0?" neg":"")}>{qp2Money(x.r.balance)}</span>
       <div className="bt"><div><small>المتبقي على العملاء</small><b>{qp2Money(x.rem)}</b></div><button type="button" data-qe-manual="true" onClick={e=>{e.stopPropagation();onStmt(x.r.inv);}}>كشف المستثمر</button></div></div>;})}</div></>;
@@ -15067,7 +15082,7 @@ function QfnShell({name,cls,menu,view,onPick,children,side,ic=""}){
   return <div ref={root} className={"qfo qfn qp2 "+cls+(hide?" hid":"")}><style>{QFO_CSS}</style><style>{QP2_CSS}</style><style>{QSUP_CSS}</style><style>{QFN_CSS}</style><i className="zpb" aria-hidden="true" style={{position:"absolute",width:100,height:0,visibility:"hidden"}}/>
     <nav className={"qfo-m"+(open?" qfm-op":"")} aria-label={"صفحات "+name}><button type="button" data-qe-manual="true" className="qfo-t" aria-expanded={open} onClick={()=>setOpen(!open)}><span><small>{name}</small>{cur[1]}</span><u>{open?"إغلاق":"كل الصفحات"}</u></button>
       <button type="button" data-qe-manual="true" className="eye" aria-pressed={hide} aria-label={hide?"إظهار الأرقام":"إخفاء الأرقام"} title={hide?"إظهار الأرقام":"إخفاء الأرقام"} onClick={eye}><span className="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/>{hide?<path d="M4 20L20 4"/>:null}</svg></span><b>{hide?"إظهار الأرقام":"إخفاء الأرقام"}</b></button>
-      <div className="qfo-l vip">{menu.map(m=><button type="button" data-qe-manual="true" key={m[0]} aria-current={view===m[0]?"page":undefined} className={view===m[0]?"on":""} onClick={()=>pick(m[0])}><span className="ic"><img src={window._QIMA_MARK_C} alt="" aria-hidden="true" style={{display:"block",width:"82%",height:"82%"}}/></span><span className="tx"><b>{m[1]}</b>{m[2]?<strong className={m[4]?"neg":""}><bdi>{m[2]}</bdi>{m[3]?<QRiyal/>:null}</strong>:null}</span></button>)}</div>{side||null}</nav>
+      <div className={"qfo-l vip"+(menu.length>12?" lg":"")}>{menu.map(m=><button type="button" data-qe-manual="true" key={m[0]} aria-current={view===m[0]?"page":undefined} className={view===m[0]?"on":""} onClick={()=>pick(m[0])}><span className="ic"><img src={window._QIMA_MARK_C} alt="" aria-hidden="true" style={{display:"block",width:"82%",height:"82%"}}/></span><span className="tx"><b>{m[1]}</b>{m[2]?<strong className={m[4]?"neg":""}><bdi>{m[2]}</bdi>{m[3]?<QRiyal/>:null}</strong>:null}</span></button>)}</div>{side||null}</nav>
     <div className="qfo-b">{children}</div>
   </div>;
 }
@@ -15162,6 +15177,7 @@ function SettingsPage({settings,onSave,toast,exportBackup,importBackup,payments,
 Object.assign(QFN_IC,{oact:"M12 3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 0 0 0-17zM12 7v5l3.500 2",onp:"M12 4l9 16H3zM12 10v4.500M12 17.300h.01",odone:"M12 3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 0 0 0-17zM8.200 12.200l2.500 2.500 5.200-5.400",opaid:"M4 7h16v11H4zM12 10a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5M7 4.500h10",omv:"M4 8h13l-3.500-3.500M20 16H7l3.500 3.500",oall:"M8 3h8l4 4v11H8zM16 3v4h4M4 7v14h11M11 11h6M11 14h6",oinv:"M9 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6M3 19a6 6 0 0 1 12 0M16 5.500a3 3 0 0 1 0 5.500M17.500 13.500A6 6 0 0 1 21 19",ostat:"M5 20V4M5 20h15M9 16v-4M13 16V8M17 16v-6",odata:"M12 3.500v11M7.500 10.500l4.500 4.500 4.500-4.500M4 16v4.500h16V16"});
 Object.assign(QCN_IC,{wa:"M5 19l1.200-3.600A7.500 7.500 0 1 1 9 18zM9.500 9.500c0 3 2 5 5 5"});
 const QOLX_CSS=`
+.qolx .hero .act .pyall{display:inline-flex!important;align-items:center;gap:8px}.qolx .pyb{position:sticky;top:calc(var(--hb,82px) + 8px);bottom:auto;margin:0 0 14px;z-index:30;background:#0b2138;color:#fff;padding:12px 16px;border-radius:16px;border:1px solid #c8922a;display:flex;flex-wrap:wrap;align-items:center;gap:10px;box-shadow:0 8px 20px rgba(7,24,41,.3)}.qolx .pyb>div{flex:1 1 130px}.qolx .pyb small{display:block;font-size:14px;font-weight:800;color:#d5dee8}.qolx .pyb b{font-size:24px;font-weight:900;color:#f3d489;font-variant-numeric:tabular-nums}.qolx .pyb button{all:unset;box-sizing:border-box;cursor:pointer;font-family:inherit;font-size:15px;font-weight:800;padding:10px 16px;border-radius:11px;border:1px solid rgba(240,207,126,.55);color:#f6e6bd}.qolx .pyb button.a{background:linear-gradient(135deg,#f6dfa0,#d3a03a);color:#0b1d2d}.qolx .pyb button[disabled]{opacity:.5;cursor:default}.qolx .pyb button:focus-visible{outline:2px solid #fff}
 .qolx .hero h2 .qsup-pill{font-size:15px;padding:4px 14px;margin-inline-start:12px;vertical-align:middle}.qolx .hero .big b.w{font-size:44px;line-height:1.5}
 .qolx .inf{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.qolx .inf>div{min-width:0;border:1px solid #eadfc4;border-radius:14px;background:linear-gradient(160deg,#fffefb,#fbf6e8);padding:11px 16px}.qolx .inf small{display:block;font-size:14px;font-weight:800;color:#6b5a35}.qolx .inf b{display:block;font-size:17px;font-weight:900;color:#0b2138;overflow-wrap:anywhere;line-height:1.5}.qolx .inf a{color:#0b2138;text-decoration:underline;text-decoration-color:#d3a03a;text-underline-offset:4px}
 .qolx .pyf{border:2px solid #d3a03a!important}.qolx .pyf .sg{margin:18px 0 0}.qolx .pyf .bts{margin-top:18px}
@@ -15177,16 +15193,16 @@ const qolxTag=r=>{const s=qoldState(r);return [s[1],{g:"gn",b:"vi",y:"or",r:"rd"
 const QoldTel=({v})=>v?<a href={"tel:"+v}><bdi>{v}</bdi></a>:null;
 const QOLD_P=[["العميل",r=>[r.name,r.gn?"الكفيل: "+r.gn+(r.gm?" · "+r.gm:""):""],"n"],["العقد",r=>r.no],["التاريخ",r=>qoldDate(r.date)],["النقدي",r=>+r.cash||0,"s"],["الإجمالي",r=>+r.tot||0,"s"],["المسدد",r=>+r.paid||0,"s"],["المتبقي",r=>r.moved&&!r.done?"لا ينحسب":+r.rem||0,"s"],["آخر سداد",r=>r.lastPay?qoldDate(r.lastPay):""],["الحالة",r=>qoldState(r)[1]],["الجوال",r=>r.mob]];
 // جدول العقود: يستخدم في كل القوائم وصفحة المستثمر وعقود نفس العميل
-function QolxTb({t,rows,bar,open,act,lim,more,tag,done,np,sub}){
+function QolxTb({t,rows,bar,open,act,lim,more,tag,done,np,sub,ck}){
   const head=["العميل","العقد","الجوال","النقدي","الإجمالي","القسط"].concat(np?["تاريخ العقد"]:["المسدد"],done?[]:["المتبقي"],np?[]:["آخر سداد"]);
-  return <><QfnTb t={t} cls="tt" w="24%" none="ما فيه عقود" head={head} bar={bar} prt={()=>qprOpen({t,sc:sub||"",secs:[{h:"العقود",cols:QOLD_P,rows}]})}
-    rows={rows.slice(0,lim).map(r=>({k:r.key,c:qfnCh(r.name),n:r.name,go:()=>open(r.key),tag:tag?qolxTag(r):null,ac:<QcnOpts items={act(r)}/>,
+  return <><QfnTb t={t} cls={ck?"ck tt":"tt"} w={ck?"27%":"24%"} none="ما فيه عقود" head={head} bar={bar} prt={()=>qprOpen({t,sc:sub||"",secs:[{h:"العقود",cols:QOLD_P,rows}]})}
+    rows={rows.slice(0,lim).map(r=>({k:r.key,c:qfnCh(r.name),n:r.name,go:()=>ck?ck.tog(r):open(r.key),cls:ck&&!ck.off[r.key]?"sl":"",pre:ck?<button type="button" data-qe-manual="true" className={"cx1"+(ck.off[r.key]?"":" on")} aria-pressed={!ck.off[r.key]} aria-label={"تحديد "+r.name} onClick={()=>ck.tog(r)}>✓</button>:null,tag:tag?qolxTag(r):null,ac:<QcnOpts items={act(r)}/>,
       cells:[[r.no,"tx"],[r.mob?<bdi>{r.mob}</bdi>:"—","tx"],[qmrN(r.cash)],[qmrN(r.tot)],[qmrN(r.inst)]].concat(np?[[r.date?qoldDateH(r.date):"—","tx"]]:[[qmrN(r.paid)]],done?[]:[[r.moved&&!r.done?"—":qmrN(r.rem),"big"]],np?[]:[[r.lastPay?qoldDate(r.lastPay):"—","tx"]])}))}/>
     {rows.length>lim?<div className="bts" style={{margin:"0 0 18px"}}><button type="button" data-qe-manual="true" className="bt o" onClick={more}>عرض المزيد</button></div>:null}</>;
 }
 function QoldPage({toast,owner}){
   const [st,setSt]=React.useState({s:"load"}),[prog,setProg]=React.useState("m"),[tab,setTab]=React.useState("act"),[q,setQ]=React.useState(""),[file,setFile]=React.useState(""),[lim,setLim]=React.useState(50),[lim2,setLim2]=React.useState(50);
-  const [stack,setStack]=React.useState([]),[pay,setPay]=React.useState(null),[busy,setBusy]=React.useState(""),[pv,setPv]=React.useState(null),[iq,setIq]=React.useState(""),[iflt,setIflt]=React.useState("act");
+  const [stack,setStack]=React.useState([]),[pay,setPay]=React.useState(null),[busy,setBusy]=React.useState(""),[pv,setPv]=React.useState(null),[iq,setIq]=React.useState(""),[iflt,setIflt]=React.useState("act"),[bm,setBm]=React.useState(null),[bd,setBd]=React.useState(null);
   const inp=React.useRef(null),pos=React.useRef([]),dq=React.useDeferredValue?React.useDeferredValue(q):q;
   const load=()=>{setSt({s:"load"});qoldLoad(owner).then(d=>setSt(d?{s:"ok",...d}:{s:"empty"})).catch(e=>setSt({s:"err",e:(e&&e.message)||""}));};
   React.useEffect(load,[owner]);
@@ -15196,9 +15212,9 @@ function QoldPage({toast,owner}){
   const P=D&&D[prog],IS={act:x=>!x.done&&!x.moved&&x.paid>0,np:x=>!x.done&&!x.moved&&!(x.paid>0),done:x=>x.done,paid:x=>x.paid>0,mv:x=>x.moved&&!x.done,all:()=>true},isL=!!IS[tab];
   const list=React.useMemo(()=>{if(!P||!isL)return [];let r=P.rows.filter(IS[tab]);if(file)r=r.filter(x=>x.file===file);
     if(dq.trim())return qoldSearch(r,dq);return [...r].sort((a,b)=>tab==="act"?b.lastPay-a.lastPay:tab==="paid"?b.paid-a.paid:tab==="np"?b.rem-a.rem:(+b.no-+a.no));},[P,dq,tab,file]);
-  React.useEffect(()=>setLim(50),[prog,tab,file,dq]);
+  React.useEffect(()=>setLim(50),[prog,tab,file,dq]);React.useEffect(()=>{setBm(null);setBd(null);},[prog,tab,stack.length]);
   const op=prog==="m"?"t":"m",other=React.useMemo(()=>D&&dq.trim()?qoldSearch(D[op].rows,dq).length:0,[D,dq,prog]);
-  const onQ=v=>{if(v.trim()&&!q.trim())setTab("all");setQ(v);};
+  const onQ=v=>{if(v.trim()&&!q.trim()&&!bm)setTab("all");setQ(v);};
   const pick=k=>{pos.current=[];setStack([]);setPay(null);setTab(k);setQ("");setFile("");},goP=p=>{setProg(p);setFile("");setIq("");if(tab==="mv"&&!D[p].moved)setTab("act");};
   const imp=e=>{const f=e.target.files&&e.target.files[0];e.target.value="";if(!f)return;setBusy("يقرأ الملف...");
     f.text().then(t=>qoldImport(t,(i,n)=>setBusy("يحفظ "+i+" من "+n))).then(()=>{setBusy("");toast&&toast("انحفظت بيانات القديم");load();}).catch(x=>{setBusy("");alert("ما انحفظ: "+((x&&x.message)||"تأكد من الملف والإنترنت"));});};
@@ -15209,6 +15225,13 @@ function QoldPage({toast,owner}){
   const delPay=p=>{if(window.confirm("تحذف سداد "+qmrN(p.a)+" بتاريخ "+qoldDate(p.d)+"؟"))put({m:{[p.id]:null}},"انحذف السداد");};
   const setDone=(r,v)=>{if(window.confirm(v?"تنهي عقد "+r.no+" ("+r.name+")؟ يصير المتبقي عليه صفر.":"ترجع عقد "+r.no+" مستمر؟"))put({st:{[r.key]:v?1:0}},v?"انتهى العقد":"رجع العقد مستمر");};
   const exp=()=>{const u=URL.createObjectURL(new Blob([JSON.stringify({...st.raw,adds:st.adds})],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="نسخة_القديم_"+todayLocal()+".json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);};
+  // سداد الكل: bm = العقود اللي شال عنها التحديد، والباقي كله محدد
+  const bOpen=x=>!x.done&&!x.moved,bCan=owner&&["act","np","all"].includes(tab)&&!!P,bList=bm&&bCan?list.filter(bOpen):[],bSel=bList.filter(x=>!bm[x.key]),bSum=qmrSum(bSel,x=>x.rem);
+  const bTog=x=>setBm(m=>{const n={...m};if(n[x.key])delete n[x.key];else n[x.key]=1;return n;});
+  const bSave=async()=>{if(busy||!bSel.length||!bd)return;const id="b"+Date.now().toString(36),m={},sx={},d=+bd.replace(/-/g,""),at=new Date().toISOString();
+    bSel.forEach((x,i)=>{if(x.rem>0)m[id+"_"+i]={p:x.pk,no:x.no,d,a:x.rem,w:"سداد الكل",b:id,at};sx[x.key]=1;});
+    if(await put({m,st:sx,bt:{[id]:{n:bSel.length,s:bSum,d,at,k:bSel.map(x=>x.key)}}},"انسدد "+bSel.length+" عقد")){setBm(null);setBd(null);}};
+  const bBack=(id,x)=>{if(!window.confirm("ترجع "+x.n+" عقد مثل ما كانت قبل السداد؟"))return;const m={},sx={};Object.entries((st.adds&&st.adds.m)||{}).forEach(([k,p])=>{if(p&&p.b===id)m[k]=null;});x.k.forEach(k=>{sx[k]=0;});put({m,st:sx,bt:{[id]:null}},"رجعت العقود");};
   const wa=r=>{const ph=(r.mob||"").replace(/\D/g,"");window.open("https://wa.me/"+(ph?qltWa(ph):"")+"?text="+encodeURIComponent(["السلام عليكم ورحمة الله وبركاته","عقدكم رقم "+r.no,"الإجمالي: "+qmrN(r.tot),"المسدد: "+qmrN(r.paid),"المتبقي: "+qmrN(r.rem),"",QRM_SIGN].join("\n")),"_blank");};
   const B=p=><button type="button" data-qe-manual="true" {...p}/>,ks=r=>setPv({title:"كشف حساب "+r.name,pages:qoldPagesClient(r),fileName:"كشف_"+r.name.replace(/\s+/g,"_")+"_"+r.no+".pdf"});
   const newPay=r=>setPay({a:String(Math.min(r.inst||r.rem,r.rem)||""),d:todayLocal(),w:"نقداً"}),open=k=>push({t:"c",k});
@@ -15219,7 +15242,7 @@ function QoldPage({toast,owner}){
     {st.s==="err"?B({className:"bt",onClick:load,children:"جرّب مرة ثانية"}):st.s==="empty"&&owner?B({className:"bt",disabled:!!busy,onClick:()=>inp.current&&inp.current.click(),children:busy||"استيراد الملف"}):null}</section></div>;
   const S=(L,k)=>qmrSum(L,k),rm=r=>r.moved&&!r.done?0:r.rem,M=qmrN,wr=S(P.wp,r=>r.rem),nr=S(P.np,r=>r.rem);
   const V=k=>({k,n:D[k].name,p:D[k].paid,r:S(D[k].live,r=>r.rem)}),VS=[V("m"),V("t")],pc=(a,b)=>a+b>0?(Math.round(a/(a+b)*1000)/10)+"%":"0%",vp=VS[0].p+VS[1].p,vr=VS[0].r+VS[1].r;
-  const MENU=[["act","المستمرة",M(wr),1],["np","بدون أي سداد",M(nr),1],["paid","عليها سدادات",M(P.paid),1],["done","المنتهية",M(P.done)]].concat(P.moved?[["mv","موجود في الجديد",M(P.moved)]]:[],[["all","كل العقود",M(P.rows.length)],["inv","المستثمرين",M(P.inv.length)],["stat","الإحصائية",pc(vp,vr)]],owner?[["data","ملف البيانات",""]]:[]).map(m=>[m[0],m[1],m[2],m[3]]);
+  const MENU=[["act","المستمرة",M(wr),1],["np","بدون أي سداد",M(nr),1],["paid","عليها سدادات",M(P.paid),1],["done","المنتهية",M(P.done)]].concat(P.moved?[["mv","موجود في الجديد",M(P.moved)]]:[],[["all","كل العقود",M(P.rows.length)],["inv","المستثمرين",M(P.inv.length)]],owner?[["stat","الإحصائية",pc(vp,vr)]]:[],owner?[["data","ملف البيانات",""]]:[]).map(m=>[m[0],m[1],!owner&&m[3]?M(P.rows.filter(IS[m[0]]).length):m[2],owner?m[3]:0]);
   const sw=["m","t"].map(k=><React.Fragment key={k}>{B({className:prog===k?"go":"","aria-pressed":prog===k,onClick:()=>goP(k),children:D[k].name})}</React.Fragment>);
   const viewer=pv?<QmrViewer ids={[]} ctx={{fileName:pv.fileName}} pages={pv.pages} title={pv.title} onClose={()=>setPv(null)}/>:null;
   const pgC=()=>{
@@ -15237,22 +15260,23 @@ function QoldPage({toast,owner}){
   };
   const pgG=()=>{
     const g=D[cur.pk].inv.find(x=>x.file===cur.f),pd=g.rows.filter(r=>r.paid>0),rows=g.rows.filter(r=>iflt==="all"||(iflt==="paid"?r.paid>0:!r.done&&!r.moved)).sort((a,b)=>(iflt==="paid"?b.paid-a.paid:b.rem-a.rem)||(+b.no-+a.no)),lab=iflt==="all"?"كل العقود":iflt==="paid"?"العقود اللي عليها سدادات":"العقود المستمرة";
-    return <><QfnHero t={g.name} big={M(g.rem)} act={<>{B({onClick:back,children:"رجوع"})}{B({className:"go",disabled:!rows.length,onClick:()=>{if(rows.length>300&&!window.confirm("الكشف فيه "+rows.length+" عقد وياخذ وقت لين يجهز. تكمل؟"))return;setPv({title:"كشف "+g.name,pages:qoldPagesInvestor(g,rows,lab),fileName:"كشف_"+g.name.replace(/\s+/g,"_")+".pdf"});},children:"كشف المستثمر"})}</>}
-        st={[["العقود",M(g.n)],["النقدي",M(g.cash)],["الربح",M(g.prof),"a"],["الإجمالي",M(g.tot)],["المسدد",M(g.paid),"g"]]}/>
+    return <><QfnHero t={g.name} big={M(owner?g.rem:rows.length)} act={<>{B({onClick:back,children:"رجوع"})}{B({className:"go",disabled:!rows.length,onClick:()=>{if(rows.length>300&&!window.confirm("الكشف فيه "+rows.length+" عقد وياخذ وقت لين يجهز. تكمل؟"))return;setPv({title:"كشف "+g.name,pages:qoldPagesInvestor(g,rows,lab,!owner),fileName:"كشف_"+g.name.replace(/\s+/g,"_")+".pdf"});},children:"كشف المستثمر"})}</>}
+        st={!owner?null:[["العقود",M(g.n)],["النقدي",M(g.cash)],["الربح",M(g.prof),"a"],["الإجمالي",M(g.tot)],["المسدد",M(g.paid),"g"]]}/>
       <QolxTb t={lab} rows={rows} tag={iflt!=="act"} open={open} act={act} lim={lim2} more={()=>setLim2(lim2+100)} sub={g.name} bar={<QcnSeg label="العقود" v={iflt} on={k=>{setIflt(k);setLim2(50);}} items={[["act","المستمرة",M(g.act)],["all","كل العقود",M(g.n)],["paid","عليها سدادات",M(pd.length)]]}/>}/></>;
   };
   const pgL=()=>{const m=MENU.find(x=>x[0]===tab),money={act:()=>S(list,rm),np:()=>S(list,rm),paid:()=>S(list,r=>r.paid)}[tab],fn=(P.inv.find(g=>g.file===file)||{}).name;
-    return <><QfnHero t={{act:"المتبقي على المستمرة",np:"المتبقي بدون أي سداد",paid:"المسدد"}[tab]||m[1]} big={M(money?money():list.length)} act={sw}
-        st={[["العقود",M(list.length)],["النقدي",M(S(list,r=>r.cash))],["الإجمالي",M(S(list,r=>r.tot))]].concat(tab==="np"?[]:[["المسدد",M(S(list,r=>r.paid)),"g"]],tab==="done"||tab==="mv"?[]:[["المتبقي",M(S(list,rm)),"r"]])}/>
-      <QolxTb t={m[1]} rows={list} tag={tab==="all"||tab==="paid"} done={tab==="done"||tab==="mv"} np={tab==="np"} open={open} act={act} lim={lim} more={()=>setLim(lim+100)} sub={[D[prog].name,fn||"",dq.trim()?"بحث: "+dq.trim():""].filter(Boolean).join(" · ")}
+    return <><QfnHero t={(owner&&{act:"المتبقي على المستمرة",np:"المتبقي بدون أي سداد",paid:"المسدد"}[tab])||m[1]} big={M(money&&owner?money():list.length)} act={<>{sw}{bCan&&!bm&&list.some(bOpen)?B({className:"go pyall",disabled:!!busy,onClick:()=>setBm({}),children:<><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7h18v11H3zM3 11h18M8 15l1.800 1.800L13.500 13"/></svg>سداد الكل</>}):null}</>}
+        st={!owner?null:[["العقود",M(list.length)],["النقدي",M(S(list,r=>r.cash))],["الإجمالي",M(S(list,r=>r.tot))]].concat(tab==="np"?[]:[["المسدد",M(S(list,r=>r.paid)),"g"]],tab==="done"||tab==="mv"?[]:[["المتبقي",M(S(list,rm)),"r"]])}/>
+      {bm&&bCan?<div className="qcl-bb pyb"><div><small>محدد {M(bSel.length)} من {M(bList.length)}</small><b>{M(bSum)}</b></div>{B({onClick:()=>setBm(bSel.length?Object.fromEntries(bList.map(x=>[x.key,1])):{}),children:bSel.length?"إلغاء التحديد":"تحديد الكل"})}{B({onClick:()=>setBm(null),children:"رجوع"})}{B({className:"a",disabled:!bSel.length,onClick:()=>setBd(todayLocal()),children:"سداد المحدد"})}</div>:null}
+      <QolxTb t={m[1]} rows={bm&&bCan?bList:list} ck={bm&&bCan?{off:bm,tog:bTog}:null} tag={tab==="all"||tab==="paid"} done={tab==="done"||tab==="mv"} np={tab==="np"} open={open} act={act} lim={lim} more={()=>setLim(lim+100)} sub={[D[prog].name,fn||"",dq.trim()?"بحث: "+dq.trim():""].filter(Boolean).join(" · ")}
         bar={<><input type="search" aria-label="بحث" value={q} onChange={e=>onQ(e.target.value)} placeholder="الاسم أو الهوية أو الجوال أو الكفيل أو رقم العقد"/><select value={file} onChange={e=>setFile(e.target.value)} aria-label="المستثمر"><option value="">كل المستثمرين</option>{P.inv.map(g=><option key={g.file} value={g.file}>{g.name+" · ملف "+g.file}</option>)}</select>{other?B({className:"oth",onClick:()=>{setProg(op);setFile("");setTab("all");},children:D[op].name+" ("+M(other)+")"}):null}</>}/></>;
   };
   const pgI=()=>{const L=P.inv.filter(g=>!iq.trim()||qoldNorm(g.name+" "+g.file).includes(qoldNorm(iq))),it=k=>S(L,k);
-    return <><QfnHero t="المتبقي على زباين المستثمرين" big={M(it(g=>g.rem))} act={sw} st={[["المستثمرين",M(L.length)],["العقود",M(it(g=>g.n))],["النقدي",M(it(g=>g.cash))],["الأرباح",M(it(g=>g.prof)),"a"],["المسدد",M(it(g=>g.paid)),"g"]]}/>
-      <QfnTb t="المستثمرين" cls="tt" w="27%" none="ما فيه مستثمرين" head={["المستثمر","الملف","العقود","المستمرة","النقدي","الأرباح","المسدد","المتبقي"]} bar={<input type="search" aria-label="بحث" value={iq} onChange={e=>setIq(e.target.value)} placeholder="اسم المستثمر أو رقم ملفه"/>}
-        prt={()=>qprOpen({t:D[prog].name+" · المستثمرين",secs:[{h:"المستثمرين",u:"ملف",cols:[["المستثمر",g=>g.name,"n"],["الملف",g=>g.file],["العقود",g=>g.n,"s"],["المستمرة",g=>g.act,"s"],["النقدي",g=>+g.cash||0,"s"],["الأرباح",g=>+g.prof||0,"s"],["المسدد",g=>+g.paid||0,"s"],["المتبقي",g=>+g.rem||0,"s"]],rows:L}]})}
-        tot={["",M(it(g=>g.n)),M(it(g=>g.act)),M(it(g=>g.cash)),M(it(g=>g.prof)),M(it(g=>g.paid)),M(it(g=>g.rem))]}
-        rows={L.map(g=>({k:g.file,c:qfnCh(g.name),n:g.name,go:()=>push({t:"i",pk:prog,f:g.file}),cells:[[g.file,"tx"],[M(g.n)],[M(g.act)],[M(g.cash)],[M(g.prof)],[M(g.paid)],[M(g.rem),"big"]]}))}/></>;
+    return <><QfnHero t={owner?"المتبقي على زباين المستثمرين":"المستثمرين"} big={M(owner?it(g=>g.rem):L.length)} act={sw} st={!owner?null:[["المستثمرين",M(L.length)],["العقود",M(it(g=>g.n))],["النقدي",M(it(g=>g.cash))],["الأرباح",M(it(g=>g.prof)),"a"],["المسدد",M(it(g=>g.paid)),"g"]]}/>
+      <QfnTb t="المستثمرين" cls="tt" w="27%" none="ما فيه مستثمرين" head={["المستثمر","الملف","العقود","المستمرة","النقدي","الأرباح","المسدد","المتبقي"].slice(0,owner?8:4)} bar={<input type="search" aria-label="بحث" value={iq} onChange={e=>setIq(e.target.value)} placeholder="اسم المستثمر أو رقم ملفه"/>}
+        prt={()=>qprOpen({t:D[prog].name+" · المستثمرين",secs:[{h:"المستثمرين",u:"ملف",cols:[["المستثمر",g=>g.name,"n"],["الملف",g=>g.file],["العقود",g=>g.n,"s"],["المستمرة",g=>g.act,"s"],["النقدي",g=>+g.cash||0,"s"],["الأرباح",g=>+g.prof||0,"s"],["المسدد",g=>+g.paid||0,"s"],["المتبقي",g=>+g.rem||0,"s"]].slice(0,owner?8:4),rows:L}]})}
+        tot={!owner?null:["",M(it(g=>g.n)),M(it(g=>g.act)),M(it(g=>g.cash)),M(it(g=>g.prof)),M(it(g=>g.paid)),M(it(g=>g.rem))]}
+        rows={L.map(g=>({k:g.file,c:qfnCh(g.name),n:g.name,go:()=>push({t:"i",pk:prog,f:g.file}),cells:[[g.file,"tx"],[M(g.n)],[M(g.act)],[M(g.cash)],[M(g.prof)],[M(g.paid)],[M(g.rem),"big"]].slice(0,owner?7:3)}))}/></>;
   };
   const pgS=()=><><QfnHero t="المسدد مع المتبقي" big={M(vp+vr)} st={[["المسدد",M(vp),"g"],["المتبقي",M(vr),"r"],["نسبة المسدد",pc(vp,vr),"a"],["العقود",M(D.m.rows.length+D.t.rows.length)]]}/>
     <div className="g2">{VS.map(x=><section className="pn st2" key={x.k}><header><h3>{x.n}</h3><b className="pc">{pc(x.p,x.r)}</b></header><div className="pb"><i style={{width:pc(x.p,x.r)}}/></div>
@@ -15260,8 +15284,12 @@ function QoldPage({toast,owner}){
   const pgD=()=>{const a=Object.values((st.adds&&st.adds.m)||{}).filter(Boolean).length,at=String((st.meta&&st.meta.at)||"").slice(0,10);
     return <><QfnHero t="عقود القديم" big={M(D.m.rows.length+D.t.rows.length)} st={[["آخر استيراد",at?qltShowDate(at):""],["سدادات سجلتها هنا",M(a)]]}/>
       <div className="g2"><section className="pn"><header><h3>نسخة احتياطية</h3></header><div className="em"><QsetIc k="odata"/>{B({className:"bt",onClick:exp,children:"تنزيل نسخة القديم"})}</div></section>
+      {Object.entries((st.adds&&st.adds.bt)||{}).filter(x=>x[1]).sort((x,y)=>String(y[1].at).localeCompare(x[1].at)).map(([id,x])=><section className="pn" key={id}><header><h3>سداد الكل</h3></header><div className="inf" style={{marginBottom:14}}><div><small>العقود</small><b>{M(x.n)}</b></div><div><small>المبلغ</small><b>{M(x.s)}</b></div><div><small>تاريخ السداد</small><b>{qoldDate(x.d)}</b></div></div><div className="bts">{B({className:"bt o",disabled:!!busy,onClick:()=>bBack(id,x),children:"تراجع"})}</div></section>)}
       <section className="pn"><header><h3>استيراد ملف جديد</h3></header><div className="em"><QsetIc k="oall"/>{B({className:"bt r",disabled:!!busy,onClick:()=>{if(window.confirm("تستبدل بيانات القديم بملف جديد؟ السدادات اللي سجلتها هنا تبقى."))inp.current&&inp.current.click();},children:busy||"استيراد ملف"})}</div></section></div></>;};
-  return <QfnShell name="القديم" cls="qcn qhm qset qolx" menu={MENU.map(m=>m)} view={tab} onPick={pick} ic="o">{css}{file$}{cur?(cur.t==="c"?pgC():pgG()):tab==="inv"?pgI():tab==="stat"?pgS():tab==="data"&&owner?pgD():pgL()}{viewer}</QfnShell>;
+  return <QfnShell name="القديم" cls="qcn qhm qset qolx" menu={MENU.map(m=>m)} view={tab} onPick={pick} ic="o">{css}{file$}{cur?(cur.t==="c"?pgC():pgG()):tab==="inv"?pgI():tab==="stat"&&owner?pgS():tab==="data"&&owner?pgD():pgL()}{viewer}{bd?qclPortal(<div className="qcl-ov" onClick={()=>!busy&&setBd(null)}><style>{QCL_CSS}</style><div className="qcl-sh" onClick={e=>e.stopPropagation()}><h3>سداد {M(bSel.length)} عقد</h3>
+    <div className="qcl-lb">تاريخ السداد</div><input className="qcl-in" type="date" value={bd} onChange={e=>e.target.value&&setBd(e.target.value)}/>
+    <div className="qcl-tot"><span>{D[prog].name}</span><b>{M(bSum)}</b></div>
+    <div className="qcl-sv"><button type="button" className="b" disabled={!!busy} onClick={()=>setBd(null)}>رجوع</button><button type="button" className="a" disabled={!!busy} onClick={bSave}>{busy||"تأكيد السداد"}</button></div></div></div>):null}</QfnShell>;
 }
 // ═══ التقارير بنفس عمود المالية والعقود (25/12/2026): شكل فقط، الحسابات ما تغيرت ═══
 Object.assign(QFN_IC,{home:QFN_IC.hm,log:"M4 10v4h3l6 4V6l-6 4zM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11",guard:"M12 3l7.500 3v5.500c0 4.500-3 8-7.500 9.500-4.500-1.500-7.500-5-7.500-9.500V6zM8.800 12l2.300 2.300 4.200-4.600",map:"M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7M12 12l5.600-5.600",opps:"M4 13h7v7H4zM4 4h7v6H4zM14 4h6v9h-6zM14 16h6v4h-6z",risk:"M12 4l9 16H3zM12 10v4.500M12 17.300h.01",flow:"M4 17l5-5 4 3 7-8M15 7h5v5",early:"M12 6a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM12 9.500V13l2.500 1.500M9.500 3h5",rep:"M8 3h8l4 4v11H8zM16 3v4h4M4 7v14h11M11 11h6M11 14h6",data:"M4 20h4L19 9l-4-4L4 16zM13 7l4 4"});
@@ -15319,7 +15347,7 @@ const QrxPn=({t,pr,children})=><section className="pn"><header><h3>{t}</h3>{pr||
 const QrxTiles=({L})=><div className="tk" style={{"--n":L.length}}>{L.map(([k,l,v,m,neg,f])=><button type="button" data-qe-manual="true" key={l} onClick={f}><QfnMd k={k}/><span className="t"><small>{l}</small><strong className={neg?"r":""}><bdi>{v}</bdi>{m?<QRiyal/>:null}</strong></span></button>)}</div>;
 const QfnMd=({k})=><span className="md"><img src={window._QIMA_MARK_C} alt="" aria-hidden="true" style={{display:"block",width:"82%",height:"82%"}}/></span>;
 
-function FinanceCenter({portfolioComp,accountsComp}){
+function FinanceCenter({owner,portfolioComp,accountsComp}){
   const [view,setView]=useState("accounts");
   const P=portfolioComp.props,A=accountsComp.props,cd=P.settings.cycleDay||21,srcC=P.allContracts||P.contracts,srcP=P.accountPayments||P.payments;
   const E=React.useMemo(()=>qp2Engine({contracts:srcC,investors:P.investors,payments:srcP,doneIds:P.doneIds,settings:P.settings,txList:P.txList,cycleDay:cd}),[srcC,P.investors,srcP,P.doneIds,P.settings,P.txList,cd]);
@@ -15331,10 +15359,10 @@ function FinanceCenter({portfolioComp,accountsComp}){
   let jd=null;try{jd=JSON.parse(localStorage.getItem("qimma_jard_ov")||"{}")[qp2YmOfEnd(E.curEnd)+"_snap"]||null;}catch(e){}
   // [المفتاح، الاسم، الرقم، هل هو مبلغ، بالسالب]
   const MENU=[["accounts","الحسابات",M(bal),1,bal<0],["loans","السلف",M(sum(loans,x=>x.rem)),1],["zakat","صندوق الزكاة",M(zk),1,zk<0],["pending","المبالغ المعلّقة",M(sum(pend,qpdRem)),1],
-    ["cycle","الدورة الحالية",M(E.cur.due),1],["pay","السداد",lastP==null?"":lastP+"%"],["inst","الأقساط الجاية",M(sum(E.forecast,f=>f.v)),1],["center","المراكز المالية",M(bal+rem),1],["months","حركة الأشهر",String(cl.length)],
+    ["pay","السداد",lastP==null?"":lastP+"%"],["months","حركة الأشهر",String(cl.length)],
     ["jard","الجرد",jd?M(jd.farq):"",1],["bank","البنوك",bk.length?M(sum(bk,x=>x.b)):"",1]];
   const acc=["accounts","loans","zakat","pending"].includes(view);
-  return <QfnShell name="المالية" cls="q-finance-center" menu={MENU} view={view} onPick={setView}>{acc?React.cloneElement(accountsComp,{key:"acc",view}):React.cloneElement(portfolioComp,{key:"port",view,E0:E})}</QfnShell>;
+  return <QfnNoTot.Provider value={!owner}><QfnShell name="المالية" cls="q-finance-center" menu={owner?MENU:MENU.map(m=>m[0]==="pay"?m:[m[0],m[1],""])} view={view} onPick={setView}>{acc?React.cloneElement(accountsComp,{key:"acc",view}):React.cloneElement(portfolioComp,{key:"port",view,E0:E})}</QfnShell></QfnNoTot.Provider>;
 }
 
 // ─── Main App ────────────────────────────────────────────────
@@ -15389,7 +15417,7 @@ function App() {
   const GS_URL = "https://script.google.com/macros/s/AKfycbyAH-4t0dkfSpJ3Q-0M_j8tXRrZk1bOSilSaMm-8wDA8vrIBEF-K1RNDdGIRD4oWiUAyA/exec";
   const [syncStatus, setSyncStatus] = useState("idle"); // idle | saving | saved | error | loading
   // التقارير الشهرية: لإيميل عبدالله بس (17/12/2026)
-  const qmrOwner=useQmrOwner();
+  const qmrOwner=useQmrOwner();QNT.v=!qmrOwner;
   const [qmrReady,setQmrReady]=useState(false);
   useState(()=>{qwSeed();return 1;}); // نسخة المقارنة قبل أي حفظ
   const qwLog=useQwLog(qmrOwner,qmrReady,(m,t)=>toast(m,t));
@@ -15988,7 +16016,7 @@ function App() {
     newComp={<NewContractPage investors={publicInvestors} settings={settings} contracts={allVisibleContracts} onSave={saveNewContract} toast={toast} setInvTxList={setPublicInvTxList} payments={publicPayments} doneIds={doneIds} pastClients={pastClients}/>} 
     goodsComp={<GoodsPage embedded investors={publicInvestors} contracts={publicAllContracts} toast={toast} gsWrite={gsWrite}/>} 
     collectComp={financeCollection}
-    reportsComp={<ContractReportsCenter contracts={publicContracts} allContracts={publicAllContracts} investors={publicInvestors} payments={publicPayments} doneIds={doneIds}/>} 
+    reportsComp={<ContractReportsCenter owner={qmrOwner} contracts={publicContracts} allContracts={publicAllContracts} investors={publicInvestors} payments={publicPayments} doneIds={doneIds}/>} 
     contracts={publicContracts} allContracts={publicAllContracts} investors={publicInvestors} payments={publicPayments} doneIds={doneIds} toast={toast} collectionFollowups={publicCollectionFollowups} setCollectionFollowups={setPublicCollectionFollowups} logAct={logAct}
     pastClients={pastClients} setPastClients={setPastClients} pastClientsReady={pastClientsReady} hiddenClientMatcher={isOwnerOnlyPastClient}
   />;
@@ -15996,7 +16024,7 @@ function App() {
   const financeFollowup=<ApprovedTodayFollowup contracts={publicContracts} investors={publicInvestors} payments={publicPayments} doneIds={doneIds} toast={toast} logAct={logAct} collectionFollowups={publicCollectionFollowups} setCollectionFollowups={setPublicCollectionFollowups}/>;
 
   const portfolioView=<MonthlyPortfolio contracts={publicContracts} allContracts={publicAllContracts} accountPayments={publicAccountPayments} investors={publicInvestors} settings={settings} payments={publicPayments} monthClose={monthClose} setMonthClose={setMonthClose} toast={toast} daily={daily} dailyOpen={dailyOpen} setDailyOpen={setDailyOpen} JardComp={<JardPage contracts={publicContracts} goodsContracts={publicAllContracts} goodsAllContracts={contracts.filter(c=>!c.deleted)} allInvestorsForGoods={investors} investors={publicInvestors} settings={settings} txList={publicInvTxList} loans={loans} zakatTx={publicZakatTx} pending={pending} payments={publicAccountPayments} gsWrite={gsWrite} daily={daily} dailyOpen={dailyOpen} bankTx={bankTx}/>} BankComp={<BankPage bankTx={bankTx} setBankTx={setBankTx} toast={toast} contracts={publicContracts} investors={publicInvestors} payments={publicPayments} setPayments={setPublicPayments} doneIds={doneIds} daily={daily} setDaily={setDaily} logAct={logAct} loans={loans} setLoans={setLoans} setTxList={setPublicInvTxList} gsWrite={gsWrite}/>} CashComp={<CashFlowPage contracts={publicContracts} goodsContracts={publicAllContracts} investors={publicInvestors} settings={settings} payments={publicPayments} daily={daily} dailyOpen={dailyOpen} txList={publicInvTxList} loans={loans} zakatTx={publicZakatTx} pending={pending} bankTx={bankTx}/>} doneIds={doneIds} txList={publicInvTxList}/>;
-  const financeHub=<FinanceCenter key={"finance-"+financeEntry} initialTab={financeEntry} onTabChange={setFinanceEntry}
+  const financeHub=<FinanceCenter owner={qmrOwner} key={"finance-"+financeEntry} initialTab={financeEntry} onTabChange={setFinanceEntry}
     portfolioComp={portfolioView}
     followupComp={financeFollowup}
     collectionComp={financeCollection}
@@ -16034,13 +16062,13 @@ function App() {
 
       {/* أبواب النظام الرئيسية */}
 
-      <main key={"cal-"+qcalVer} className="q-main" data-fz={fontScale!==1?"1":undefined} style={fontScale!==1?{...styles.main,zoom:fontScale,"--qfz":fontScale}:styles.main}>
+      <QfnNoTot.Provider value={!qmrOwner}><main key={"cal-"+qcalVer} className="q-main" data-fz={fontScale!==1?"1":undefined} style={fontScale!==1?{...styles.main,zoom:fontScale,"--qfz":fontScale}:styles.main}>
         {/* المتعثرون يكتفى ببطاقتهم وتفاصيلهم داخل الرئيسية */}
         {page==="dashboard" && <Dashboard qwLog={qmrOwner?qwLog:null} qwGd={qmrOwner?qwGd:null} onLog={()=>{QMR_GO.k="log";setPage("reports");}} onGuard={()=>{QMR_GO.k="guard";setPage("reports");}} contracts={publicAllContracts} onUpdateContract={updateContract} onFixFirstInst={fixMigratedFirstInst} investors={publicInvestors} settings={settings} setInvestors={setPublicInvestors} daily={daily} setDaily={setDaily} dailyOpen={dailyOpen} setDailyOpen={setDailyOpen} toast={toast} setPage={setPage} payments={publicPayments} zakatTx={publicZakatTx} setZakatTx={setPublicZakatTx} loans={loans} setLoans={setLoans} setPrivateAccMode={setPrivateAccMode} doneIds={doneIds} txList={publicInvTxList} collectionFollowups={publicCollectionFollowups}/>} 
         {page==="search" && <SearchPage contracts={publicContracts} investors={publicInvestors} settings={settings} payments={publicPayments} setPayments={setPublicPayments} toast={toast} setPage={setPage}/>} 
         {page==="customers" && <UpgradesPage key={"customers-"+customersEntry} customerOnly initialCustomerTab={customersEntry} contracts={publicContracts} allContracts={allVisibleContracts} investors={publicInvestors} payments={publicPayments} activity={publicActivity} settings={settings} toast={toast} setPage={setPage} doneIds={doneIds} pastClients={pastClients} setPastClients={setPastClients} pastClientsReady={pastClientsReady} collectionFollowups={publicCollectionFollowups} setCollectionFollowups={setPublicCollectionFollowups} logAct={logAct} hiddenClientMatcher={isOwnerOnlyPastClient}/>} 
         {page==="old" && <QoldPage toast={toast} owner={qmrOwner}/>}
-        {page==="reports" && qmrOwner && <MonthlyReportsPage log={qwLog} follows={collectionFollowups} setTxList={setPublicInvTxList} contracts={publicAllContracts} investors={publicInvestors} payments={publicPayments} doneIds={doneIds} settings={settings} txList={publicInvTxList} bankTx={bankTx} toast={toast} lastBuilt={qmrBuilt} loans={loans}/>}
+        {page==="reports" && qmrOwner && <MonthlyReportsPage portfolioComp={portfolioView} payComp={<PaymentsReportPage contracts={publicContracts} allContracts={publicAllContracts} investors={publicInvestors} payments={publicPayments}/>} log={qwLog} follows={collectionFollowups} setTxList={setPublicInvTxList} contracts={publicAllContracts} investors={publicInvestors} payments={publicPayments} doneIds={doneIds} settings={settings} txList={publicInvTxList} bankTx={bankTx} toast={toast} lastBuilt={qmrBuilt} loans={loans}/>}
         {qmrOwner && qmrReady && <GdWatch data={{contracts:publicAllContracts,investors:publicInvestors,payments:publicPayments,doneIds,settings,txList:publicInvTxList}} set={setQwGd} toast={toast}/>}
         {qmrOwner && qmrReady && <QmrAuto key={"qa-"+qcalVer} data={{contracts:publicAllContracts,investors:publicInvestors,payments:publicPayments,doneIds,settings,txList:publicInvTxList,monthClose}} onBuilt={()=>setQmrBuilt(Date.now())}/>}
         {page==="contracts" && contractsHub}
@@ -16048,7 +16076,7 @@ function App() {
         {page==="privateAccounts" && <AccountsPage contracts={activeContracts} investors={investors} setInvestors={setInvestors} settings={settings} txList={invTxList} setTxList={setInvTxList} loans={loans} setLoans={setLoans} zakatTx={zakatTx} setZakatTx={setZakatTx} pending={pending} setPending={setPending} payments={payments} setPayments={setPayments} setContracts={setContracts} toast={toast} goBack={()=>{setPage("dashboard");setPrivateAccMode(false);}} privateAccMode={true} initialSubTab="inv" gsWrite={gsWrite} doneIds={doneIds}/>} 
         {/* البوصلة المالية انتقلت لتبويب داخل المحفظة الشهرية */}
         {page==="settings" && <SettingsPage settings={settings} onSave={setSettings} toast={toast} exportBackup={exportBackup} importBackup={importBackup} payments={publicPayments} contracts={publicAllContracts} dailyOpen={dailyOpen} setDailyOpen={setDailyOpen} activity={publicActivity} gsWrite={gsWrite} saveLS={saveLS} loadLS={loadLS}/>}
-      </main>
+      </main></QfnNoTot.Provider>
 
       <Toast msg={toastMsg} type={toastType}/>
 
